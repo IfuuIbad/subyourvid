@@ -1,6 +1,6 @@
 # Laravel Omega Application Skeleton
 
-Start a Laravel Omega application with [Inertia](../inertia-omega), React, TypeScript, Tailwind and [Vite Plus](https://viteplus.dev/). The [framework guide](../laravel-omega/docs/README.md) explains the APIs; this README covers the starter's setup and layout.
+Start a Laravel Omega application with [Inertia](../inertia-omega), React, TypeScript, Tailwind and [Vite Plus](https://viteplus.dev/). The [framework guide](../omega-framework/docs/README.md) explains the APIs; this README covers the starter's setup and layout.
 
 ## Setup
 
@@ -43,7 +43,7 @@ cargo run --release
 
 With SSR enabled, use `npm run build:ssr` instead, and run `node bootstrap/ssr/app.js` in a separate terminal or managed process alongside the Rust application. The SSR server listens on `:13714` by default.
 
-See [deployment setup](../laravel-omega/docs/installation.md#running-in-production) for paths, health checks and shutdown behavior.
+See [deployment setup](../omega-framework/docs/installation.md#running-in-production) for paths, health checks and shutdown behavior.
 
 ## Layout
 
@@ -68,15 +68,15 @@ See [deployment setup](../laravel-omega/docs/installation.md#running-in-producti
 
 CORS settings live in `src/config/cors.rs`, with Laravel Classic's defaults.
 
-Add other [config files](../laravel-omega/docs/configuration.md#config-files) when `.env` and the defaults aren't enough. Register services directly in `src/app.rs`, or group them into [providers](../laravel-omega/docs/providers.md) as the application grows.
+Add other [config files](../omega-framework/docs/configuration.md#config-files) when `.env` and the defaults aren't enough. Register services directly in `src/app.rs`, or group them into [providers](../omega-framework/docs/providers.md) as the application grows.
 
 ## Events
 
-Laravel Omega automatically discovers the application's `#[laravel::event::listener]` functions because its library is named `app`. Put listeners in compiled modules, such as `src/listeners/`, and declare those modules as usual. Events are plain structs; async listeners receive `Event<T>` and may take `Inject<T>` services. Dispatch with `laravel::event::dispatch(event).await?`, or use `dispatch_background(event)?` for work that may outlive the request. See [Events](../laravel-omega/docs/events.md).
+Laravel Omega automatically discovers the application's `#[laravel::event::listener]` functions because its library is named `app`. Put listeners in compiled modules, such as `src/listeners/`, and declare those modules as usual. Events are plain structs; async listeners receive `Event<T>` and may take `Inject<T>` services. Dispatch with `laravel::event::dispatch(event).await?`, or use `dispatch_background(event)?` for work that may outlive the request. See [Events](../omega-framework/docs/events.md).
 
 ## Building Your First Feature
 
-Start with [routing](../laravel-omega/docs/routing.md) and [handlers](../laravel-omega/docs/handlers.md), then [render an Inertia page](../laravel-omega/docs/inertia.md#rendering-pages). The [requests](../laravel-omega/docs/requests.md), [responses](../laravel-omega/docs/responses.md) and [HTTP testing](../laravel-omega/docs/testing.md) guides cover forms and their tests.
+Start with [routing](../omega-framework/docs/routing.md) and [handlers](../omega-framework/docs/handlers.md), then [render an Inertia page](../omega-framework/docs/inertia.md#rendering-pages). The [requests](../omega-framework/docs/requests.md), [responses](../omega-framework/docs/responses.md) and [HTTP testing](../omega-framework/docs/testing.md) guides cover forms and their tests.
 
 ## Commands and Tests
 
@@ -93,8 +93,8 @@ npm run build:ssr
 
 Run `cargo run -q -- inspire` to print a random quote without Cargo's build messages.
 
-The `inspire` command in `src/console/inspire.rs` uses the package's `Quotes` service through `Inject<Quotes>`. Register your own commands in `src/console/mod.rs`; `src/app.rs` connects them to the existing application bootstrap with `with_commands`. Framework, package and application commands appear together in `list` and use the same help and typed argument parsing. See [Console Commands](../laravel-omega/docs/console.md) for arguments, options and command tests.
+The `inspire` command in `src/console/inspire.rs` uses the package's `Quotes` service through `Inject<Quotes>`. Register your own commands in `src/console/mod.rs`; `src/app.rs` connects them to the existing application bootstrap with `with_commands`. Framework, package and application commands appear together in `list` and use the same help and typed argument parsing. See [Console Commands](../omega-framework/docs/console.md) for arguments, options and command tests.
 
 `npm run check` checks frontend formatting, lint rules and TypeScript types. Use `npm run check:fix` to format files and apply lint fixes.
 
-Use `#[laravel::test]` for unit and application tests. Add an `app: Application` argument to get a fresh, booted application and use its helpers directly. Without arguments, it runs a plain sync or async unit test. Application tests use `src/testing.rs`, with a fresh encryption key and in-memory sessions, independently of `.env`. See [Testing](../laravel-omega/docs/testing.md) for examples and custom configuration.
+Use `#[laravel::test]` for unit and application tests. Add an `app: Application` argument to get a fresh, booted application and use its helpers directly. Without arguments, it runs a plain sync or async unit test. Application tests use `src/testing.rs`, with a fresh encryption key and in-memory sessions, independently of `.env`. See [Testing](../omega-framework/docs/testing.md) for examples and custom configuration.
