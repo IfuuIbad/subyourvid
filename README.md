@@ -16,19 +16,21 @@ npm install
 
 `key:generate` sets `APP_KEY`, which encrypts cookies and sessions. Keep `.env` out of source control.
 
-The npm scripts use the project-local Vite Plus CLI, so no global installation is needed.
+The npm scripts use project-local Vite Plus, Nodemon and concurrently, all installed by `npm install`. No global development tools are needed beyond Rust and Node.js.
 
-Start Vite Plus and the application in separate terminals:
-
-```bash
-npm run dev    # Vite Plus on :5173
-```
+Start the application and Vite Plus together:
 
 ```bash
-cargo run      # http://127.0.0.1:8000
+npm run dev
 ```
 
-The [Laravel Vite plugin](https://github.com/laravel/vite-plugin) writes the dev server address to `public/hot`, and pages load assets from it while it runs. React edits use hot reloading; changes under `resources/views/` refresh the page. SSR is off by default; set `INERTIA_SSR=true` in `.env` to also render pages on the server through Vite.
+The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server` and `vite` prefixes; Ctrl+C stops both processes.
+
+Nodemon rebuilds and restarts the application when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
+
+To run either process separately, use `npm run dev:server` or `npm run dev:vite`. Plain `cargo run` still starts the application without watching for changes.
+
+The [Laravel Vite plugin](https://github.com/laravel/vite-plugin) writes the dev server address to `public/hot`, and pages load assets from it while it runs. React edits use hot reloading; changes under `resources/views/` refresh the page without restarting Rust (keep `APP_DEBUG=true` to read template edits on each render). After Rust or `.env` changes, refresh the browser once the server has restarted. SSR is off by default; set `INERTIA_SSR=true` in `.env` to also render pages on the server through Vite.
 
 To rename the application, change `[package] name` in `Cargo.toml`. Keep `[lib] name = "app"`, so imports remain the same.
 
