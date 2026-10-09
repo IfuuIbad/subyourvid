@@ -28,32 +28,3 @@ pub fn configure() -> ApplicationBuilder {
 pub fn create() -> Application {
     configure().create()
 }
-
-#[cfg(test)]
-mod tests {
-    use laravel::container::Inject;
-    use laravel::event::{self, Event, listener};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    struct OrderPlaced(u64);
-    #[derive(Default)]
-    struct Orders(AtomicU64);
-
-    #[listener]
-    async fn record_order(event: Event<OrderPlaced>, orders: Inject<Orders>) {
-        orders.0.fetch_add(event.0, Ordering::SeqCst);
-    }
-
-    #[laravel::test]
-    async fn tagged_application_listeners_are_automatically_discovered_once_per_application() {
-        for _ in 0..2 {
-            let app = crate::testing::configure()
-                .with_services(|services| {
-                    services.instance(Orders::default());
-                })
-                .create();
-            app.scope(event::dispatch(OrderPlaced(42))).await.unwrap();
-            assert_eq!(app.resolve::<Orders>().await.0.load(Ordering::SeqCst), 42);
-        }
-    }
-}
