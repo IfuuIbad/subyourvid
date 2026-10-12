@@ -4,7 +4,7 @@ Start a Laravel Omega application with [Inertia](../inertia-omega), React, TypeS
 
 ## Setup
 
-For now, dependencies use sibling paths. Follow the [workspace setup](https://github.com/laravel/omega-workspace#setup) to clone the projects together. You'll need Rust 1.91 or later and Node.js 22.18+ on the 22.x line, 24.11+ on the 24.x line, or 26+.
+For now, dependencies use sibling paths. Follow the [workspace setup](https://github.com/laravel/omega-workspace#setup) to clone the projects together. You'll need Rust 1.94 or later and Node.js 22.18+ on the 22.x line, 24.11+ on the 24.x line, or 26+.
 
 From this directory:
 
@@ -69,6 +69,10 @@ See [deployment setup](../omega-framework/docs/installation.md#running-in-produc
 | `tests/` | HTTP and console tests using the application's test clients |
 
 CORS settings live in `src/config/cors.rs`, with Laravel Classic's defaults.
+
+Database settings live in `src/config/database.rs`. SQLite, MySQL/MariaDB and PostgreSQL support is enabled by default, with named `sqlite`, `mysql` and `postgres` connections. `DB_CONNECTION` selects the default; `DATABASE_URL` overrides only that connection's URL, preserving its other settings and leaving the remaining definitions unchanged. `.env.example` includes the SQLite default and a commented PostgreSQL URL; change both `DB_CONNECTION` and `DATABASE_URL` when switching drivers. Additional connections can have their URLs configured directly in the config file, including custom environment variables if needed.
+
+The default SQLite file is `storage/app/database.sqlite`, relative to the application base path. It is created on first database use, not at application boot or by non-database commands. MySQL and PostgreSQL defaults target a local `laravel` database; create that database and configure credentials before using either. Unused connections never open. Add more named definitions directly in the config file; see the [database guide](../omega-framework/docs/database.md) for advanced connection settings, raw queries, read/write routing and transactions.
 
 Add other [config files](../omega-framework/docs/configuration.md#config-files) when `.env` and the defaults aren't enough. Register services directly in `src/app.rs`, or group them into [providers](../omega-framework/docs/providers.md) as the application grows.
 
