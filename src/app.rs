@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::{Application, inertia};
 
 use crate::http::middleware::HandleInertiaRequests;
@@ -20,6 +21,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            middleware
+                .append(LimitBody::megabytes(2))
+                .append(LimitUploads::megabytes(16));
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
