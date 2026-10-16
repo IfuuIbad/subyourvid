@@ -2,7 +2,6 @@
 
 @source '../js';
 
-/* Tailwind scans the project for classes, and reloads the page when a scanned file changes: not Rust source, which only takes effect after the server rebuilds, the app's own data or Cargo's output. */
 @source not '../../src';
 @source not '../../storage';
 @source not '../../target';
