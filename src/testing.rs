@@ -3,7 +3,7 @@ use laravel::config::Env;
 use laravel::crypt::{Cipher, Encrypter};
 use laravel::foundation::ApplicationBuilder;
 
-/// Create a fresh application with isolated configuration, and in-memory sessions and cache...
+/// Create a fresh application with isolated configuration, in-memory sessions and cache, and fast password hashing...
 pub fn create() -> Application {
     configure().create()
 }
@@ -18,5 +18,6 @@ pub fn configure() -> ApplicationBuilder {
         ("APP_BASE_PATH", env!("CARGO_MANIFEST_DIR")),
         ("SESSION_DRIVER", "memory"),
         ("CACHE_STORE", "memory"),
+        ("BCRYPT_ROUNDS", "4"),
     ]))
 }
