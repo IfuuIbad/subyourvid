@@ -1,0 +1,12 @@
+use laravel::config::Env;
+use laravel::config::queue::{ConnectionConfig, DatabaseQueue, Queue};
+
+pub fn config(env: &Env) -> Queue {
+    let mut queue = Queue::from_env(env);
+
+    queue.add_connection("database", DatabaseQueue::from_env(env));
+    queue.add_connection("sync", ConnectionConfig::Sync);
+    queue.add_connection("null", ConnectionConfig::Null);
+
+    queue
+}
