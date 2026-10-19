@@ -1,5 +1,5 @@
 use laravel::config::Env;
-use laravel::config::queue::{ConnectionConfig, DatabaseQueue, Queue};
+use laravel::config::queue::{ConnectionConfig, DatabaseFailedJobs, DatabaseQueue, Queue};
 
 pub fn config(env: &Env) -> Queue {
     let mut queue = Queue::from_env(env);
@@ -7,6 +7,7 @@ pub fn config(env: &Env) -> Queue {
     queue.add_connection("database", DatabaseQueue::from_env(env));
     queue.add_connection("sync", ConnectionConfig::Sync);
     queue.add_connection("null", ConnectionConfig::Null);
+    queue.failed = DatabaseFailedJobs::from_env(env).into();
 
     queue
 }

@@ -18,17 +18,17 @@ npm install
 
 The npm scripts use project-local Vite Plus, Nodemon and concurrently, all installed by `npm install`. No global development tools are needed beyond Rust and Node.js.
 
-Start the application and Vite Plus together:
+Start the application, a queue worker and Vite Plus together:
 
 ```bash
 npm run dev
 ```
 
-The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server` and `vite` prefixes; Ctrl+C stops both processes.
+The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server`, `queue` and `vite` prefixes; Ctrl+C stops all three processes.
 
-Nodemon rebuilds and restarts the application when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
+Nodemon rebuilds and restarts the application and the queue worker when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
 
-To run either process separately, use `npm run dev:server` or `npm run dev:vite`. Plain `cargo run` still starts the application without watching for changes.
+To run one process separately, use `npm run dev:server`, `npm run dev:queue` or `npm run dev:vite`. Plain `cargo run` still starts the application without watching for changes.
 
 The [Laravel Vite plugin](https://github.com/laravel/vite-plugin) writes the dev server address to `public/hot`, and pages load assets from it while it runs. React edits use hot reloading; changes under `resources/views/` refresh the page without restarting Rust (keep `APP_DEBUG=true` to read template edits on each render). After Rust or `.env` changes, refresh the browser once the server has restarted. SSR is off by default; set `INERTIA_SSR=true` in `.env` to also render pages on the server through Vite.
 
@@ -78,7 +78,7 @@ Database settings live in `src/config/database.rs`, with a `postgres` connection
 
 Cache settings live in `src/config/cache.rs`, with named `memory`, `database`, `null` and `failover` stores. The `failover` store uses the `database` store, and the `memory` store while the database is unavailable. `CACHE_STORE` selects the default, `memory`, which keeps values in the application's memory and needs no setup. The `database` store uses the default connection with a `cache` table for values and a `cache_locks` table for [locks](../omega-framework/docs/cache.md#atomic-locks); the `DB_CACHE_*` variables in `.env.example` change them. Create both tables from the schemas in the [cache guide](../omega-framework/docs/cache.md#the-database-cache-table) before switching to it.
 
-Queue settings live in `src/config/queue.rs`, with named `database`, `sync` and `null` connections. `QUEUE_CONNECTION` selects the default, `database`, which stores [jobs](../omega-framework/docs/queues.md) in a `jobs` table on the default connection; the `DB_QUEUE_*` variables in `.env.example` change the connection, table and default queue. Create the table from the schema in the [queue guide](../omega-framework/docs/queues.md#the-jobs-table) before dispatching jobs, or set `QUEUE_CONNECTION=sync` to run them as they're dispatched. Tests always use the `sync` connection.
+Queue settings live in `src/config/queue.rs`, with named `database`, `sync` and `null` connections. `QUEUE_CONNECTION` selects the default, `database`, which stores [jobs](../omega-framework/docs/queues.md) in a `jobs` table on the default connection; the `DB_QUEUE_*` variables in `.env.example` change the connection, table and default queue. Jobs that fail for good move to a `failed_jobs` table, and the `DB_QUEUE_FAILED_*` variables change its connection and table name. Create both tables from the schemas in the [queue guide](../omega-framework/docs/queues.md#the-jobs-table) before dispatching jobs, or set `QUEUE_CONNECTION=sync` to run them as they're dispatched. `npm run dev` also runs a worker with `cargo run -- queue:work`. The worker reports an error and retries until the `jobs` table exists. With `QUEUE_CONNECTION=sync`, it exits with an error at startup, and the server keeps running. Tests always use the `sync` connection.
 
 Third-party credentials live in `src/config/services.rs`, as [config sections](../omega-framework/docs/configuration.md#your-own-config-sections) for Resend and AWS. Each field names the variable it's read from, such as `RESEND_API_KEY`, and they're read when the application starts with nothing to register. Take one as a handler or service function argument, such as `Section<Aws>`, and add sections for your own services alongside them.
 
