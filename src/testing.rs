@@ -1,7 +1,7 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
-/// Create a fresh application with isolated configuration, in-memory sessions and cache, and fast password hashing...
+/// Create a fresh application with isolated configuration and fast defaults...
 pub fn create() -> Application {
     configure().create()
 }
