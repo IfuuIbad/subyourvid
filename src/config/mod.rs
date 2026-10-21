@@ -4,6 +4,7 @@ mod cache;
 mod cors;
 mod database;
 mod queue;
+mod redis;
 pub mod services;
 
 pub fn configure(config: &mut Config, env: &Env) {
@@ -11,4 +12,5 @@ pub fn configure(config: &mut Config, env: &Env) {
     config.cors = cors::config();
     config.database = database::config(env);
     config.queue = queue::config(env);
+    config.redis = redis::config(env);
 }
