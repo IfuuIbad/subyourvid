@@ -1,4 +1,4 @@
-use laravel::Request;
+use laravel::http::Request;
 use laravel::inertia::{self, Props, props};
 
 pub struct HandleInertiaRequests;
