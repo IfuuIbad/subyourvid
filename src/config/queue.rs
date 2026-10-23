@@ -8,7 +8,7 @@ pub fn config(env: &Env) -> Queue {
     queue.add_connection("redis", RedisQueue::from_env(env));
     queue.add_connection("sqs", SqsQueue::from_env(env));
     queue.add_connection("sync", ConnectionConfig::Sync);
-    queue.add_connection("null", ConnectionConfig::Null);
+    queue.add_connection("discard", ConnectionConfig::Discard);
     queue.failed = DatabaseFailedJobs::from_env(env).into();
 
     queue
