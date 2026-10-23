@@ -18,17 +18,17 @@ npm install
 
 The npm scripts use project-local Vite Plus, Nodemon and concurrently, all installed by `npm install`. No global development tools are needed beyond Rust and Node.js.
 
-Start the application and Vite Plus together:
+Start the application, a queue worker and Vite Plus together:
 
 ```bash
 npm run dev
 ```
 
-The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server` and `vite` prefixes; Ctrl+C stops both processes.
+The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server`, `queue` and `vite` prefixes; Ctrl+C stops all three processes.
 
-Nodemon rebuilds and restarts the application when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
+Nodemon rebuilds and restarts the application and the queue worker when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
 
-To run either process separately, use `npm run dev:server` or `npm run dev:vite`. Plain `cargo run` still starts the application without watching for changes.
+To run one process separately, use `npm run dev:server`, `npm run dev:queue` or `npm run dev:vite`. Plain `cargo run` still starts the application without watching for changes.
 
 The [Laravel Vite plugin](https://github.com/laravel/vite-plugin) writes the dev server address to `public/hot`, and pages load assets from it while it runs. React edits use hot reloading; changes under `resources/views/` refresh the page without restarting Rust (keep `APP_DEBUG=true` to read template edits on each render). After Rust or `.env` changes, refresh the browser once the server has restarted. SSR is off by default; set `INERTIA_SSR=true` in `.env` to also render pages on the server through Vite.
 
@@ -77,6 +77,12 @@ Database settings live in `src/config/database.rs`, with a `postgres` connection
 `Cargo.toml` enables PostgreSQL with the `database-postgres` feature on `laravel-omega`, so only that driver is compiled. To use SQLite or MySQL/MariaDB, add or swap in the `database-sqlite` or `database-mysql` feature, then change both `DB_CONNECTION` and `DATABASE_URL`, for example to `sqlite` and `sqlite://storage/app/database.sqlite?mode=rwc`. SQLite paths are relative to the application base path, and `?mode=rwc` creates the file on first use. Add more named definitions directly in the config file; see the [database guide](../omega-framework/docs/database.md) for advanced connection settings, raw queries, read/write routing and transactions.
 
 Cache settings live in `src/config/cache.rs`, with named `memory`, `database`, `null` and `failover` stores. The `failover` store uses the `database` store, and the `memory` store while the database is unavailable. `CACHE_STORE` selects the default, `memory`, which keeps values in the application's memory and needs no setup. The `database` store uses the default connection with a `cache` table for values and a `cache_locks` table for [locks](../omega-framework/docs/cache.md#atomic-locks); the `DB_CACHE_*` variables in `.env.example` change them. Create both tables from the schemas in the [cache guide](../omega-framework/docs/cache.md#the-database-cache-table) before switching to it.
+
+Queue settings live in `src/config/queue.rs`, with named `database`, `redis`, `sqs`, `sync` and `null` connections. `QUEUE_CONNECTION` selects the default, `database`, which stores [jobs](../omega-framework/docs/queues.md) in a `jobs` table on the default connection. The `DB_QUEUE_*` variables in `.env.example` change the connection, table and default queue. Jobs that fail for good move to a `failed_jobs` table, and the `DB_QUEUE_FAILED_*` variables change its connection and table name. Create both tables from the schemas in the [queue guide](../omega-framework/docs/queues.md#the-jobs-table) before you dispatch jobs, or set `QUEUE_CONNECTION=sync` to run jobs as they're dispatched. Tests always use the `sync` connection.
+
+`npm run dev` also runs a worker with `cargo run -- queue:work`. Until the `jobs` table exists, the worker reports an error and tries again. With `QUEUE_CONNECTION=sync`, the worker exits with an error at startup, and the server keeps running.
+
+To keep jobs in Redis, enable the framework's `redis` feature in `Cargo.toml` and set `QUEUE_CONNECTION=redis`. `REDIS_QUEUE_CONNECTION` and `REDIS_QUEUE` choose the Redis connection and the default queue. To keep jobs in Amazon SQS, enable the framework's `sqs` feature, set `QUEUE_CONNECTION=sqs`, and fill in the `AWS_*` and `SQS_*` variables. On Laravel Cloud with managed queues, enable the `sqs` feature and set `QUEUE_CONNECTION=cloud`.
 
 Redis settings live in `src/config/redis.rs`, with a `default` connection and a `cache` connection on separate databases of the server at `REDIS_URL`. `REDIS_DB` and `REDIS_CACHE_DB` select those databases. Using Redis needs the `redis` feature on `laravel-omega`, which the skeleton leaves off. Add it to `Cargo.toml`, then follow the [Redis guide](../omega-framework/docs/redis.md). Nothing connects until the first command.
 
