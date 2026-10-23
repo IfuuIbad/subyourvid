@@ -62,6 +62,7 @@ See [deployment setup](../omega-framework/docs/installation.md#running-in-produc
 | `src/testing.rs` | Creates isolated applications for tests |
 | `src/routes/web.rs` | Web routes, with sessions, cookies, CSRF protection and Inertia |
 | `src/routes/api.rs` | Stateless API routes, prefixed with `/api` |
+| `src/routes/channels.rs` | Private and presence channel authorization, with an `example-channel` registration |
 | `src/http/handlers/` | Async handlers grouped by resource |
 | `src/http/middleware/` | Middleware, including `HandleInertiaRequests` for shared page data and an example `#[middleware]` function |
 | `resources/views/app.html` | The HTML root view for Inertia pages |
