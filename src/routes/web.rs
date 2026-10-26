@@ -1,4 +1,4 @@
-use laravel::routing::Router;
+use laravel::prelude::*;
 
 use crate::http::handlers::welcome;
 
