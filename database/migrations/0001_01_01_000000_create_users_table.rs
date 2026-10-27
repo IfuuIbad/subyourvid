@@ -1,6 +1,6 @@
 use laravel::db::AnyTransaction;
 
-pub async fn up(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.query(
         r#"
         CREATE TABLE users (
@@ -18,12 +18,6 @@ pub async fn up(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     )
     .statement()
     .await?;
-
-    Ok(())
-}
-
-pub async fn down(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
-    tx.query("DROP TABLE users").statement().await?;
 
     Ok(())
 }
