@@ -129,7 +129,7 @@ Define scheduled tasks in the `schedule` function in `src/console/mod.rs`, conne
 ```rust
 pub(crate) fn schedule(schedule: &mut laravel::schedule::Schedule, _: &laravel::config::Config) {
     schedule.command("inspire").hourly();
-    schedule.call(|| async { tracing::info!("heartbeat"); }).name("heartbeat").every_five_minutes();
+    schedule.call(async || { tracing::info!("heartbeat"); }).name("heartbeat").every_five_minutes();
 }
 ```
 
