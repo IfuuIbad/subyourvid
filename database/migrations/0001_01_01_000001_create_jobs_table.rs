@@ -16,7 +16,9 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     )
     .statement()
     .await?;
+
     tx.query("CREATE INDEX jobs_queue_index ON jobs (queue)").statement().await?;
+
     tx.query(
         r#"
         CREATE TABLE failed_jobs (
