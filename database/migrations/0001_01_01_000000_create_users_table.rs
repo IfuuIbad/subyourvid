@@ -7,11 +7,11 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             id BIGSERIAL PRIMARY KEY,
             name VARCHAR(255) NOT NULL,
             email VARCHAR(255) NOT NULL,
-            email_verified_at TIMESTAMP(0) WITHOUT TIME ZONE NULL,
+            email_verified_at TIMESTAMPTZ NULL,
             password VARCHAR(255) NOT NULL,
             remember_token VARCHAR(100) NULL,
-            created_at TIMESTAMP(0) WITHOUT TIME ZONE NULL,
-            updated_at TIMESTAMP(0) WITHOUT TIME ZONE NULL,
+            created_at TIMESTAMPTZ NULL,
+            updated_at TIMESTAMPTZ NULL,
             CONSTRAINT users_email_unique UNIQUE (email)
         )
         "#,
