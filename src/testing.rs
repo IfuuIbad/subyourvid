@@ -9,6 +9,5 @@ pub fn create() -> Application {
 pub fn configure() -> ApplicationBuilder {
     crate::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_env("DATABASE_URL", "postgres://postgres@127.0.0.1/laravel_test")
         .refresh_database()
 }
