@@ -124,6 +124,8 @@ The `inspire` command in `src/console/inspire.rs` is an async function marked wi
 
 Use `#[laravel::test]` for unit and application tests. Add an `app: Application` argument to get a fresh, booted application and use its helpers directly. Without arguments, it runs a plain sync or async unit test. Application tests use `src/testing.rs`, with a fresh encryption key and in-memory sessions, independently of `.env`. Services are built the first time they're used, so a test can swap one for a fake with `app.swap(..)` before making requests. See [Testing](../omega-framework/docs/testing.md) for examples, swapping services and custom configuration.
 
+Tests need PostgreSQL. `src/testing.rs` calls `refresh_database`, so each test that runs at the same time borrows a numbered copy of the `laravel_test` database, such as `laravel_test_1`. Laravel Omega creates each copy and runs your migrations on it the first time. It runs them again only when a migration changes. Each test runs in a transaction that's never committed, so its rows disappear when it ends. The connection's user needs permission to create databases. Change `DATABASE_URL` in `src/testing.rs` to use other credentials. See [Refreshing the database](../omega-framework/docs/testing.md#refreshing-the-database).
+
 ## Scheduled Tasks
 
 Define scheduled tasks in the `schedule` function in `src/console/mod.rs`, connected by `with_schedule` in `src/app.rs`. The starter schedules `inspire` hourly. All schedules and time windows use UTC, with no application or per-task timezone option. Replace the example with your application's commands or async callbacks:
