@@ -24,7 +24,7 @@ Start the application, a queue worker and Vite Plus together:
 npm run dev
 ```
 
-The application serves on port 8000 and Vite Plus on port 5173. Output has colored `server`, `queue` and `vite` prefixes; Ctrl+C stops all three processes.
+The application serves on port 8000 and Vite Plus on port 5173, or the next free port when another application is using it. Output has colored `server`, `queue` and `vite` prefixes; Ctrl+C stops all three processes.
 
 Nodemon rebuilds and restarts the application and the queue worker when Rust source under `src/`, `Cargo.toml`, `Cargo.lock` or `.env` changes, including the Git-ignored `.env`. Changes to logs, sessions and build output do not trigger restarts. The server stops before recompiling, so it is briefly unavailable during a build. Compilation errors appear in the terminal; the watcher stays running and retries when you save a correction. Environment changes reload startup configuration without requiring a Rust rebuild unless other inputs changed. Variables inherited from your shell still take precedence over `.env`.
 
