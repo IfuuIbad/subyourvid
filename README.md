@@ -55,7 +55,7 @@ See [deployment setup](../omega-framework/docs/installation.md#running-in-produc
 | --- | --- |
 | `src/main.rs` | Runs the application's console and server |
 | `src/app.rs` | Configures packages, services, routes, middleware and error handling |
-| `src/console/` | Application commands and scheduled tasks registered from `src/app.rs` |
+| `src/console/` | Application commands and scheduled tasks, found without registration |
 | `src/events/mod.rs` | Application event structs, grouped here or split into modules |
 | `src/listeners/mod.rs` | Tagged event listeners, grouped here or split into modules |
 | `src/config/` | Application configuration, including CORS settings and third-party credentials |
@@ -128,10 +128,11 @@ Tests need PostgreSQL. `src/testing.rs` calls `refresh_database`, so each test t
 
 ## Scheduled Tasks
 
-Define scheduled tasks in the `schedule` function in `src/console/mod.rs`, connected by `with_schedule` in `src/app.rs`. The starter schedules `inspire` hourly. All schedules and time windows use UTC, with no application or per-task timezone option. Replace the example with your application's commands or async callbacks:
+Define scheduled tasks in the `#[schedule::tasks]` function in `src/console/mod.rs`. Laravel Omega finds it, so there's nothing to register. The starter schedules `inspire` hourly. All schedules and time windows use UTC, with no application or per-task timezone option. Replace the example with your application's commands or async callbacks:
 
 ```rust
-pub(crate) fn schedule(schedule: &mut laravel::schedule::Schedule, _: &laravel::config::Config) {
+#[schedule::tasks]
+fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
     schedule.call(async || { tracing::info!("heartbeat"); }).name("heartbeat").every_five_minutes();
 }

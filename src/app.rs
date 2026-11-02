@@ -1,15 +1,11 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::head::Head;
-use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::{Application, inertia};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
-use crate::{config, console, routes};
+use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        .with_config(config::configure)
-        .with_schedule(console::schedule)
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
             providers.add(laravel_omega_package::InspireServiceProvider);
@@ -19,19 +15,9 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
-                .api_prefix("/api")
                 .health("/up");
         })
-        .with_head(|head, config| {
-            let name = &config.app.name;
-
-            head.defaults(Head::new().title(name).title_template(format!("%s · {name}")));
-        })
         .with_middleware(|middleware, _| {
-            middleware
-                .append(LimitBody::megabytes(2))
-                .append(LimitUploads::megabytes(16));
-
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

@@ -1,6 +1,7 @@
-use laravel::config::Env;
 use laravel::config::broadcasting::Broadcasting;
+use laravel::config::{self, Env};
 
-pub fn config(env: &Env) -> Broadcasting {
+#[config::section]
+fn broadcasting(env: &Env) -> Broadcasting {
     Broadcasting::from_env(env)
 }
