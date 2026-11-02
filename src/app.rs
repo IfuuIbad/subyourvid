@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::Head;
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::{Application, inertia};
 
@@ -20,6 +21,11 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .api_prefix("/api")
                 .health("/up");
+        })
+        .with_head(|head, config| {
+            let name = &config.app.name;
+
+            head.defaults(Head::new().title(name).title_template(format!("%s · {name}")));
         })
         .with_middleware(|middleware, _| {
             middleware

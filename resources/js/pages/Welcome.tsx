@@ -1,4 +1,3 @@
-import { Head } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import laravel from '../../images/laravel.svg';
@@ -13,7 +12,6 @@ const docs = 'https://github.com/laravel/omega-framework/tree/main/docs';
 export default function Welcome({ laravelVersion }: Props) {
     return (
         <>
-            <Head title="Welcome" />
             <div className="relative flex min-h-screen flex-col items-center overflow-hidden bg-white px-4 py-4 text-[#1b1b18] sm:px-6 md:justify-center md:py-0">
                 <div
                     className="absolute inset-0 bg-cover bg-top bg-no-repeat opacity-20"
