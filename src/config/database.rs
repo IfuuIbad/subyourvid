@@ -1,7 +1,8 @@
-use laravel::config::Env;
 use laravel::config::database::{ConnectionConfig, Database};
+use laravel::config::{self, Env};
 
-pub fn config(env: &Env) -> Database {
+#[config::section]
+fn database(env: &Env) -> Database {
     let mut database = Database::from_env(env);
 
     database
