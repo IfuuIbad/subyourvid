@@ -1,2 +1,7 @@
 [build]
 build-dir = "{cargo-cache-home}/build/laravel-omega"
+
+# The framework and package dependencies name this registry, so apps created from the skeleton carry its definition.
+[registries.pilot]
+index = "sparse+https://pilot.laravel.cloud/cargo/index/"
+credential-provider = "cargo:token"
