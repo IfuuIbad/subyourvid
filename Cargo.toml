@@ -3,16 +3,15 @@ name = "laravel-rust-skeleton"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-# Published so `laravel-rust new` can create projects without the Omega workspace.
-publish = ["pilot"]
+publish = false
 
 # Keep `app` as the library name when renaming the package.
 [lib]
 name = "app"
 
 [dependencies]
-laravel-rust = { path = "../rust-framework", version = "0.1.0", registry = "pilot", features = ["database-postgres"] }
-laravel-rust-package = { path = "../rust-package", version = "0.1.0", registry = "pilot" }
+laravel-rust = { path = "../rust-framework", features = ["database-postgres"] }
+laravel-rust-package = { path = "../rust-package" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
