@@ -9,7 +9,7 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
-            providers.add(laravel_omega_package::InspireServiceProvider);
+            providers.add(laravel_rust_package::InspireServiceProvider);
         })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();

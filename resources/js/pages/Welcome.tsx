@@ -7,7 +7,7 @@ interface Props {
     laravelVersion: string;
 }
 
-const docs = 'https://github.com/laravel/omega-framework/tree/main/docs';
+const docs = 'https://github.com/laravel/rust-framework/tree/main/docs';
 
 export default function Welcome({ laravelVersion }: Props) {
     return (
@@ -51,8 +51,8 @@ export default function Welcome({ laravelVersion }: Props) {
                         </div>
 
                         <p className="mt-6 flex items-center gap-3 text-xs text-[#706f6c]">
-                            Laravel Omega v{laravelVersion}
-                            <ExternalLink href="https://github.com/laravel/omega-framework">
+                            Laravel Rust v{laravelVersion}
+                            <ExternalLink href="https://github.com/laravel/rust-framework">
                                 View on GitHub
                             </ExternalLink>
                         </p>
