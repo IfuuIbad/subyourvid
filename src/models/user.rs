@@ -1,0 +1,20 @@
+use laravel::auth::Authenticatable;
+use laravel::hash::PasswordHash;
+use laravel::model::model;
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+#[model]
+#[derive(Clone, Debug, Serialize, Authenticatable)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    pub email_verified_at: Option<Timestamp>,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

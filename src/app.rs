@@ -1,7 +1,8 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::{Application, inertia};
+use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::models::User;
 use crate::routes;
 
 pub fn configure() -> ApplicationBuilder {
@@ -9,6 +10,9 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
             providers.add(laravel_omega_package::InspireServiceProvider);
+        })
+        .with_auth(|auth, _| {
+            auth.session::<model::Users<User>>();
         })
         .with_routing(|routing, _| {
             routing
