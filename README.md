@@ -4,7 +4,7 @@ Start a Laravel Rust application with [Inertia](../inertia-laravel-rust), React,
 
 ## Setup
 
-For now, dependencies use sibling paths. Follow the [workspace setup](https://github.com/laravel/omega-workspace#setup) to clone the projects together. You'll need Rust 1.94 or later and Node.js 22.18+ on the 22.x line, 24.11+ on the 24.x line, or 26+.
+For now, dependencies use sibling paths. Follow the [workspace setup](https://github.com/laravel/omega-workspace#setup) to clone the projects together. You'll need Rust 1.99 or later and Node.js 22.18+ on the 22.x line, 24.11+ on the 24.x line, or 26+.
 
 From this directory:
 
