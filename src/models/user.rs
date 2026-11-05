@@ -1,4 +1,4 @@
-use laravel::auth::Authenticatable;
+use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::time::Timestamp;
@@ -14,7 +14,7 @@ pub struct User {
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
-    pub remember_token: Option<String>,
+    pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
