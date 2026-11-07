@@ -51,7 +51,7 @@ export default function Welcome({ laravelVersion }: Props) {
                         </div>
 
                         <p className="mt-6 flex items-center gap-3 text-xs text-[#706f6c]">
-                            Laravel Rust v{laravelVersion}
+                            Laravel for Rust v{laravelVersion}
                             <ExternalLink href="https://github.com/laravel/rust-framework">
                                 View on GitHub
                             </ExternalLink>

@@ -1,6 +1,6 @@
-# Laravel Rust Application Skeleton
+# Laravel for Rust Application Skeleton
 
-Start a Laravel Rust application with [Inertia](../inertia-laravel-rust), React, TypeScript, Tailwind and [Vite Plus](https://viteplus.dev/). The [framework guide](../rust-framework/docs/README.md) explains the APIs; this README covers the starter's setup and layout.
+Start a Laravel for Rust application with [Inertia](../inertia-laravel-rust), React, TypeScript, Tailwind and [Vite Plus](https://viteplus.dev/). The [framework guide](../rust-framework/docs/README.md) explains the APIs; this README covers the starter's setup and layout.
 
 ## Setup
 
@@ -34,7 +34,7 @@ The [Laravel Vite plugin](https://github.com/laravel/vite-plugin) writes the dev
 
 To rename the application, change `[package] name` in `Cargo.toml`. Keep `[lib] name = "app"`, so imports remain the same.
 
-Your Laravel Rust applications share their compiled dependencies in `~/.cargo/build/laravel-omega`, as `.cargo/config.toml` sets, while each keeps its binaries in `target/`. A new application's first build then reuses what the others compiled, and each application takes megabytes instead of gigabytes. Builds of different applications take turns on the shared directory. Run `cargo clean` in any application to free the space, including what earlier framework versions and deleted applications left behind; each application rebuilds on its next run. In CI, set `CARGO_BUILD_BUILD_DIR=target/build` so a cache of `target/` keeps every artifact.
+Your Laravel for Rust applications share their compiled dependencies in `~/.cargo/build/laravel-omega`, as `.cargo/config.toml` sets, while each keeps its binaries in `target/`. A new application's first build then reuses what the others compiled, and each application takes megabytes instead of gigabytes. Builds of different applications take turns on the shared directory. Run `cargo clean` in any application to free the space, including what earlier framework versions and deleted applications left behind; each application rebuilds on its next run. In CI, set `CARGO_BUILD_BUILD_DIR=target/build` so a cache of `target/` keeps every artifact.
 
 ## Production
 
@@ -97,7 +97,7 @@ Add other [config files](../rust-framework/docs/configuration.md#config-files) w
 
 ## Events
 
-Laravel Rust automatically discovers the application's `#[laravel::event::listener]` functions because its library is named `app`. Put listeners in compiled modules, such as `src/listeners/`, and declare those modules as usual. Events are structs that derive `Event`, as `src/events/mod.rs` shows; async listeners receive `Event<T>` and may take `Inject<T>` services. Dispatch with `ExampleEvent { id: 1 }.dispatch().await?`, or use `.dispatch_background()?` for work that may outlive the request. See [Events](../rust-framework/docs/events.md).
+Laravel automatically discovers the application's `#[laravel::event::listener]` functions because its library is named `app`. Put listeners in compiled modules, such as `src/listeners/`, and declare those modules as usual. Events are structs that derive `Event`, as `src/events/mod.rs` shows; async listeners receive `Event<T>` and may take `Inject<T>` services. Dispatch with `ExampleEvent { id: 1 }.dispatch().await?`, or use `.dispatch_background()?` for work that may outlive the request. See [Events](../rust-framework/docs/events.md).
 
 ## Building Your First Feature
 
@@ -124,11 +124,11 @@ The `inspire` command in `src/console/inspire.rs` is an async function marked wi
 
 Use `#[laravel::test]` for unit and application tests. Add an `app: Application` argument to get a fresh, booted application and use its helpers directly. Without arguments, it runs a plain sync or async unit test. Application tests use `src/testing.rs`, with a fresh encryption key and in-memory sessions, independently of `.env`. Services are built the first time they're used, so a test can swap one for a fake with `app.swap(..)` before making requests. See [Testing](../rust-framework/docs/testing.md) for examples, swapping services and custom configuration.
 
-Tests need PostgreSQL. `src/testing.rs` calls `refresh_database`, so each test that runs at the same time borrows a numbered copy of the `laravel` database, such as `laravel_1`. Tests never use `laravel` itself. Laravel Rust creates each copy and runs your migrations on it the first time. It runs them again only when a migration changes. Each test runs in a transaction that's never committed, so its rows disappear when it ends. The connection's user needs permission to create databases. Tests ignore `.env`, so to use other credentials, add `.with_env("DATABASE_URL", ...)` in `src/testing.rs`. See [Refreshing the database](../rust-framework/docs/testing.md#refreshing-the-database).
+Tests need PostgreSQL. `src/testing.rs` calls `refresh_database`, so each test that runs at the same time borrows a numbered copy of the `laravel` database, such as `laravel_1`. Tests never use `laravel` itself. Laravel creates each copy and runs your migrations on it the first time. It runs them again only when a migration changes. Each test runs in a transaction that's never committed, so its rows disappear when it ends. The connection's user needs permission to create databases. Tests ignore `.env`, so to use other credentials, add `.with_env("DATABASE_URL", ...)` in `src/testing.rs`. See [Refreshing the database](../rust-framework/docs/testing.md#refreshing-the-database).
 
 ## Scheduled Tasks
 
-Define scheduled tasks in the `#[schedule::tasks]` function in `src/console/mod.rs`. Laravel Rust finds it, so there's nothing to register. The starter schedules `inspire` hourly. All schedules and time windows use UTC, with no application or per-task timezone option. Replace the example with your application's commands or async callbacks:
+Define scheduled tasks in the `#[schedule::tasks]` function in `src/console/mod.rs`. Laravel finds it, so there's nothing to register. The starter schedules `inspire` hourly. All schedules and time windows use UTC, with no application or per-task timezone option. Replace the example with your application's commands or async callbacks:
 
 ```rust
 #[schedule::tasks]
