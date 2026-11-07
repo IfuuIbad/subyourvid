@@ -1,5 +1,3 @@
-//! Cross-origin resource sharing.
-
 use laravel::config;
 use laravel::config::cors::{Allowed, Cors};
 use laravel::time::ToSpan;
