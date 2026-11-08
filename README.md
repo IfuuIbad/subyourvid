@@ -10,7 +10,7 @@ Laravel handles the work that most web applications share, such as:
 - A [service container](../rust-framework/docs/container.md) that injects services into handlers, commands, and listeners.
 - Several back ends for [session](../rust-framework/docs/session.md) and [cache](../rust-framework/docs/cache.md) storage.
 - [Models](../rust-framework/docs/models.md) and a [query builder](../rust-framework/docs/queries.md) for PostgreSQL, MySQL, and SQLite.
-- [Schema migrations](../rust-framework/docs/migrations.md) that run unchanged on each of those databases.
+- [Schema migrations](../rust-framework/docs/migrations.md) that run unchanged on each of those databases, and [seeders](../rust-framework/docs/seeding.md) that fill them with rows.
 - [Background jobs](../rust-framework/docs/queues.md) on a database, Redis, or Amazon SQS.
 - [Real-time event broadcasting](../rust-framework/docs/broadcasting.md).
 - [Inertia pages](../rust-framework/docs/inertia.md) with server-side rendering.
