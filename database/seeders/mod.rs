@@ -3,7 +3,6 @@ use laravel::model::create;
 
 use crate::models::User;
 
-/// Seed the application's database.
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
     // User::factory().count(10).create().await?;
