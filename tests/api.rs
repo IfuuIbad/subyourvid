@@ -1,6 +1,5 @@
 use app::models::User;
 use laravel::testing::prelude::*;
-use serde_json::json;
 
 #[laravel::test]
 async fn users_are_listed(app: Application) -> laravel::Result<()> {
