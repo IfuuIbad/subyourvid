@@ -17,7 +17,7 @@ Laravel handles the work that most web applications share, such as:
 
 ## Getting started
 
-For now, the skeleton depends on the framework through sibling paths. Follow the [workspace setup](https://github.com/laravel/omega-workspace#setup) to clone the projects together, then run these commands from this directory:
+For now, the skeleton depends on the framework through sibling paths, so clone [`laravel/rust-framework`](https://github.com/laravel/rust-framework) and [`laravel/rust-package`](https://github.com/laravel/rust-package) next to this repository, then run these commands from this directory:
 
 ```bash
 cp .env.example .env
@@ -28,7 +28,7 @@ npm run dev
 
 The [installation guide](../rust-framework/docs/installation.md) covers the required Rust and Node.js versions, setting up your database, and running your application in production.
 
-Your Laravel applications share their compiled dependencies in `~/.cargo/build/laravel-omega`, as `.cargo/config.toml` sets, and each application keeps its own binaries in `target/`. A new application's first build reuses what the others compiled, so each application takes megabytes of disk space instead of gigabytes. To free the space, run `cargo clean` in any application. In CI, set `CARGO_BUILD_BUILD_DIR=target/build` so that a cache of `target/` keeps every artifact.
+Your Laravel applications share their compiled dependencies in `~/.cargo/build/laravel-rust`, as `.cargo/config.toml` sets, and each application keeps its own binaries in `target/`. A new application's first build reuses what the others compiled, so each application takes megabytes of disk space instead of gigabytes. To free the space, run `cargo clean` in any application. In CI, set `CARGO_BUILD_BUILD_DIR=target/build` so that a cache of `target/` keeps every artifact.
 
 ## Learning Laravel
 
