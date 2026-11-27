@@ -66,6 +66,7 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
 
 ### Request Helpers
 
+- Route URLs: `route!(posts::show, &post)?` and `.assert_redirect_to(route!(posts::index)?)` (available via `laravel::testing::prelude::*`, avoiding hardcoded path strings).
 - Web / Inertia forms: `.form([("key", "value")])` (validation failures redirect back with session errors).
 - JSON APIs: `.json(json!({ ... }))` (sets `Accept: application/json`).
 - Auth: `app.acting_as(&user)` for session auth; `.token("...")` for bearer tokens.

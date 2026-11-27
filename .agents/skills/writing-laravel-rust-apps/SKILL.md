@@ -96,7 +96,7 @@ A handler should read like a short summary of the HTTP exchange:
 1. Receive typed inputs via handler arguments: route model binding (`post: Post`), validated input (`Valid(input): Valid<NewPost>`), authenticated user (`Authenticated(user): Authenticated<User>`), or container services (`Inject(billing): Inject<Billing>`).
 2. Authorize via policies/gates or `#[validate(...)]` rules on the input struct.
 3. Perform the action—a model operation (`create!`, `update!`, `delete`), a focused domain function/service, or dispatching a job/event/mail.
-4. Return the response—`inertia::render(...)`, `Redirect::route(...)`, or JSON.
+4. Return the response—`inertia::render(...)`, `redirect!(...)`, or JSON.
 
 Push reusable multi-step domain operations into single-purpose actions under `src/actions/` (grouped by domain as needed, e.g., `src/actions/billing/`), and push external API calls or slow side effects into jobs (`src/jobs/`) or services (`src/services/`) rather than growing handler bodies.
 
@@ -129,7 +129,7 @@ pub async fn show(post: Post) -> Page {
 pub async fn store(Valid(input): Valid<NewPost>) -> laravel::Result<Redirect> {
     let post = create!(Post { ..input }).await?;
 
-    Ok(Redirect::route(show, &post))
+    Ok(redirect!(show, &post))
 }
 ```
 
@@ -160,7 +160,7 @@ Then call it cleanly from a handler, job, or command:
 pub async fn store(post: Post) -> laravel::Result<Redirect> {
     let post = actions::publish_post(post).await?;
 
-    Ok(Redirect::route(posts::show, &post))
+    Ok(redirect!(posts::show, &post))
 }
 ```
 
