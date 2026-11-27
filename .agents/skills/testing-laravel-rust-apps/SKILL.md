@@ -94,9 +94,8 @@ Always bind the fake handle to a named variable—never `let _ = mail::fake();`,
 | Broadcasting | `let broadcast = broadcast::fake();` |
 | Feature flags | `let features = feature::fake();` |
 | Processes | `let process = process::fake();` |
-| SMS | `let sms = sms::fake();` |
 
-For custom application services bound in the container, use `app.swap(MyService::fake())` or `app.swap_as(...)` before sending requests.
+Prefer faking notifications as a whole (`notification::fake()`) rather than faking individual delivery channels like SMS or Slack separately. For custom application services bound in the container, use `app.swap(MyService::fake())` or `app.swap_as(...)` before sending requests.
 
 ## 4. Testing Jobs, Listeners, and Scheduled Code Directly
 
