@@ -72,7 +72,14 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
 - Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `docs/inertia.md#testing-pages`).
 - Database assertions: `app.assert_database_has`, `assert_database_missing`, `assert_database_count`, `assert_model_exists`, `assert_model_missing`, or query the model directly and use `assert_eq!`.
 
-## 2. Faking Subsystems
+## 2. Database, Factories & Seeders
+
+- Always keep `refresh_database()` enabled in `src/testing.rs`. Every test runs in a rolled-back transaction on an isolated database copy, so never write manual table-cleanup code or create tables inside tests (define schema changes in migrations).
+- Never hardcode auto-increment IDs like `1` in assertions—transaction rollbacks do not reset database sequences, so always reference the created model's actual `id`.
+- Create per-test records inline using model factories and named states (e.g., `User::factory().unverified().create().await?`, `Post::factory().for_(Post::user, &user).count(3).create().await?`) so each test clearly shows the data it depends on. Keep each model's factory in the same file as the model.
+- Use `app.seed(seeders::posts).await` only when a test needs a larger fixture graph, and use `seed_once(crate::seeders::roles)` in `src/testing.rs` when almost every test needs shared baseline reference data.
+
+## 3. Faking Subsystems
 
 Always bind the fake handle to a named variable—never `let _ = mail::fake();`, which drops the guard immediately and disables the fake.
 
@@ -91,7 +98,7 @@ Always bind the fake handle to a named variable—never `let _ = mail::fake();`,
 
 For custom application services bound in the container, use `app.swap(MyService::fake())` or `app.swap_as(...)` before sending requests.
 
-## 3. Testing Jobs, Listeners, and Scheduled Code Directly
+## 4. Testing Jobs, Listeners, and Scheduled Code Directly
 
 Keep job, listener, and scheduled-task tests in their own focused test files (e.g., `tests/jobs/process_post.rs` or `tests/process_post_job.rs`).
 
