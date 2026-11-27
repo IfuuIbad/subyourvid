@@ -93,7 +93,7 @@ This keeps every handler module small, predictable, and easy to navigate.
 
 A handler should read like a short summary of the HTTP exchange:
 
-1. Receive typed inputs via handler arguments: route model binding (`post: Post`), validated input (`Valid(input): Valid<NewPost>`), authenticated user (`Auth(user): Auth<User>`), or container services (`Inject(billing): Inject<Billing>`).
+1. Receive typed inputs via handler arguments: route model binding (`post: Post`), validated input (`Valid(input): Valid<NewPost>`), authenticated user (`Authenticated(user): Authenticated<User>`), or container services (`Inject(billing): Inject<Billing>`).
 2. Authorize via policies/gates or `#[validate(...)]` rules on the input struct.
 3. Perform the action—a model operation (`create!`, `update!`, `delete`), a focused domain function/service, or dispatching a job/event/mail.
 4. Return the response—`inertia::render(...)`, `Redirect::route(...)`, or JSON.
@@ -101,7 +101,7 @@ A handler should read like a short summary of the HTTP exchange:
 Push reusable multi-step domain operations into single-purpose actions under `src/actions/` (grouped by domain as needed, e.g., `src/actions/billing/`), and push external API calls or slow side effects into jobs (`src/jobs/`) or services (`src/services/`) rather than growing handler bodies.
 
 ```rust
-use laravel::inertia::{self, Response, props};
+use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
@@ -116,13 +116,13 @@ pub struct NewPost {
     pub body: String,
 }
 
-pub async fn index() -> laravel::Result<Response> {
+pub async fn index() -> laravel::Result<Page> {
     let posts = Post::latest().get().await?;
 
-    inertia::render("Posts/Index", props! { posts })
+    Ok(inertia::render("Posts/Index", props! { posts }))
 }
 
-pub async fn show(post: Post) -> laravel::Result<Response> {
+pub async fn show(post: Post) -> Page {
     inertia::render("Posts/Show", props! { post })
 }
 
