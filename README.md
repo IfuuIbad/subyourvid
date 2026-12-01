@@ -5,6 +5,7 @@
 Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
 
 - [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
+- Modern frontends in React or Vue with Inertia](https://laravel.com/rust/docs/inertia).
 - Expressive [request validation](https://laravel.com/rust/docs/validation).
 - Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
 - Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
@@ -13,7 +14,6 @@ Laravel for Rust is a full-stack web framework built for ambitious applications.
 - [Concurrent task management](https://laravel.com/rust/docs/tasks).
 - [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
 - [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
-- Modern full-stack frontend integration with [Inertia](https://laravel.com/rust/docs/inertia).
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
