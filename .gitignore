@@ -1,14 +1,20 @@
-# Rust
-/target
-
-# Node and Vite
-/node_modules
+*.log
+.DS_Store
+.env
+.env.backup
+.env.production
+/.cargo/config.local.toml
+/.codex
+/.cursor/
+/.idea
+/.nova
 /.vite
+/.vscode
+/.zed
+/bootstrap/ssr
+/node_modules
 /public/build
 /public/hot
-/bootstrap/ssr
-
-# Local Environment
-.env
-/.cargo/config.local.toml
 /storage/framework/sessions/
+/target
+Thumbs.db
