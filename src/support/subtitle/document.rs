@@ -1,0 +1,636 @@
+use serde::{Deserialize, Serialize};
+
+use super::frame::Fps;
+use super::style::CueStyle;
+
+pub const DOCUMENT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cue {
+    pub id: u64,
+    /// Inclusive start frame.
+    pub start_frame: i64,
+    /// Exclusive end frame.
+    pub end_frame: i64,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<CueStyle>,
+}
+
+impl Cue {
+    pub fn duration(&self) -> i64 {
+        self.end_frame - self.start_frame
+    }
+
+    pub fn contains(&self, frame: i64) -> bool {
+        frame >= self.start_frame && frame < self.end_frame
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SubtitleError {
+    #[error("cue {0} not found")]
+    CueNotFound(u64),
+    #[error("no cue after cue {0} to merge with")]
+    NoNextCue(u64),
+    #[error("invalid cue timing: start {start} must be >= 0 and < end {end}")]
+    InvalidTiming { start: i64, end: i64 },
+    #[error("frame {0} must lie strictly inside the cue")]
+    SplitOutsideCue(i64),
+    #[error("shifting by {delta} would move a cue before frame 0")]
+    ShiftBeforeZero { delta: i64 },
+}
+
+/// Single source of truth for subtitle content: every timing is an integer
+/// frame index, never a float. Cue list stays sorted by (start_frame, id).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleDocument {
+    pub version: u32,
+    pub fps: Fps,
+    pub cues: Vec<Cue>,
+    #[serde(skip)]
+    next_id: u64,
+}
+
+impl PartialEq for SubtitleDocument {
+    fn eq(&self, other: &Self) -> bool {
+        self.version == other.version && self.fps == other.fps && self.cues == other.cues
+    }
+}
+
+impl SubtitleDocument {
+    pub fn new(fps: Fps) -> SubtitleDocument {
+        SubtitleDocument {
+            version: DOCUMENT_VERSION,
+            fps,
+            cues: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    pub fn add_cue(&mut self, start_frame: i64, end_frame: i64, text: impl Into<String>) -> Result<u64, SubtitleError> {
+        validate_timing(start_frame, end_frame)?;
+        let id = self.take_next_id();
+
+        self.insert_sorted(Cue {
+            id,
+            start_frame,
+            end_frame,
+            text: text.into(),
+            style: None,
+        });
+
+        Ok(id)
+    }
+
+    pub fn remove_cue(&mut self, id: u64) -> Result<Cue, SubtitleError> {
+        let index = self.index_of(id).ok_or(SubtitleError::CueNotFound(id))?;
+
+        Ok(self.cues.remove(index))
+    }
+
+    pub fn cue(&self, id: u64) -> Option<&Cue> {
+        self.cues.iter().find(|cue| cue.id == id)
+    }
+
+    pub fn update_text(&mut self, id: u64, text: impl Into<String>) -> Result<(), SubtitleError> {
+        let cue = self
+            .cues
+            .iter_mut()
+            .find(|cue| cue.id == id)
+            .ok_or(SubtitleError::CueNotFound(id))?;
+        cue.text = text.into();
+
+        Ok(())
+    }
+
+    pub fn set_style(&mut self, id: u64, style: Option<CueStyle>) -> Result<(), SubtitleError> {
+        let cue = self
+            .cues
+            .iter_mut()
+            .find(|cue| cue.id == id)
+            .ok_or(SubtitleError::CueNotFound(id))?;
+        cue.style = style.filter(|style| !style.is_empty());
+
+        Ok(())
+    }
+
+    pub fn set_timing(&mut self, id: u64, start_frame: i64, end_frame: i64) -> Result<(), SubtitleError> {
+        validate_timing(start_frame, end_frame)?;
+        let cue = self
+            .cues
+            .iter_mut()
+            .find(|cue| cue.id == id)
+            .ok_or(SubtitleError::CueNotFound(id))?;
+        cue.start_frame = start_frame;
+        cue.end_frame = end_frame;
+        self.sort_cues();
+
+        Ok(())
+    }
+
+    /// Drag a cue to a new position while preserving its duration.
+    pub fn move_cue(&mut self, id: u64, new_start: i64) -> Result<(), SubtitleError> {
+        let cue = self
+            .cues
+            .iter_mut()
+            .find(|cue| cue.id == id)
+            .ok_or(SubtitleError::CueNotFound(id))?;
+        let duration = cue.duration();
+        validate_timing(new_start, new_start + duration)?;
+        cue.start_frame = new_start;
+        cue.end_frame = new_start + duration;
+        self.sort_cues();
+
+        Ok(())
+    }
+
+    /// Split a cue at `at_frame`, dividing its text at the nearest word
+    /// boundary proportional to time. Returns `(left_id, right_id)`; the
+    /// left half keeps the original id.
+    pub fn split_cue(&mut self, id: u64, at_frame: i64) -> Result<(u64, u64), SubtitleError> {
+        let index = self.index_of(id).ok_or(SubtitleError::CueNotFound(id))?;
+        let original = self.cues[index].clone();
+
+        if at_frame <= original.start_frame || at_frame >= original.end_frame {
+            return Err(SubtitleError::SplitOutsideCue(at_frame));
+        }
+
+        let ratio = (at_frame - original.start_frame) as f64 / original.duration() as f64;
+        let (left_text, right_text) = split_text(&original.text, ratio);
+        let right_id = self.take_next_id();
+
+        self.cues[index].end_frame = at_frame;
+        self.cues[index].text = left_text;
+        self.insert_sorted(Cue {
+            id: right_id,
+            start_frame: at_frame,
+            end_frame: original.end_frame,
+            text: right_text,
+            style: original.style,
+        });
+
+        Ok((id, right_id))
+    }
+
+    /// Merge a cue with the next one in playback order.
+    pub fn merge_with_next(&mut self, id: u64) -> Result<(), SubtitleError> {
+        let index = self.index_of(id).ok_or(SubtitleError::CueNotFound(id))?;
+        if index + 1 >= self.cues.len() {
+            return Err(SubtitleError::NoNextCue(id));
+        }
+
+        let next = self.cues.remove(index + 1);
+        let cue = &mut self.cues[index];
+
+        cue.end_frame = next.end_frame;
+        cue.text = join_text(&cue.text, &next.text);
+        if cue.style.is_none() {
+            cue.style = next.style;
+        }
+
+        Ok(())
+    }
+
+    /// Shift every cue by a frame delta (negative moves earlier).
+    pub fn shift_all(&mut self, delta: i64) -> Result<(), SubtitleError> {
+        if delta < 0 && self.cues.iter().any(|cue| cue.start_frame + delta < 0) {
+            return Err(SubtitleError::ShiftBeforeZero { delta });
+        }
+
+        for cue in &mut self.cues {
+            cue.start_frame += delta;
+            cue.end_frame += delta;
+        }
+        self.sort_cues();
+
+        Ok(())
+    }
+
+    /// Pairs of cue ids whose ranges overlap (end is exclusive).
+    pub fn overlaps(&self) -> Vec<(u64, u64)> {
+        self.cues
+            .windows(2)
+            .filter(|pair| pair[0].end_frame > pair[1].start_frame)
+            .map(|pair| (pair[0].id, pair[1].id))
+            .collect()
+    }
+
+    pub fn total_span(&self) -> Option<(i64, i64)> {
+        let first = self.cues.first()?;
+        let last = self.cues.last()?;
+
+        Some((first.start_frame, last.end_frame))
+    }
+
+    pub fn cue_at(&self, frame: i64) -> Option<&Cue> {
+        self.cues.iter().find(|cue| cue.contains(frame))
+    }
+
+    fn index_of(&self, id: u64) -> Option<usize> {
+        self.cues.iter().position(|cue| cue.id == id)
+    }
+
+    fn take_next_id(&mut self) -> u64 {
+        let max_used = self.cues.iter().map(|cue| cue.id).max().unwrap_or(0);
+        self.next_id = self.next_id.max(max_used + 1);
+        let id = self.next_id;
+        self.next_id += 1;
+
+        id
+    }
+
+    fn insert_sorted(&mut self, cue: Cue) {
+        let position = self
+            .cues
+            .partition_point(|existing| (existing.start_frame, existing.id) < (cue.start_frame, cue.id));
+        self.cues.insert(position, cue);
+    }
+
+    fn sort_cues(&mut self) {
+        self.cues.sort_by_key(|cue| (cue.start_frame, cue.id));
+    }
+}
+
+fn validate_timing(start_frame: i64, end_frame: i64) -> Result<(), SubtitleError> {
+    if start_frame < 0 || start_frame >= end_frame {
+        return Err(SubtitleError::InvalidTiming {
+            start: start_frame,
+            end: end_frame,
+        });
+    }
+
+    Ok(())
+}
+
+fn split_text(text: &str, ratio: f64) -> (String, String) {
+    let text = text.trim();
+    if text.is_empty() {
+        return (String::new(), String::new());
+    }
+
+    let chars: Vec<char> = text.chars().collect();
+    let mut word_starts = Vec::new();
+    let mut inside_word = false;
+
+    for (index, character) in chars.iter().enumerate() {
+        if character.is_whitespace() {
+            inside_word = false;
+        } else if !inside_word {
+            word_starts.push(index);
+            inside_word = true;
+        }
+    }
+
+    if word_starts.is_empty() {
+        return (text.to_string(), text.to_string());
+    }
+
+    let target = (chars.len() as f64 * ratio.clamp(0.0, 1.0)) as usize;
+    let mut split_at = word_starts
+        .iter()
+        .copied()
+        .min_by_key(|&index| (index as i64 - target as i64).abs())
+        .unwrap_or(0);
+
+    if split_at == 0 {
+        if word_starts.len() == 1 {
+            return (text.to_string(), text.to_string());
+        }
+        split_at = word_starts[1];
+    }
+
+    (
+        chars[..split_at].iter().collect::<String>().trim().to_string(),
+        chars[split_at..].iter().collect::<String>().trim().to_string(),
+    )
+}
+
+fn join_text(left: &str, right: &str) -> String {
+    match (left.trim(), right.trim()) {
+        ("", right) => right.to_string(),
+        (left, "") => left.to_string(),
+        (left, right) => format!("{left} {right}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn document() -> SubtitleDocument {
+        SubtitleDocument::new(Fps::integer(30).unwrap())
+    }
+
+    #[test]
+    fn add_cue_assigns_ids_and_stays_sorted() {
+        let mut doc = document();
+
+        let second = doc.add_cue(90, 150, "second").unwrap();
+        let first = doc.add_cue(0, 60, "first").unwrap();
+        let middle = doc.add_cue(60, 90, "middle").unwrap();
+
+        assert_eq!((first, middle, second), (2, 3, 1));
+        let texts: Vec<&str> = doc.cues.iter().map(|cue| cue.text.as_str()).collect();
+        assert_eq!(texts, ["first", "middle", "second"]);
+    }
+
+    #[test]
+    fn rejects_invalid_timing() {
+        let mut doc = document();
+
+        assert_eq!(
+            doc.add_cue(-5, 30, "bad"),
+            Err(SubtitleError::InvalidTiming { start: -5, end: 30 }),
+        );
+        assert_eq!(
+            doc.add_cue(30, 30, "bad"),
+            Err(SubtitleError::InvalidTiming { start: 30, end: 30 }),
+        );
+        assert_eq!(
+            doc.add_cue(90, 60, "bad"),
+            Err(SubtitleError::InvalidTiming { start: 90, end: 60 }),
+        );
+        assert!(doc.cues.is_empty());
+    }
+
+    #[test]
+    fn unknown_cue_ids_error() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "hello").unwrap();
+
+        assert_eq!(doc.remove_cue(99), Err(SubtitleError::CueNotFound(99)));
+        assert_eq!(doc.update_text(99, "x"), Err(SubtitleError::CueNotFound(99)));
+        assert_eq!(doc.set_timing(99, 0, 30), Err(SubtitleError::CueNotFound(99)));
+        assert_eq!(doc.move_cue(99, 0), Err(SubtitleError::CueNotFound(99)));
+        assert_eq!(doc.split_cue(99, 10), Err(SubtitleError::CueNotFound(99)));
+        assert_eq!(doc.merge_with_next(99), Err(SubtitleError::CueNotFound(99)));
+    }
+
+    #[test]
+    fn update_text_and_remove() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 30, "hi").unwrap();
+
+        doc.update_text(id, "hello world").unwrap();
+        assert_eq!(doc.cue(id).unwrap().text, "hello world");
+
+        let removed = doc.remove_cue(id).unwrap();
+        assert_eq!(removed.text, "hello world");
+        assert!(doc.cues.is_empty());
+    }
+
+    #[test]
+    fn set_timing_reorders_when_needed() {
+        let mut doc = document();
+        let first = doc.add_cue(0, 30, "a").unwrap();
+        let second = doc.add_cue(60, 90, "b").unwrap();
+
+        doc.set_timing(second, 0, 30).unwrap();
+        doc.set_timing(first, 60, 90).unwrap();
+
+        assert_eq!(doc.cues[0].id, second);
+        assert_eq!(doc.cues[1].id, first);
+    }
+
+    #[test]
+    fn move_cue_preserves_duration() {
+        let mut doc = document();
+        let id = doc.add_cue(60, 120, "hello").unwrap();
+
+        doc.move_cue(id, 150).unwrap();
+
+        let cue = doc.cue(id).unwrap();
+        assert_eq!((cue.start_frame, cue.end_frame), (150, 210));
+        assert_eq!(cue.duration(), 60);
+
+        assert_eq!(
+            doc.move_cue(id, -10),
+            Err(SubtitleError::InvalidTiming { start: -10, end: 50 })
+        );
+    }
+
+    #[test]
+    fn split_cue_divides_time_and_text_at_word_boundary() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 60, "hello brave new world").unwrap();
+
+        let (left, right) = doc.split_cue(id, 30).unwrap();
+
+        assert_eq!(left, id);
+        assert_ne!(right, id);
+        let left_cue = doc.cue(left).unwrap();
+        let right_cue = doc.cue(right).unwrap();
+        assert_eq!((left_cue.start_frame, left_cue.end_frame), (0, 30));
+        assert_eq!((right_cue.start_frame, right_cue.end_frame), (30, 60));
+        assert_eq!(left_cue.text, "hello brave");
+        assert_eq!(right_cue.text, "new world");
+    }
+
+    #[test]
+    fn split_rejects_frames_outside_the_cue() {
+        let mut doc = document();
+        let id = doc.add_cue(30, 60, "x").unwrap();
+
+        assert_eq!(doc.split_cue(id, 30), Err(SubtitleError::SplitOutsideCue(30)));
+        assert_eq!(doc.split_cue(id, 60), Err(SubtitleError::SplitOutsideCue(60)));
+        assert_eq!(doc.split_cue(id, 10), Err(SubtitleError::SplitOutsideCue(10)));
+        assert_eq!(doc.cues.len(), 1);
+    }
+
+    #[test]
+    fn split_single_word_duplicates_text() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 30, "subtitle").unwrap();
+
+        let (_, right) = doc.split_cue(id, 15).unwrap();
+
+        assert_eq!(doc.cue(id).unwrap().text, "subtitle");
+        assert_eq!(doc.cue(right).unwrap().text, "subtitle");
+    }
+
+    #[test]
+    fn split_empty_text_stays_empty() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 30, "").unwrap();
+
+        let (_, right) = doc.split_cue(id, 15).unwrap();
+
+        assert_eq!(doc.cue(id).unwrap().text, "");
+        assert_eq!(doc.cue(right).unwrap().text, "");
+    }
+
+    #[test]
+    fn merge_joins_timing_text_and_style() {
+        let mut doc = document();
+        let first = doc.add_cue(0, 30, "hello").unwrap();
+        let second = doc.add_cue(30, 60, "world").unwrap();
+        doc.set_style(
+            second,
+            Some(CueStyle {
+                font_size: Some(64),
+                ..CueStyle::default()
+            }),
+        )
+        .unwrap();
+
+        doc.merge_with_next(first).unwrap();
+
+        assert_eq!(doc.cues.len(), 1);
+        let merged = doc.cue(first).unwrap();
+        assert_eq!((merged.start_frame, merged.end_frame), (0, 60));
+        assert_eq!(merged.text, "hello world");
+        assert_eq!(merged.style.as_ref().unwrap().font_size, Some(64));
+    }
+
+    #[test]
+    fn merge_with_missing_next_errors() {
+        let mut doc = document();
+        let only = doc.add_cue(0, 30, "solo").unwrap();
+        let other = doc.add_cue(60, 90, "other").unwrap();
+
+        assert_eq!(doc.merge_with_next(other), Err(SubtitleError::NoNextCue(other)));
+        assert_eq!(doc.merge_with_next(only).unwrap(), ());
+        assert_eq!(doc.cues.len(), 1);
+    }
+
+    #[test]
+    fn merge_handles_empty_sides() {
+        let mut doc = document();
+        let first = doc.add_cue(0, 30, "").unwrap();
+        doc.add_cue(30, 60, "world").unwrap();
+
+        doc.merge_with_next(first).unwrap();
+
+        assert_eq!(doc.cue(first).unwrap().text, "world");
+    }
+
+    #[test]
+    fn shift_all_moves_everything_and_rejects_negative_crossing() {
+        let mut doc = document();
+        doc.add_cue(60, 90, "a").unwrap();
+        doc.add_cue(120, 150, "b").unwrap();
+
+        doc.shift_all(30).unwrap();
+        assert_eq!(doc.total_span(), Some((90, 180)));
+
+        doc.shift_all(-90).unwrap();
+        assert_eq!(doc.total_span(), Some((0, 90)));
+
+        assert_eq!(doc.shift_all(-1), Err(SubtitleError::ShiftBeforeZero { delta: -1 }),);
+        assert_eq!(doc.total_span(), Some((0, 90)));
+    }
+
+    #[test]
+    fn overlaps_reports_intersecting_pairs_only() {
+        let mut doc = document();
+        doc.add_cue(0, 45, "a").unwrap();
+        doc.add_cue(30, 75, "b").unwrap();
+        doc.add_cue(75, 100, "c").unwrap();
+        doc.add_cue(90, 120, "d").unwrap();
+
+        let mut found = doc.overlaps();
+        found.sort();
+
+        assert_eq!(found, vec![(1, 2), (3, 4)]);
+    }
+
+    #[test]
+    fn adjacent_cues_do_not_overlap() {
+        let mut doc = document();
+        let first = doc.add_cue(0, 30, "a").unwrap();
+        let second = doc.add_cue(30, 60, "b").unwrap();
+
+        assert_eq!(doc.overlaps(), vec![]);
+        assert!(doc.cue(first).unwrap().contains(29));
+        assert!(!doc.cue(first).unwrap().contains(30));
+        assert!(doc.cue(second).unwrap().contains(30));
+    }
+
+    #[test]
+    fn cue_at_finds_playing_cue_and_none_for_gaps() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "a").unwrap();
+        doc.add_cue(60, 90, "b").unwrap();
+
+        assert_eq!(doc.cue_at(10).map(|cue| cue.text.as_str()), Some("a"));
+        assert_eq!(doc.cue_at(75).map(|cue| cue.text.as_str()), Some("b"));
+        assert!(doc.cue_at(45).is_none());
+        assert!(doc.cue_at(-1).is_none());
+    }
+
+    #[test]
+    fn ids_never_collide_after_removals() {
+        let mut doc = document();
+        let first = doc.add_cue(0, 30, "a").unwrap();
+        doc.add_cue(60, 90, "b").unwrap();
+        doc.remove_cue(first).unwrap();
+
+        let third = doc.add_cue(120, 150, "c").unwrap();
+
+        assert_ne!(third, first);
+        assert_eq!(doc.cues.iter().map(|cue| cue.id).collect::<Vec<_>>().len(), 2);
+    }
+
+    #[test]
+    fn serialization_uses_camel_case_and_skips_internal_state() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 30, "hello").unwrap();
+        doc.set_style(
+            id,
+            Some(CueStyle {
+                font_size: Some(64),
+                ..CueStyle::default()
+            }),
+        )
+        .unwrap();
+
+        let json = serde_json::to_string(&doc).unwrap();
+
+        assert!(json.contains(r#""startFrame":0"#));
+        assert!(json.contains(r#""endFrame":30"#));
+        assert!(!json.contains(r#""fontFamily""#));
+        assert!(json.contains(r#""fontSize":64"#));
+        assert!(!json.contains("nextId"));
+
+        let restored: SubtitleDocument = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, doc);
+
+        let next = restored_cue_id_after_restore(&restored);
+        assert!(next > id);
+    }
+
+    fn restored_cue_id_after_restore(doc: &SubtitleDocument) -> u64 {
+        let mut doc = doc.clone();
+        doc.add_cue(60, 90, "after restore").unwrap();
+        doc.cues.last().unwrap().id
+    }
+
+    #[test]
+    fn roundtrip_preserves_order_and_content() {
+        let mut doc = SubtitleDocument::new(Fps::from_float(29.97).unwrap());
+        doc.add_cue(0, 45, "halo dunia").unwrap();
+        doc.add_cue(45, 90, "selamat datang").unwrap();
+
+        let json = serde_json::to_string_pretty(&doc).unwrap();
+        let restored: SubtitleDocument = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(restored, doc);
+        assert_eq!(restored.fps.numerator, 30000);
+        assert_eq!(restored.version, DOCUMENT_VERSION);
+    }
+
+    #[test]
+    fn text_split_prefers_boundary_near_target() {
+        fn ss(left: &str, right: &str) -> (String, String) {
+            (left.to_string(), right.to_string())
+        }
+
+        assert_eq!(split_text("one two three four", 0.0), ss("one", "two three four"));
+        assert_eq!(split_text("one two three four", 1.0), ss("one two three", "four"));
+        assert_eq!(split_text("  padded  text  ", 0.5), ss("padded", "text"));
+        assert_eq!(split_text("", 0.5), ss("", ""));
+    }
+}
