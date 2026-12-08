@@ -1,4 +1,6 @@
 *.log
+*.sqlite
+*.sqlite-*
 .DS_Store
 .env
 .env.backup
@@ -15,6 +17,9 @@
 /node_modules
 /public/build
 /public/hot
+/storage/app/exports/
+/storage/app/models/
+/storage/app/videos/
 /storage/framework/sessions/
 /target
 Thumbs.db
