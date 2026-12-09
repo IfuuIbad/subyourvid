@@ -40,6 +40,10 @@ pub enum SubtitleError {
     SplitOutsideCue(i64),
     #[error("shifting by {delta} would move a cue before frame 0")]
     ShiftBeforeZero { delta: i64 },
+    #[error("invalid fps: {numerator}/{denominator} must both be non-zero")]
+    InvalidFps { numerator: u32, denominator: u32 },
+    #[error("cues not sorted by (startFrame, id) at index {0}")]
+    UnsortedCues(usize),
 }
 
 /// Single source of truth for subtitle content: every timing is an integer
@@ -68,6 +72,27 @@ impl SubtitleDocument {
             cues: Vec::new(),
             next_id: 1,
         }
+    }
+
+    /// Rejects a document that bypassed the mutators: bad fps, invalid cue
+    /// timing, or cues out of (start_frame, id) order.
+    pub fn validate(&self) -> Result<(), SubtitleError> {
+        if Fps::new(self.fps.numerator, self.fps.denominator).is_none() {
+            return Err(SubtitleError::InvalidFps {
+                numerator: self.fps.numerator,
+                denominator: self.fps.denominator,
+            });
+        }
+        for cue in &self.cues {
+            validate_timing(cue.start_frame, cue.end_frame)?;
+        }
+        for (index, pair) in self.cues.windows(2).enumerate() {
+            if (pair[0].start_frame, pair[0].id) > (pair[1].start_frame, pair[1].id) {
+                return Err(SubtitleError::UnsortedCues(index));
+            }
+        }
+
+        Ok(())
     }
 
     pub fn add_cue(&mut self, start_frame: i64, end_frame: i64, text: impl Into<String>) -> Result<u64, SubtitleError> {
@@ -206,6 +231,49 @@ impl SubtitleDocument {
         }
         self.sort_cues();
 
+        Ok(())
+    }
+
+    /// Cut the output range [start, end) out of the timeline: cues inside the
+    /// cut drop away, overlapping cues clamp to the remaining bounds, and cues
+    /// after the cut shift left by its length.
+    pub fn cut_range(&mut self, start: i64, end: i64) -> Result<(), SubtitleError> {
+        validate_timing(start, end)?;
+        let cut = end - start;
+        if self
+            .cues
+            .iter()
+            .any(|cue| cue.start_frame >= end && cue.start_frame - cut < 0)
+        {
+            return Err(SubtitleError::ShiftBeforeZero { delta: -cut });
+        }
+        let mut kept = Vec::with_capacity(self.cues.len());
+        for cue in self.cues.drain(..) {
+            if cue.end_frame <= start {
+                kept.push(cue);
+            } else if cue.start_frame >= end {
+                kept.push(Cue {
+                    start_frame: cue.start_frame - cut,
+                    end_frame: cue.end_frame - cut,
+                    ..cue
+                });
+            } else if cue.start_frame >= start && cue.end_frame <= end {
+                continue;
+            } else if cue.start_frame < start {
+                kept.push(Cue {
+                    end_frame: (cue.end_frame - cut).max(start),
+                    ..cue
+                });
+            } else {
+                kept.push(Cue {
+                    start_frame: start,
+                    end_frame: cue.end_frame - cut,
+                    ..cue
+                });
+            }
+        }
+        self.cues = kept;
+        self.sort_cues();
         Ok(())
     }
 
@@ -524,6 +592,83 @@ mod tests {
     }
 
     #[test]
+    fn cut_range_in_the_middle_reconciles_cues() {
+        let mut doc = document();
+        doc.add_cue(0, 50, "before").unwrap();
+        doc.add_cue(60, 120, "left edge").unwrap();
+        doc.add_cue(80, 240, "straddle").unwrap();
+        doc.add_cue(110, 180, "inside").unwrap();
+        doc.add_cue(150, 260, "right edge").unwrap();
+        doc.add_cue(250, 300, "after").unwrap();
+
+        doc.cut_range(100, 200).unwrap();
+
+        let spans: Vec<(i64, i64)> = doc.cues.iter().map(|cue| (cue.start_frame, cue.end_frame)).collect();
+        assert_eq!(spans, vec![(0, 50), (60, 100), (80, 140), (100, 160), (150, 200)]);
+        let texts: Vec<&str> = doc.cues.iter().map(|cue| cue.text.as_str()).collect();
+        assert_eq!(texts, ["before", "left edge", "straddle", "right edge", "after"]);
+    }
+
+    #[test]
+    fn cut_range_at_the_start_edge() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "inside").unwrap();
+        doc.add_cue(30, 80, "spans right edge").unwrap();
+        doc.add_cue(50, 100, "at boundary").unwrap();
+
+        doc.cut_range(0, 50).unwrap();
+
+        let spans: Vec<(i64, i64)> = doc.cues.iter().map(|cue| (cue.start_frame, cue.end_frame)).collect();
+        assert_eq!(spans, vec![(0, 30), (0, 50)]);
+    }
+
+    #[test]
+    fn cut_range_at_the_end_edge() {
+        let mut doc = document();
+        doc.add_cue(0, 50, "ends at cut start").unwrap();
+        doc.add_cue(60, 90, "inside").unwrap();
+        doc.add_cue(80, 120, "spans right edge").unwrap();
+        doc.add_cue(100, 150, "starts at cut end").unwrap();
+
+        doc.cut_range(50, 100).unwrap();
+
+        let spans: Vec<(i64, i64)> = doc.cues.iter().map(|cue| (cue.start_frame, cue.end_frame)).collect();
+        assert_eq!(spans, vec![(0, 50), (50, 70), (50, 100)]);
+    }
+
+    #[test]
+    fn cut_range_can_empty_the_document() {
+        let mut doc = document();
+        doc.add_cue(20, 80, "only").unwrap();
+        doc.cut_range(0, 100).unwrap();
+        assert!(doc.cues.is_empty());
+
+        doc.add_cue(0, 30, "exact").unwrap();
+        doc.cut_range(0, 30).unwrap();
+        assert!(doc.cues.is_empty());
+    }
+
+    #[test]
+    fn cut_range_rejects_invalid_ranges() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "kept").unwrap();
+
+        assert_eq!(
+            doc.cut_range(30, 30),
+            Err(SubtitleError::InvalidTiming { start: 30, end: 30 })
+        );
+        assert_eq!(
+            doc.cut_range(50, 20),
+            Err(SubtitleError::InvalidTiming { start: 50, end: 20 })
+        );
+        assert_eq!(
+            doc.cut_range(-10, 30),
+            Err(SubtitleError::InvalidTiming { start: -10, end: 30 })
+        );
+        assert_eq!(doc.cues.len(), 1);
+    }
+
+    #[test]
     fn overlaps_reports_intersecting_pairs_only() {
         let mut doc = document();
         doc.add_cue(0, 45, "a").unwrap();
@@ -632,5 +777,45 @@ mod tests {
         assert_eq!(split_text("one two three four", 1.0), ss("one two three", "four"));
         assert_eq!(split_text("  padded  text  ", 0.5), ss("padded", "text"));
         assert_eq!(split_text("", 0.5), ss("", ""));
+    }
+
+    #[test]
+    fn validate_accepts_documents_built_through_mutators() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "a").unwrap();
+        doc.add_cue(30, 60, "b").unwrap();
+
+        assert_eq!(doc.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validate_rejects_invalid_timing_and_unsorted_cues() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "a").unwrap();
+        doc.add_cue(30, 60, "b").unwrap();
+
+        doc.cues[1].end_frame = 20;
+        assert_eq!(doc.validate(), Err(SubtitleError::InvalidTiming { start: 30, end: 20 }));
+        doc.cues[1].end_frame = 60;
+
+        doc.cues.swap(0, 1);
+        assert_eq!(doc.validate(), Err(SubtitleError::UnsortedCues(0)));
+    }
+
+    #[test]
+    fn validate_rejects_zero_rate_fps() {
+        let mut doc = document();
+        doc.fps = Fps {
+            numerator: 30,
+            denominator: 0,
+        };
+
+        assert_eq!(
+            doc.validate(),
+            Err(SubtitleError::InvalidFps {
+                numerator: 30,
+                denominator: 0
+            })
+        );
     }
 }
