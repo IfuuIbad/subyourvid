@@ -4,7 +4,7 @@
 // Ops mutate a SubtitleDoc draft in place (the timeline.ts pattern); the Rust
 // side re-validates the whole document on save and stays authoritative.
 
-import { type CueStyle, isCueStyleEmpty } from './style';
+import { type CueStyle, type TextStyle, isCueStyleEmpty } from './style';
 import type { Fps } from './time';
 
 export interface Cue {
@@ -19,9 +19,19 @@ export interface Cue {
 export interface SubtitleDoc {
     version: number;
     fps: Fps;
+    /** Base style for cues without an override; mirrors the Rust document field. */
+    baseStyle?: TextStyle;
     cues: Cue[];
     /** Monotonic id counter mirroring the Rust side's internal state. */
     nextId: number;
+}
+
+/** Shape the subtitle API stores; `nextId` is internal state and never sent. */
+export interface WireDoc {
+    version: number;
+    fps: Fps;
+    baseStyle?: TextStyle;
+    cues: Cue[];
 }
 
 export const DOCUMENT_VERSION = 1;
@@ -30,24 +40,25 @@ export function newDoc(fps: Fps): SubtitleDoc {
     return { version: DOCUMENT_VERSION, fps, cues: [], nextId: 1 };
 }
 
-/** Shape the subtitle API stores; `nextId` is internal state and never sent. */
-export function fromJson(document: { version: number; fps: Fps; cues: Cue[] }): SubtitleDoc {
+export function fromJson(document: WireDoc): SubtitleDoc {
     return {
         version: document.version,
         fps: { ...document.fps },
+        baseStyle: document.baseStyle,
         cues: document.cues.map((cue) => ({ ...cue })),
         nextId: 1,
     };
 }
 
-export function toJson(doc: SubtitleDoc): { version: number; fps: Fps; cues: Cue[] } {
-    return { version: doc.version, fps: doc.fps, cues: doc.cues };
+export function toJson(doc: SubtitleDoc): WireDoc {
+    return { version: doc.version, fps: doc.fps, baseStyle: doc.baseStyle, cues: doc.cues };
 }
 
 export function cloneDoc(doc: SubtitleDoc): SubtitleDoc {
     return {
         version: doc.version,
         fps: { ...doc.fps },
+        baseStyle: doc.baseStyle,
         cues: doc.cues.map((cue) => ({ ...cue })),
         nextId: doc.nextId,
     };

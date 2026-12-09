@@ -22,7 +22,7 @@ use crate::support::subtitle::frame::Fps;
 const MAX_LINE_CHARS: usize = 42;
 const MAX_LINE_SECONDS: f64 = 5.0;
 
-/// ggml model flavors published at https://huggingface.co/ggml-org/whisper.cpp.
+/// ggml model flavors published at https://huggingface.co/ggerganov/whisper.cpp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum WhisperModel {

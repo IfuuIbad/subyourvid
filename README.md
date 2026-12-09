@@ -104,11 +104,12 @@ cargo run -- model:download small                              # local
 docker compose exec app ./subyourvid model:download small      # Docker
 ```
 
-Until that command lands, download a ggml model manually into `storage/app/models/`:
+Or download a ggml model manually into `storage/app/models/` (same namespace the
+upstream whisper.cpp download script uses):
 
 ```sh
 curl -L -o storage/app/models/ggml-small.bin \
-  https://huggingface.co/ggml-org/whisper.cpp/resolve/main/ggml-small.bin
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
 ```
 
 ## Configuration

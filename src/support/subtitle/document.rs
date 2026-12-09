@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::frame::Fps;
-use super::style::CueStyle;
+use super::style::{CueStyle, TextStyle};
 
 pub const DOCUMENT_VERSION: u32 = 1;
 
@@ -53,6 +53,9 @@ pub enum SubtitleError {
 pub struct SubtitleDocument {
     pub version: u32,
     pub fps: Fps,
+    /// Base style for cues without a per-cue override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_style: Option<TextStyle>,
     pub cues: Vec<Cue>,
     #[serde(skip)]
     next_id: u64,
@@ -60,7 +63,10 @@ pub struct SubtitleDocument {
 
 impl PartialEq for SubtitleDocument {
     fn eq(&self, other: &Self) -> bool {
-        self.version == other.version && self.fps == other.fps && self.cues == other.cues
+        self.version == other.version
+            && self.fps == other.fps
+            && self.base_style == other.base_style
+            && self.cues == other.cues
     }
 }
 
@@ -69,6 +75,7 @@ impl SubtitleDocument {
         SubtitleDocument {
             version: DOCUMENT_VERSION,
             fps,
+            base_style: None,
             cues: Vec::new(),
             next_id: 1,
         }

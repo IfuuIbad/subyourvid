@@ -1,0 +1,92 @@
+use laravel::http::File;
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::validation::invalid;
+use serde_json::{Value, json};
+
+use crate::jobs::ExportVideo;
+use crate::models::{ExportJob, ExportKind, ExportStatus, Project};
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct StoreExportJobs {
+    kinds: Vec<ExportKind>,
+}
+
+/// Queue one video export per requested layout (Shorts / Landscape).
+pub async fn store(
+    project: Project,
+    Valid(input): Valid<StoreExportJobs>,
+) -> laravel::Result<(StatusCode, Json<Value>)> {
+    let mut kinds = Vec::new();
+    for kind in input.kinds {
+        match kind {
+            ExportKind::Mp4Shorts | ExportKind::Mp4Landscape => {}
+            other => invalid!("kinds" => format!("{other:?} is not a video export kind")),
+        }
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    if kinds.is_empty() {
+        invalid!("kinds" => "at least one video layout is required");
+    }
+
+    let mut jobs = Vec::new();
+    for kind in kinds {
+        let export_job = create!(ExportJob {
+            project: &project,
+            kind
+        })
+        .await?;
+        ExportVideo {
+            export_job: export_job.clone(),
+        }
+        .dispatch()
+        .await?;
+        jobs.push(body(project.id, &export_job));
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "jobs": jobs }))))
+}
+
+/// Export history for the project, newest first.
+pub async fn index(project: Project) -> laravel::Result<Json<Value>> {
+    let export_jobs = ExportJob::query()
+        .filter(ExportJob::project_id.eq(project.id))
+        .order_by(ExportJob::created_at.desc())
+        .get()
+        .await?;
+    let jobs: Vec<Value> = export_jobs.iter().map(|job| body(project.id, job)).collect();
+    Ok(Json(json!({ "jobs": jobs })))
+}
+
+/// Poll one export job: status, 0-100 progress, error when failed.
+pub async fn show(project: Project, export_job: ExportJob) -> laravel::Result<Json<Value>> {
+    let export_job = owned(&project, export_job)?;
+    Ok(Json(body(project.id, &export_job)))
+}
+
+/// Serve the burned mp4 once its export is done.
+pub async fn download(project: Project, export_job: ExportJob) -> laravel::Result<File> {
+    let export_job = owned(&project, export_job)?;
+    let ready = export_job.status == ExportStatus::Done;
+    let path = if ready { export_job.output_path } else { None }.or_abort(404)?;
+    Ok(File::download(path))
+}
+
+fn owned(project: &Project, export_job: ExportJob) -> laravel::Result<ExportJob> {
+    (export_job.project_id == project.id)
+        .then_some(export_job)
+        .or_abort(404)
+}
+
+fn body(project_id: u64, export_job: &ExportJob) -> Value {
+    json!({
+        "id": export_job.id,
+        "kind": export_job.kind,
+        "status": export_job.status,
+        "progress": export_job.progress,
+        "outputUrl": format!("/api/projects/{project_id}/export-jobs/{}/download", export_job.id),
+        "error": export_job.error,
+    })
+}

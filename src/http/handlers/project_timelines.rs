@@ -59,7 +59,7 @@ fn body(timeline: &Timeline) -> Value {
     json!({ "segments": timeline.segments, "totalFrames": timeline.total_frames() })
 }
 
-async fn load_timeline(project: &Project) -> laravel::Result<Timeline> {
+pub(crate) async fn load_timeline(project: &Project) -> laravel::Result<Timeline> {
     match storage::disk("app")?.json::<Timeline>(&timeline_path(project.id)).await {
         Ok(timeline) => Ok(timeline),
         Err(error) if error.is::<NotFound>() => {

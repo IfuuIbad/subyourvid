@@ -1,15 +1,51 @@
-import { useState } from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
 
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { intlLocale, useT } from '../i18n';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
+import { loadProjects } from '../lib/projectApi';
 import type { Project } from '../types/editor';
+import { toSeconds } from '../../../lib/time';
 
 function UploadDropzone() {
     const t = useT();
     const [dragging, setDragging] = useState(false);
+    const [progress, setProgress] = useState<number | null>(null);
+    const [failed, setFailed] = useState(false);
+
+    // XHR instead of fetch: only its upload events carry progress.
+    const upload = (file: File) => {
+        setFailed(false);
+        const request = new XMLHttpRequest();
+        request.open('POST', '/api/projects');
+        request.upload.onprogress = (event) => {
+            if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 100));
+        };
+        request.onload = () => {
+            let created: { id?: number } = {};
+            try {
+                created = JSON.parse(request.responseText) as { id?: number };
+            } catch {
+                // non-JSON body: handled as failure below
+            }
+            if (request.status !== 201 || typeof created.id !== 'number') {
+                setProgress(null);
+                setFailed(true);
+                return;
+            }
+            router.visit(`/editor?project=${created.id}`);
+        };
+        request.onerror = () => {
+            setProgress(null);
+            setFailed(true);
+        };
+        const form = new FormData();
+        form.append('video', file);
+        setProgress(0);
+        request.send(form);
+    };
 
     return (
         <label
@@ -24,44 +60,54 @@ function UploadDropzone() {
             onDrop={(event) => {
                 event.preventDefault();
                 setDragging(false);
+                const file = event.dataTransfer.files?.[0];
+                if (file) upload(file);
             }}
         >
-            <input type="file" accept="video/*" className="sr-only" />
-            <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
-            <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
+            <input
+                type="file"
+                accept="video/*"
+                className="sr-only"
+                onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) upload(file);
+                }}
+            />
+            {progress === null ? (
+                <>
+                    <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
+                    <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
+                    {failed && <p className="text-xs text-accent">{t('dashboard.uploadError')}</p>}
+                </>
+            ) : (
+                <>
+                    <p className="text-sm font-medium text-ink">{t('dashboard.uploading', { percent: progress })}</p>
+                    <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
+                        <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
+                    </div>
+                </>
+            )}
         </label>
     );
 }
 
 export default function Dashboard() {
     const t = useT();
+    const [projects, setProjects] = useState<Project[] | null>(null);
 
-    const mockProjects: Project[] = [
-        {
-            id: 1,
-            name: t('mock.project1'),
-            duration: 225,
-            updatedAt: '2026-12-08',
-            status: 'draft',
-            fps: { numerator: 30, denominator: 1 },
-        },
-        {
-            id: 2,
-            name: t('mock.project2'),
-            duration: 3120,
-            updatedAt: '2026-12-05',
-            status: 'review',
-            fps: { numerator: 30, denominator: 1 },
-        },
-        {
-            id: 3,
-            name: t('mock.project3'),
-            duration: 480,
-            updatedAt: '2026-11-28',
-            status: 'exported',
-            fps: { numerator: 30, denominator: 1 },
-        },
-    ];
+    useEffect(() => {
+        let cancelled = false;
+        loadProjects()
+            .then((loaded) => {
+                if (!cancelled) setProjects(loaded);
+            })
+            .catch(() => {
+                if (!cancelled) setProjects([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     return (
         <>
@@ -82,28 +128,30 @@ export default function Dashboard() {
                     <div className="flex items-baseline justify-between">
                         <h1 className="text-xl font-medium">{t('dashboard.title')}</h1>
                         <p className="text-xs text-muted">
-                            {t('dashboard.count', { count: formatNumber(mockProjects.length, intlLocale()) })}
+                            {t('dashboard.count', { count: formatNumber(projects?.length ?? 0, intlLocale()) })}
                         </p>
                     </div>
 
                     <UploadDropzone />
 
+                    {projects !== null && projects.length === 0 && (
+                        <p className="rounded-md border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
+                            {t('dashboard.empty')}
+                        </p>
+                    )}
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {mockProjects.map((project) => (
+                        {(projects ?? []).map((project) => (
                             <Link
                                 key={project.id}
-                                href="/editor"
+                                href={`/editor?project=${project.id}`}
                                 className="group rounded-md border border-line bg-panel p-4 hover:border-accent"
                             >
-                                <div className="flex items-start justify-between gap-2">
-                                    <h2 className="text-sm font-medium group-hover:text-accent">{project.name}</h2>
-                                    <span className="shrink-0 rounded-sm border border-line px-1.5 py-0.5 text-[10px] tracking-wide text-muted uppercase">
-                                        {t(`status.${project.status}`)}
-                                    </span>
-                                </div>
+                                <h2 className="text-sm font-medium group-hover:text-accent">{project.name}</h2>
                                 <p className="mt-2 text-xs text-muted">
-                                    {formatTimeShort(project.duration)} · {formatDate(project.updatedAt, intlLocale())}
+                                    {formatTimeShort(toSeconds(project.fps, project.durationFrames))} · {project.width}×
+                                    {project.height}
                                 </p>
+                                <p className="mt-1 text-xs text-muted">{formatDate(project.createdAt, intlLocale())}</p>
                             </Link>
                         ))}
                     </div>

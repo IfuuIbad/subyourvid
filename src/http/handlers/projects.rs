@@ -55,6 +55,35 @@ pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created
     })))
 }
 
+/// Project list for the dashboard, newest first.
+pub async fn index() -> laravel::Result<Json<Value>> {
+    let projects = Project::query()
+        .order_by(Project::created_at.desc())
+        .order_by(Project::id.desc())
+        .get()
+        .await?;
+    let projects: Vec<Value> = projects.iter().map(body).collect();
+    Ok(Json(json!({ "projects": projects })))
+}
+
+/// Probe fields and the video URL the editor player loads.
+pub async fn show(project: Project) -> Json<Value> {
+    Json(body(&project))
+}
+
+fn body(project: &Project) -> Value {
+    json!({
+        "id": project.id,
+        "name": project.name,
+        "fps": { "numerator": project.fps_num, "denominator": project.fps_den },
+        "width": project.width,
+        "height": project.height,
+        "durationFrames": project.duration_frames,
+        "videoUrl": format!("/api/projects/{}/video", project.id),
+        "createdAt": project.created_at,
+    })
+}
+
 struct VideoProbe {
     fps: Fps,
     width: i32,

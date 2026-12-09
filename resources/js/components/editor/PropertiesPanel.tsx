@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-import { useT } from '../../i18n';
+import { useT, type MessageKey } from '../../i18n';
 import {
     builtinPresets,
     isCueStyleEmpty,
@@ -217,7 +217,7 @@ export function PropertiesPanel({
                                 </option>
                                 {builtinPresets().map((preset) => (
                                     <option key={preset.id} value={preset.id}>
-                                        {preset.name}
+                                        {t(`preset.${preset.id}` as MessageKey)}
                                     </option>
                                 ))}
                             </select>

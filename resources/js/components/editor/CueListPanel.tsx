@@ -159,7 +159,7 @@ export function CueListPanel({
                 <button
                     type="button"
                     onClick={onAdd}
-                    className="rounded-sm bg-accent px-2 py-1 text-xs font-medium text-white hover:opacity-90"
+                    className="rounded-sm bg-accent px-2 py-1 text-xs font-medium text-white hover:opacity-90 dark:text-[#1b1b18]"
                 >
                     {t('cues.add')}
                 </button>

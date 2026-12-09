@@ -369,7 +369,7 @@ export function TimelinePanel(props: Props) {
                                         key={segment.id}
                                         onPointerDown={(event) => startReorder(event, segment)}
                                         title={`${timecode(fps, segment.sourceIn)} – ${timecode(fps, segment.sourceOut)}`}
-                                        className={`absolute top-1 h-12 overflow-hidden rounded-sm border px-2 text-left text-xs leading-10 whitespace-nowrap ${
+                                        className={`absolute top-1 h-12 overflow-hidden rounded-sm border text-left text-xs leading-10 whitespace-nowrap ${
                                             tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
                                         } ${
                                             selected
@@ -381,7 +381,7 @@ export function TimelinePanel(props: Props) {
                                             width: segmentDuration * pxPerFrame,
                                         }}
                                     >
-                                        <span className="pointer-events-none tabular-nums">
+                                        <span className="pointer-events-none tabular-nums px-2">
                                             {timecode(fps, segmentDuration)}
                                         </span>
                                         <div
@@ -414,7 +414,7 @@ export function TimelinePanel(props: Props) {
                                         type="button"
                                         onPointerDown={(event) => startCueDrag(event, cue, null)}
                                         title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
-                                        className={`absolute top-2 h-14 overflow-hidden rounded-sm border px-2 text-left text-xs whitespace-nowrap ${
+                                        className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${
                                             tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
                                         } ${
                                             selection?.kind === 'cue' && selection.id === cue.id
@@ -426,7 +426,7 @@ export function TimelinePanel(props: Props) {
                                             width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
                                         }}
                                     >
-                                        <span className="pointer-events-none">{cue.text}</span>
+                                        <span className="pointer-events-none px-2">{cue.text}</span>
                                         <div
                                             onPointerDown={(event) => startCueDrag(event, cue, 'in')}
                                             className="absolute inset-y-0 left-0 w-2 cursor-ew-resize hover:bg-accent/40"

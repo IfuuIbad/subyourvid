@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 
 import { CheatSheet } from '../components/CheatSheet';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { CueListPanel, type SaveState } from '../components/editor/CueListPanel';
+import { ExportDialog } from '../components/editor/ExportDialog';
 import { PreviewPanel, type PlayerHandle } from '../components/editor/PreviewPanel';
 import { PropertiesPanel, type StyleScope } from '../components/editor/PropertiesPanel';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
 import { TimingInspector } from '../components/editor/TimingInspector';
+import { TranscribeDialog } from '../components/editor/TranscribeDialog';
 import { useT } from '../i18n';
 import { handleEditorKey, type LayerEdge, type PlayerActions, type Tool } from '../lib/editorKeys';
 import { clamp, defaultPanelSizes, readPanelSizes, savePanelSizes, type PanelSizes } from '../lib/panels';
@@ -41,26 +43,16 @@ import {
 import { defaultTextStyle, type CueStyle, type TextStyle } from '../../../lib/style';
 import { outputToSource, totalFrames } from '../../../lib/timeline';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
+import { loadTimeline, saveTimeline } from '../lib/timelineApi';
+import { formatFps } from '../lib/format';
+import { loadProject } from '../lib/projectApi';
 import { timecode, toFrame, toSeconds, type Fps } from '../../../lib/time';
 import { emptyStack, push, redo, undo, type UndoStack } from '../../../lib/undo';
 import type { Cue, Project, Selection } from '../types/editor';
 
-const MOCK_FPS: Fps = { numerator: 30, denominator: 1 };
 const COALESCE_MS = 800;
-const MOCK_DURATION_SECONDS = 225;
-const MOCK_DURATION_FRAMES = MOCK_DURATION_SECONDS * MOCK_FPS.numerator;
 
-// Stand-in fixture until the project API lands: cue times in seconds.
-const MOCK_CUES: Array<{ id: number; start: number; end: number }> = [
-    { id: 1, start: 1.2, end: 4.8 },
-    { id: 2, start: 5.2, end: 9.0 },
-    { id: 3, start: 9.4, end: 13.6 },
-    { id: 4, start: 14.0, end: 18.2 },
-    { id: 5, start: 18.8, end: 22.4 },
-    { id: 6, start: 23.0, end: 27.5 },
-];
-
-export default function EditorPage() {
+function EditorShell({ project }: { project: Project }) {
     const t = useT();
     const [sizes, setSizes] = useState<PanelSizes>(defaultPanelSizes);
     const [selection, setSelection] = useState<Selection>({ kind: 'cue', id: 1 });
@@ -74,30 +66,10 @@ export default function EditorPage() {
     const [frameGrid, setFrameGrid] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [baseStyle, setBaseStyle] = useState<TextStyle>(defaultTextStyle());
-    const [cueStyles, setCueStyles] = useState<Record<number, CueStyle>>({});
     const [styleScope, setStyleScope] = useState<StyleScope>('base');
+    const [showTranscribe, setShowTranscribe] = useState(false);
 
-    // Demo cue texts re-translate on language switch.
-    const mockTexts: Record<number, string> = {
-        1: t('mock.cue1'),
-        2: t('mock.cue2'),
-        3: t('mock.cue3'),
-        4: t('mock.cue4'),
-        5: t('mock.cue5'),
-        6: t('mock.cue6'),
-    };
-
-    const [doc, setDoc] = useState<EditorDoc>(() =>
-        createDoc(
-            MOCK_DURATION_FRAMES,
-            MOCK_CUES.map((cue) => ({
-                id: cue.id,
-                startFrame: toFrame(MOCK_FPS, cue.start),
-                endFrame: toFrame(MOCK_FPS, cue.end),
-                text: mockTexts[cue.id],
-            })),
-        ),
-    );
+    const [doc, setDoc] = useState<EditorDoc>(() => createDoc(project.durationFrames));
     const [history, setHistory] = useState<UndoStack<EditorDoc>>(emptyStack<EditorDoc>);
 
     const docRef = useRef(doc);
@@ -110,26 +82,22 @@ export default function EditorPage() {
     const playerRef = useRef<PlayerHandle>(null);
     const nextIdRef = useRef(1);
     const lastSavedJsonRef = useRef<string | null>(null);
+    const pendingSaveRef = useRef<SubtitleDoc | null>(null);
     const saveSeqRef = useRef(0);
+    const lastSavedTimelineJsonRef = useRef<string | null>(null);
+    const saveTimelineSeqRef = useRef(0);
     const lastTextEditAtRef = useRef(0);
     const [saveState, setSaveState] = useState<SaveState>('idle');
     const [docMeta, setDocMeta] = useState<{ version: number; fps: Fps } | null>(null);
 
-    const mockProject: Project = {
-        id: 1,
-        name: t('mock.project1'),
-        duration: MOCK_DURATION_SECONDS,
-        updatedAt: '2026-12-08',
-        status: 'draft',
-        fps: MOCK_FPS,
-        videoSrc: '/media/sample.mp4',
-    };
-
-    const fps = docMeta?.fps ?? MOCK_FPS;
-    const realDocLoaded = lastSavedJsonRef.current !== null;
-    const textFor = (cue: { id: number; text: string }): string =>
-        realDocLoaded ? cue.text : (mockTexts[cue.id] ?? cue.text);
+    const { fps } = project;
     const overlapIds = useMemo(() => new Set(overlaps(doc).flat()), [doc]);
+    // Per-cue overrides live on the document so autosave carries them.
+    const cueStyles = useMemo(() => {
+        const map: Record<number, CueStyle> = {};
+        for (const cue of doc.cues) if (cue.style) map[cue.id] = cue.style;
+        return map;
+    }, [doc]);
 
     const displayCues: Cue[] = useMemo(
         () =>
@@ -137,10 +105,8 @@ export default function EditorPage() {
                 id: cue.id,
                 start: toSeconds(fps, cue.startFrame),
                 end: toSeconds(fps, cue.endFrame),
-                text: textFor(cue),
+                text: cue.text,
             })),
-        // textFor is rebuilt per render for live re-translation.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         [doc, fps],
     );
 
@@ -152,12 +118,12 @@ export default function EditorPage() {
         if (!segment) return undefined;
         const range = outputRangeOf(doc.timeline, segment.id);
         return {
-            sourceIn: timecode(MOCK_FPS, segment.sourceIn),
-            sourceOut: timecode(MOCK_FPS, segment.sourceOut),
-            duration: timecode(MOCK_FPS, segment.sourceOut - segment.sourceIn),
-            outputRange: `${timecode(MOCK_FPS, range.start)} – ${timecode(MOCK_FPS, range.end)}`,
+            sourceIn: timecode(fps, segment.sourceIn),
+            sourceOut: timecode(fps, segment.sourceOut),
+            duration: timecode(fps, segment.sourceOut - segment.sourceIn),
+            outputRange: `${timecode(fps, range.start)} – ${timecode(fps, range.end)}`,
         };
-    }, [selection, doc]);
+    }, [selection, doc, fps]);
 
     const applyOp = (label: string, next: EditorDoc) => {
         setHistory((stack) => push(stack, { label, before: docRef.current, after: next }));
@@ -291,6 +257,17 @@ export default function EditorPage() {
     const handleMergeCue = (id: number) => applyCueOp('merge cue', (draft) => mergeWithNext(draft, id));
 
     const handleShiftAll = (delta: number) => applyCueOp('shift cues', (draft) => shiftAll(draft, delta));
+
+    // Transcript accepted from the auto-subtitle review: one undo entry, already saved.
+    const handleAcceptTranscript = (accepted: SubtitleDoc) => {
+        const before = docRef.current;
+        const next: EditorDoc = { ...before, cues: accepted.cues.map((cue) => ({ ...cue })) };
+        setHistory((stack) => push(stack, { label: 'accept transcript', before, after: next }));
+        setDocMeta({ version: accepted.version, fps: accepted.fps });
+        lastSavedJsonRef.current = JSON.stringify(toJson(accepted));
+        setDoc(next);
+        setShowTranscribe(false);
+    };
 
     const handleFrame = useCallback((_frame: number, seconds: number) => setCurrentTime(seconds), []);
 
@@ -466,11 +443,13 @@ export default function EditorPage() {
     // Load the real subtitle document once; the server re-validates on save.
     useEffect(() => {
         let cancelled = false;
-        loadSubtitleDoc(mockProject.id)
+        loadSubtitleDoc(project.id)
             .then((loaded) => {
                 if (cancelled) return;
-                lastSavedJsonRef.current = JSON.stringify(toJson(loaded));
+                const loadedBase = loaded.baseStyle ?? defaultTextStyle();
+                lastSavedJsonRef.current = JSON.stringify(toJson({ ...loaded, baseStyle: loadedBase }));
                 setDocMeta({ version: loaded.version, fps: loaded.fps });
+                setBaseStyle(loadedBase);
                 setDoc((current) => ({ ...current, cues: loaded.cues }));
                 setSaveState('idle');
             })
@@ -486,16 +465,27 @@ export default function EditorPage() {
     // Debounced autosave: 800ms after the last change the whole doc goes up.
     useEffect(() => {
         if (lastSavedJsonRef.current === null) return; // never clobber a doc we didn't load
-        const meta = { version: docMeta?.version ?? DOCUMENT_VERSION, fps };
-        const payload = JSON.stringify({ ...meta, cues: doc.cues });
-        if (payload === lastSavedJsonRef.current) return;
+        const draft: SubtitleDoc = {
+            version: docMeta?.version ?? DOCUMENT_VERSION,
+            fps,
+            baseStyle,
+            cues: doc.cues,
+            nextId: nextIdRef.current,
+        };
+        const payload = JSON.stringify(toJson(draft));
+        if (payload === lastSavedJsonRef.current) {
+            pendingSaveRef.current = null;
+            return;
+        }
+        pendingSaveRef.current = draft;
         const seq = ++saveSeqRef.current;
         setSaveState('saving');
         const timer = window.setTimeout(() => {
-            saveSubtitleDoc(mockProject.id, { ...meta, cues: doc.cues, nextId: nextIdRef.current })
+            saveSubtitleDoc(project.id, draft)
                 .then(() => {
                     if (seq === saveSeqRef.current) {
                         lastSavedJsonRef.current = payload;
+                        pendingSaveRef.current = null;
                         setSaveState('saved');
                     }
                 })
@@ -505,11 +495,68 @@ export default function EditorPage() {
         }, 800);
         return () => window.clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [doc, docMeta, fps]);
+    }, [doc, docMeta, fps, baseStyle]);
+
+    // A reload/close inside the debounce window must not lose edits: flush the
+    // pending draft on pagehide (the PUT is keepalive, so it survives unload).
+    useEffect(() => {
+        const flushPendingSave = () => {
+            const pending = pendingSaveRef.current;
+            if (!pending) return;
+            pendingSaveRef.current = null;
+            saveSubtitleDoc(project.id, pending).catch(() => {
+                // page is going away: nothing meaningful to report
+            });
+        };
+        window.addEventListener('pagehide', flushPendingSave);
+        return () => window.removeEventListener('pagehide', flushPendingSave);
+    }, [project.id]);
+
+    // Load the saved cut list once; the server re-validates on save.
+    useEffect(() => {
+        let cancelled = false;
+        loadTimeline(project.id)
+            .then((loaded) => {
+                if (cancelled) return;
+                lastSavedTimelineJsonRef.current = JSON.stringify(loaded.segments);
+                setDoc((current) => ({ ...current, timeline: loaded }));
+            })
+            .catch(() => {
+                // keep the default timeline and never PUT one we didn't load
+            });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Debounced cut-list autosave: 800ms after the last segment op the whole
+    // timeline goes up, mirroring the subtitle doc save.
+    useEffect(() => {
+        if (lastSavedTimelineJsonRef.current === null) return; // never clobber a timeline we didn't load
+        const payload = JSON.stringify(doc.timeline.segments);
+        if (payload === lastSavedTimelineJsonRef.current) return;
+        const seq = ++saveTimelineSeqRef.current;
+        setSaveState('saving');
+        const timer = window.setTimeout(() => {
+            saveTimeline(project.id, doc.timeline)
+                .then(() => {
+                    if (seq === saveTimelineSeqRef.current) {
+                        lastSavedTimelineJsonRef.current = payload;
+                        setSaveState('saved');
+                    }
+                })
+                .catch(() => {
+                    if (seq === saveTimelineSeqRef.current) setSaveState('error');
+                });
+        }, 800);
+        return () => window.clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [doc]);
 
     return (
         <>
-            <Head title={mockProject.name} />
+            <Head title={project.name} />
 
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
                 <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
@@ -517,13 +564,21 @@ export default function EditorPage() {
                         <Link href="/dashboard" className="text-xs text-muted hover:text-ink">
                             {t('editor.back')}
                         </Link>
-                        <h1 className="text-sm font-medium">{mockProject.name}</h1>
-                        <span className="rounded-sm border border-line px-1.5 py-0.5 text-[10px] tracking-wide text-muted uppercase">
-                            {t(`status.${mockProject.status}`)}
+                        <h1 className="text-sm font-medium">{project.name}</h1>
+                        <span className="text-xs text-muted">
+                            {project.width}×{project.height} · {formatFps(fps)} ·{' '}
+                            {timecode(fps, project.durationFrames)}
                         </span>
                     </div>
                     <div className="flex items-center gap-2">
                         {flash && <span className="text-xs text-accent">{flash}</span>}
+                        <button
+                            type="button"
+                            onClick={() => setShowTranscribe(true)}
+                            className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                        >
+                            {t('editor.autoSubtitle')}
+                        </button>
                         <button
                             type="button"
                             onClick={() => setShowCheatSheet(true)}
@@ -576,7 +631,7 @@ export default function EditorPage() {
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1">
                         <PreviewPanel
                             ref={playerRef}
-                            project={{ ...mockProject, fps }}
+                            project={project}
                             cues={displayCues}
                             onFrame={handleFrame}
                             videoRef={videoRef}
@@ -598,7 +653,7 @@ export default function EditorPage() {
                         <TimelinePanel
                             segments={doc.timeline.segments}
                             cues={displayCues}
-                            fps={MOCK_FPS}
+                            fps={fps}
                             durationFrames={totalFrames(doc.timeline)}
                             currentTime={currentTime}
                             selection={selection}
@@ -637,7 +692,7 @@ export default function EditorPage() {
                         cueStyle={selectedCueId === null ? undefined : cueStyles[selectedCueId]}
                         onCueChange={(next) => {
                             if (selectedCueId !== null) {
-                                setCueStyles((current) => ({ ...current, [selectedCueId]: next }));
+                                applyCueOp('set cue style', (draft) => setStyle(draft, selectedCueId, next));
                             }
                         }}
                         segmentReadout={segmentReadout}
@@ -647,25 +702,14 @@ export default function EditorPage() {
                 </div>
             </div>
 
-            {showExport && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
-                    <div
-                        role="dialog"
-                        aria-label={t('export.title')}
-                        className="w-full max-w-sm rounded-md border border-line bg-panel p-6 text-ink shadow-lg"
-                    >
-                        <h2 className="text-sm font-medium">{t('export.title')}</h2>
-                        <p className="mt-2 text-xs text-muted">{t('export.stub')}</p>
-                        <button
-                            type="button"
-                            onClick={() => setShowExport(false)}
-                            className="mt-4 rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                        >
-                            {t('cheatsheet.close')}
-                        </button>
-                    </div>
-                </div>
+            {showTranscribe && (
+                <TranscribeDialog
+                    projectId={project.id}
+                    onClose={() => setShowTranscribe(false)}
+                    onAccept={handleAcceptTranscript}
+                />
             )}
+            {showExport && <ExportDialog projectId={project.id} onClose={() => setShowExport(false)} />}
             {showPalette && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
                     <div
@@ -687,5 +731,47 @@ export default function EditorPage() {
             )}
             <CheatSheet open={showCheatSheet} onClose={() => setShowCheatSheet(false)} />
         </>
+    );
+}
+
+export default function EditorPage() {
+    const t = useT();
+    const [project, setProject] = useState<Project | null>(null);
+    const [missing, setMissing] = useState(false);
+    // The upload flow navigates here with ?project=<id>.
+    const projectId = Number(new URLSearchParams(usePage().url.split('?')[1] ?? '').get('project'));
+
+    useEffect(() => {
+        if (!Number.isInteger(projectId) || projectId <= 0) {
+            setMissing(true);
+            return;
+        }
+        let cancelled = false;
+        loadProject(projectId)
+            .then((loaded) => {
+                if (!cancelled) setProject(loaded);
+            })
+            .catch(() => {
+                if (!cancelled) setMissing(true);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [projectId]);
+
+    if (missing) return <EditorNotice message={t('editor.notFound')} />;
+    if (!project) return <EditorNotice message={t('editor.loading')} />;
+    return <EditorShell key={project.id} project={project} />;
+}
+
+function EditorNotice({ message }: { message: string }) {
+    const t = useT();
+    return (
+        <div className="flex h-screen flex-col items-center justify-center gap-3 bg-surface text-ink">
+            <p className="text-sm text-muted">{message}</p>
+            <Link href="/dashboard" className="text-xs text-muted hover:text-ink">
+                {t('editor.back')}
+            </Link>
+        </div>
     );
 }

@@ -53,6 +53,49 @@ async fn put_valid_document_roundtrips_through_get(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn put_styled_document_roundtrips_cue_and_base_styles(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let project = Project::factory().create().await?;
+    let url = format!("/api/projects/{}/subtitle", project.id);
+    let document = json!({
+        "version": 1,
+        "fps": fps(),
+        "baseStyle": {
+            "fontFamily": "Impact",
+            "fontSize": 54,
+            "bold": true,
+            "italic": false,
+            "primaryColor": { "red": 255, "green": 210, "blue": 0, "alpha": 255 },
+            "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+            "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+            "outlineWidth": 3.0,
+            "alignment": "TopCenter",
+            "marginV": 80,
+            "effects": [{ "type": "glow", "strength": 1.5 }],
+        },
+        "cues": [
+            {
+                "id": 1, "startFrame": 0, "endFrame": 30, "text": "styled",
+                "style": {
+                    "fontSize": 64,
+                    "primaryColor": { "red": 255, "green": 0, "blue": 0, "alpha": 255 },
+                    "effects": [
+                        { "type": "fadeIn", "ms": 200 },
+                        { "type": "fadeOut", "ms": 350 },
+                    ],
+                },
+            },
+        ],
+    });
+
+    app.put(&url).json(document.clone()).await.assert_ok();
+
+    let stored = app.get(&url).await.assert_ok().json();
+    assert_eq!(stored, document);
+    Ok(())
+}
+
+#[laravel::test]
 async fn put_subtitle_rejects_end_before_start(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;

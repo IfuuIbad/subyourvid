@@ -1,0 +1,43 @@
+// Thin client for the project API (src/http/handlers/projects.rs).
+
+import { makeFps } from '../../../lib/time';
+import type { Project } from '../types/editor';
+
+export interface ProjectPayload {
+    id: number;
+    name: string;
+    fps: { numerator: number; denominator: number };
+    width: number;
+    height: number;
+    durationFrames: number;
+    videoUrl: string;
+    createdAt: string;
+}
+
+export function toProject(payload: ProjectPayload): Project {
+    const fps = makeFps(payload.fps.numerator, payload.fps.denominator);
+    if (!fps) throw new Error(`project ${payload.id} has an invalid fps`);
+    return {
+        id: payload.id,
+        name: payload.name,
+        fps,
+        width: payload.width,
+        height: payload.height,
+        durationFrames: payload.durationFrames,
+        videoSrc: payload.videoUrl,
+        createdAt: payload.createdAt.slice(0, 10),
+    };
+}
+
+export async function loadProjects(): Promise<Project[]> {
+    const response = await fetch('/api/projects');
+    if (!response.ok) throw new Error(`projects load failed: ${response.status}`);
+    const body = (await response.json()) as { projects: ProjectPayload[] };
+    return body.projects.map(toProject);
+}
+
+export async function loadProject(id: number): Promise<Project> {
+    const response = await fetch(`/api/projects/${id}`);
+    if (!response.ok) throw new Error(`project load failed: ${response.status}`);
+    return toProject((await response.json()) as ProjectPayload);
+}

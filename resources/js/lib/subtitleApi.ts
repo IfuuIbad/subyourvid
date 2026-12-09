@@ -15,6 +15,8 @@ export async function saveSubtitleDoc(projectId: number, doc: SubtitleDoc): Prom
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(toJson(doc)),
+        // keepalive lets the pagehide flush survive navigation/reload.
+        keepalive: true,
     });
     if (!response.ok) throw new Error(`subtitle save failed: ${response.status} ${await response.text()}`);
 }

@@ -335,4 +335,44 @@ describe('cue op parity with SubtitleDocument mutators', () => {
         const added = addCue(doc, 60, 90, 'fresh');
         expect(added).toBe(8);
     });
+
+    it('fromJson/toJson roundtrips base and cue styles (color, size, fade, glow)', () => {
+        const wire = {
+            version: 1,
+            fps: { numerator: 30, denominator: 1 },
+            baseStyle: {
+                fontFamily: 'Impact',
+                fontSize: 54,
+                bold: true,
+                italic: false,
+                primaryColor: { red: 255, green: 210, blue: 0, alpha: 255 },
+                outlineColor: { red: 0, green: 0, blue: 0, alpha: 255 },
+                backColor: { red: 0, green: 0, blue: 0, alpha: 150 },
+                outlineWidth: 3,
+                alignment: 'TopCenter' as const,
+                marginV: 80,
+                effects: [{ type: 'glow' as const, strength: 1.5 }],
+            },
+            cues: [
+                {
+                    ...cue(1, 0, 30, 'styled'),
+                    style: {
+                        fontSize: 64,
+                        primaryColor: { red: 255, green: 0, blue: 0, alpha: 255 },
+                        effects: [
+                            { type: 'fadeIn' as const, ms: 200 },
+                            { type: 'fadeOut' as const, ms: 350 },
+                        ],
+                    },
+                },
+            ],
+        };
+        const doc = fromJson(wire);
+        expect(toJson(doc)).toEqual(wire);
+
+        setStyle(doc, 1, { fontSize: 72 });
+        expect(toJson(doc).cues[0].style).toEqual({ fontSize: 72 });
+        setStyle(doc, 1, {});
+        expect(toJson(doc).cues[0].style).toBeUndefined();
+    });
 });
