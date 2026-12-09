@@ -1,0 +1,337 @@
+import {
+    forwardRef,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useRef,
+    useState,
+    type CSSProperties,
+    type RefObject,
+} from 'react';
+
+import { useT } from '../../i18n';
+import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
+import { resolve, rgbaToCss, type CueStyle, type TextStyle } from '../../../../lib/style';
+import type { Cue, Project } from '../../types/editor';
+
+interface Props {
+    project: Project;
+    cues: Cue[];
+    onFrame?: (frame: number, seconds: number) => void;
+    /** External handle to the <video> so callers (cue list, timeline) can seek. */
+    videoRef?: RefObject<HTMLVideoElement | null>;
+    baseStyle: TextStyle;
+    cueStyles: Record<number, CueStyle>;
+    className?: string;
+    style?: CSSProperties;
+}
+
+/** Imperative player control for the editor's keyboard shortcuts (JKL shuttle etc.). */
+export interface PlayerHandle {
+    togglePlay(): void;
+    seekToFrame(frame: number): void;
+    stepFrames(delta: number): void;
+    seekToEnd(): void;
+    shuttle(direction: 'back' | 'pause' | 'forward'): void;
+}
+
+export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPanel(
+    { project, cues, onFrame, baseStyle, cueStyles, videoRef: externalVideoRef, className, style }: Props,
+    ref,
+) {
+    const t = useT();
+    const { fps } = project;
+    const fallbackVideoRef = useRef<HTMLVideoElement>(null);
+    const videoRef = externalVideoRef ?? fallbackVideoRef;
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const frameInputRef = useRef<HTMLInputElement>(null);
+    const onFrameRef = useRef(onFrame);
+    const [playing, setPlaying] = useState(false);
+    const [frame, setFrame] = useState(0);
+    const [maxFrame, setMaxFrame] = useState<number | null>(null);
+    const shuttleRef = useRef<{ direction: 'back' | 'forward' | null; rate: number }>({ direction: null, rate: 1 });
+
+    useEffect(() => {
+        onFrameRef.current = onFrame;
+    });
+
+    // rAF loop: display frame is floor(currentTime * fps); the overlay redraws
+    // every tick so seeks and frame steps land instantly, even while paused.
+    useEffect(() => {
+        let rafId = 0;
+        let lastFrame = -1;
+        let lastNow = 0;
+        const tick = (now: number) => {
+            rafId = requestAnimationFrame(tick);
+            const video = videoRef.current;
+            const canvas = canvasRef.current;
+            if (!video || !canvas) return;
+            const shuttle = shuttleRef.current;
+            if (shuttle.direction === 'back') {
+                // shortcut: reverse has no native playback support; step the clock
+                // backwards per rAF tick instead, upgrade to WebCodecs if quality matters.
+                const delta = lastNow === 0 ? 0 : ((now - lastNow) / 1000) * shuttle.rate;
+                video.currentTime = Math.max(0, video.currentTime - delta);
+            }
+            lastNow = now;
+            // shortcut: +1e-3 frames absorbs Chrome's 1µs currentTime readback
+            // quantization (floor(t*fps) alone reads N-1 right after seeking to
+            // frame N); stays far below one frame, raise only past ~1200 fps.
+            const current = Math.floor(video.currentTime * asF64(fps) + 1e-3);
+            drawOverlay(canvas, current, fps, cues, cueStyles, baseStyle);
+            if (current !== lastFrame) {
+                lastFrame = current;
+                setFrame(current);
+                onFrameRef.current?.(current, video.currentTime);
+            }
+        };
+        rafId = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(rafId);
+    }, [fps, cues, cueStyles, baseStyle]);
+
+    useEffect(() => {
+        const input = frameInputRef.current;
+        if (input && document.activeElement !== input) input.value = String(frame);
+    }, [frame]);
+
+    const seekToFrame = useCallback(
+        (target: number) => {
+            const video = videoRef.current;
+            if (!video) return;
+            const clamped = Math.max(0, maxFrame === null ? target : Math.min(target, maxFrame));
+            video.currentTime = toSeconds(fps, clamped);
+        },
+        [fps, maxFrame],
+    );
+
+    const togglePlay = () => {
+        const video = videoRef.current;
+        if (!video) return;
+        shuttleRef.current.direction = null;
+        shuttleRef.current.rate = 1;
+        video.playbackRate = 1;
+        if (video.paused) void video.play().catch(() => setPlaying(false));
+        else video.pause();
+    };
+
+    // JKL shuttle: repeated presses double the rate up to 16x. Reverse playback
+    // is stepped by the rAF loop (no native reverse in <video>).
+    const shuttle = (direction: 'back' | 'pause' | 'forward') => {
+        const video = videoRef.current;
+        if (!video) return;
+        const state = shuttleRef.current;
+        if (direction === 'pause') {
+            state.direction = null;
+            state.rate = 1;
+            video.playbackRate = 1;
+            video.pause();
+            return;
+        }
+        state.rate = state.direction === direction ? Math.min(state.rate * 2, 16) : 1;
+        state.direction = direction;
+        if (direction === 'forward') {
+            video.playbackRate = state.rate;
+            void video.play().catch(() => setPlaying(false));
+        } else {
+            video.pause();
+            video.playbackRate = 1;
+        }
+    };
+
+    useImperativeHandle(
+        ref,
+        () => ({
+            togglePlay,
+            seekToFrame,
+            stepFrames: (delta: number) => {
+                const video = videoRef.current;
+                if (!video) return;
+                seekToFrame(Math.floor(video.currentTime * asF64(fps) + 1e-3) + delta);
+            },
+            seekToEnd: () => seekToFrame(maxFrame ?? Math.max(0, toFrame(fps, project.duration) - 1)),
+            shuttle,
+        }),
+        // togglePlay/shuttle only touch refs, so stale closures are harmless.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [fps, maxFrame, project.duration, seekToFrame],
+    );
+
+    const commitFrameInput = () => {
+        const target = Number(frameInputRef.current?.value);
+        if (Number.isFinite(target)) seekToFrame(Math.round(target));
+    };
+
+    return (
+        <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('preview.title')}</h2>
+                <span className="text-xs text-muted">{project.name}</span>
+            </header>
+
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-surface p-4">
+                <div className="relative aspect-video h-full overflow-hidden rounded-sm border border-line bg-black">
+                    <video
+                        ref={videoRef}
+                        src={project.videoSrc}
+                        className="absolute inset-0 h-full w-full"
+                        playsInline
+                        preload="metadata"
+                        onPlay={() => setPlaying(true)}
+                        onPause={() => setPlaying(false)}
+                        onLoadedMetadata={(event) => {
+                            const { duration } = event.currentTarget;
+                            if (Number.isFinite(duration)) setMaxFrame(Math.max(0, toFrame(fps, duration) - 1));
+                        }}
+                    />
+                    <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+                </div>
+            </div>
+
+            <div className="flex items-center gap-2 border-t border-line px-3 py-2">
+                <button
+                    type="button"
+                    onClick={togglePlay}
+                    className="rounded-sm bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+                >
+                    {playing ? t('preview.pause') : t('preview.play')}
+                </button>
+                <button
+                    type="button"
+                    onClick={() => seekToFrame(frame - 1)}
+                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                    aria-label={t('preview.stepBack')}
+                >
+                    ‹ 1f
+                </button>
+                <button
+                    type="button"
+                    onClick={() => seekToFrame(frame + 1)}
+                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                    aria-label={t('preview.stepForward')}
+                >
+                    1f ›
+                </button>
+                <label className="flex items-center gap-1 text-xs text-muted">
+                    {t('preview.frameLabel')}
+                    <input
+                        ref={frameInputRef}
+                        type="number"
+                        min={0}
+                        defaultValue={0}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter') commitFrameInput();
+                        }}
+                        onBlur={commitFrameInput}
+                        className="w-20 rounded-sm border border-line bg-surface px-2 py-1 text-xs tabular-nums text-ink"
+                    />
+                </label>
+                <span className="text-xs tabular-nums text-muted">
+                    {t('preview.readout', { timecode: timecode(fps, frame), frame })}
+                </span>
+            </div>
+        </section>
+    );
+});
+
+// Canvas mirror of the Rust ASS renderer (src/support/subtitle/ass.rs): sizes
+// scale from the 1080-height reference, per-cue overrides resolve against the
+// base style, \fad modulates alpha over cue time, glow draws via shadowBlur.
+function drawOverlay(
+    canvas: HTMLCanvasElement,
+    frame: number,
+    fps: Project['fps'],
+    cues: Cue[],
+    cueStyles: Record<number, CueStyle>,
+    baseStyle: TextStyle,
+) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const dpr = window.devicePixelRatio || 1;
+    const backingWidth = Math.round(width * dpr);
+    const backingHeight = Math.round(height * dpr);
+    if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+        canvas.width = backingWidth;
+        canvas.height = backingHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const cue = cues.find((candidate) => toFrame(fps, candidate.start) <= frame && frame < toFrame(fps, candidate.end));
+    if (!cue) return;
+
+    const style = resolve(cueStyles[cue.id], baseStyle);
+    const scale = height / 1080;
+    const fontSize = Math.max(1, style.fontSize * scale);
+    const marginV = style.marginV * scale;
+    const marginH = 20 * scale;
+    const outline = Math.max(0, style.outlineWidth * scale);
+
+    // Mirrors ass.rs effect_prefix: per type, the strongest effect wins.
+    let fadeInMs = 0;
+    let fadeOutMs = 0;
+    let glow = 0;
+    for (const effect of style.effects) {
+        if (effect.type === 'fadeIn') fadeInMs = Math.max(fadeInMs, effect.ms);
+        else if (effect.type === 'fadeOut') fadeOutMs = Math.max(fadeOutMs, effect.ms);
+        else glow = Math.max(glow, effect.strength);
+    }
+
+    // ASS \fad semantics: linear alpha ramp over the first/last N cue ms.
+    const cueMs = (cue.end - cue.start) * 1000;
+    const elapsedMs = (toSeconds(fps, frame) - cue.start) * 1000;
+    let alpha = 1;
+    if (fadeInMs > 0) alpha = Math.min(alpha, elapsedMs / fadeInMs);
+    if (fadeOutMs > 0) alpha = Math.min(alpha, (cueMs - elapsedMs) / fadeOutMs);
+    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+
+    const align = style.alignment;
+    ctx.textAlign = align.endsWith('Left') ? 'left' : align.endsWith('Right') ? 'right' : 'center';
+    ctx.textBaseline = align.startsWith('Top') ? 'top' : align.startsWith('Middle') ? 'middle' : 'bottom';
+    const x = align.endsWith('Left') ? marginH : align.endsWith('Right') ? width - marginH : width / 2;
+    const y = align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV;
+
+    ctx.font = `${style.italic ? 'italic ' : ''}${style.bold ? '700' : '400'} ${fontSize}px ${style.fontFamily}`;
+
+    const lines = cue.text.split('\n');
+    const lineHeight = fontSize * 1.2;
+    const lineY = (index: number): number => {
+        if (ctx.textBaseline === 'top') return y + index * lineHeight;
+        if (ctx.textBaseline === 'bottom') return y - (lines.length - 1 - index) * lineHeight;
+        return y + (index - (lines.length - 1) / 2) * lineHeight;
+    };
+
+    lines.forEach((line, index) => {
+        const ly = lineY(index);
+        // Back color as ASS shadow at outline/2 distance.
+        if (outline > 0) {
+            ctx.shadowColor = rgbaToCss(style.backColor);
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetX = outline / 2;
+            ctx.shadowOffsetY = outline / 2;
+            ctx.fillStyle = rgbaToCss(style.primaryColor);
+            ctx.fillText(line, x, ly);
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 0;
+        }
+        // shortcut: shadowBlur approximates ASS \blur at strength*10*scale; upgrade once export blur matches.
+        if (glow > 0) {
+            ctx.shadowColor = rgbaToCss(style.primaryColor);
+            ctx.shadowBlur = glow * 10 * scale;
+            ctx.fillStyle = rgbaToCss(style.primaryColor);
+            ctx.fillText(line, x, ly);
+            ctx.shadowBlur = 0;
+        }
+        if (outline > 0) {
+            ctx.lineWidth = outline * 2;
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = rgbaToCss(style.outlineColor);
+            ctx.strokeText(line, x, ly);
+        }
+        ctx.fillStyle = rgbaToCss(style.primaryColor);
+        ctx.fillText(line, x, ly);
+    });
+    ctx.globalAlpha = 1;
+}
