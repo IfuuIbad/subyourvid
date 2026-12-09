@@ -89,10 +89,7 @@ async fn showing_a_project_returns_probe_fields_and_video_url(app: Application) 
 
 #[laravel::test]
 async fn serving_the_source_video_delivers_the_uploaded_file(app: Application) -> laravel::Result<()> {
-    let bytes = fixture_mp4(
-        "syv_fixture_video_route.mp4",
-        "testsrc=duration=1:size=320x240:rate=30",
-    );
+    let bytes = fixture_mp4("syv_fixture_video_route.mp4", "testsrc=duration=1:size=320x240:rate=30");
     let created = app
         .post("/api/projects")
         .attach("video", Attachment::from_data(bytes, "clip.mp4"))

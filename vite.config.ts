@@ -6,7 +6,9 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig({
     lint: {
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
+        // QA probe scripts under docs/qa/probes are throwaway evidence artifacts
+        // (puppeteer-style checks), not shipped code — excluded from product lint.
+        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**', 'docs/qa/probes/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {

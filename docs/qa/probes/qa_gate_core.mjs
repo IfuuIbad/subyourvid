@@ -1,6 +1,8 @@
-// QA gate t_72debd93 — core flow probe 1: upload (UI), probe display, auto-subtitle
-// (picker / missing model / full run / failure+retry / refresh mid-run), per-frame
-// edit persistence, per-cue style persistence, frame stepping.
+// QA gate t_72debd93 — core flow probe 1 (RE-RUN after the 7 bug fixes): upload
+// (UI), probe display, auto-subtitle with the REAL whisper-cli + ggml-small
+// (no stub, no placeholder model), per-frame edit persistence, per-cue style
+// persistence, frame stepping, failure+retry (real binary made to fail by
+// corrupting the model file), refresh mid-run.
 // Run: node docs/qa/probes/qa_gate_core.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,16 +11,28 @@ import puppeteer from 'puppeteer-core';
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const BASE = 'http://127.0.0.1:8000';
-const FIXTURE = 'C:\\Users\\paimon\\AppData\\Local\\Temp\\syv-qa\\fixture30.mp4';
+// speech fixture (TTS 3 sentences over a solid 640x360/30fps/15s clip) so the
+// real whisper has something to transcribe — the sine-only fixture yields no text
+const FIXTURE = 'C:\\Users\\paimon\\AppData\\Local\\Temp\\syv-qa\\fixture30speech.mp4';
 const MODEL = 'F:\\projects\\subyourvid\\storage\\app\\models\\ggml-small.bin';
-const SENTINEL = 'C:\\Users\\paimon\\AppData\\Local\\Temp\\syv-e2e\\FAIL';
 const SHOTS = path.join(os.tmpdir(), 'hermes-shots', 'qa-core-flow');
 fs.mkdirSync(SHOTS, { recursive: true });
 // environment prep: real model moved aside for the missing-model case (restored
-// at the end — a gate run must never destroy a downloaded model), failure sentinel off
+// for the full run — this gate exercises the real whisper-cli, never a placeholder)
 fs.rmSync(MODEL + '.bak', { force: true });
+fs.rmSync(MODEL + '.real', { force: true });
 if (fs.existsSync(MODEL)) fs.renameSync(MODEL, MODEL + '.bak');
-fs.rmSync(SENTINEL, { force: true });
+const restoreModel = () => {
+    if (fs.existsSync(MODEL + '.real')) {
+        fs.rmSync(MODEL, { force: true });
+        fs.renameSync(MODEL + '.real', MODEL);
+    }
+    if (fs.existsSync(MODEL + '.bak')) {
+        fs.rmSync(MODEL, { force: true });
+        fs.renameSync(MODEL + '.bak', MODEL);
+    }
+};
+process.on('exit', restoreModel);
 
 let pass = 0;
 let fail = 0;
@@ -54,6 +68,10 @@ page.on('console', (msg) => {
     if (msg.type() === 'error') consoleIssues.push(`console.error: ${msg.text()}`);
 });
 page.on('pageerror', (error) => consoleIssues.push(`pageerror: ${error.message}`));
+const badResponses = [];
+page.on('response', (r) => {
+    if (r.status() >= 400) badResponses.push(`${r.status()} ${r.url()}`);
+});
 await page.evaluateOnNewDocument(() => {
     window.localStorage.setItem('subyourvid.locale', 'en');
     window.localStorage.setItem('subyourvid.theme', 'light');
@@ -146,7 +164,8 @@ check(
 await shot('04-transcribe-missing-model');
 
 // ---------- 5. full run: queued → running → review → accept ----------
-fs.writeFileSync(MODEL, 'placeholder-model-file-for-qa-gate');
+// restore the REAL model: this re-run must exercise the real whisper-cli
+if (fs.existsSync(MODEL + '.bak')) fs.renameSync(MODEL + '.bak', MODEL);
 await clickButton('Retry');
 let reviewSeen = false;
 for (let i = 0; i < 90; i++) {
@@ -199,7 +218,11 @@ const cueCountText = await page.evaluate(() => {
 });
 note(`cues header after accept: ${cueCountText}`);
 let sub = await apiGet(`${BASE}/api/projects/${projectId}/subtitle`);
-check('T-3 excluded row not saved', sub.cues?.length === 2, `cues=${JSON.stringify(sub.cues?.map((c) => c.text))}`);
+check(
+    'T-3 excluded row not saved',
+    (review?.rows ?? 0) > 0 && sub.cues?.length === review.rows - 1,
+    `rows=${review?.rows} cues=${JSON.stringify(sub.cues?.map((c) => c.text))}`,
+);
 check('T-3 edited text saved', sub.cues?.[0]?.text === 'EDITED FIRST LINE', `first=${sub.cues?.[0]?.text}`);
 await shot('07-editor-after-accept');
 
@@ -281,11 +304,17 @@ check(
 note(`S-1 server-side cue style field: ${JSON.stringify(subAfterStyle.cues?.[0]?.style ?? null)}`);
 
 // ---------- 9. failed transcribe + retry (T-4) ----------
-fs.writeFileSync(SENTINEL, 'x');
+// make the REAL whisper-cli fail: corrupt the model file (this gate has no
+// stub and no sentinel hook — the binary itself must error out)
+fs.renameSync(MODEL, MODEL + '.real');
+fs.writeFileSync(MODEL, 'not-a-ggml-model');
 await clickButton('Auto-subtitle');
 await page.waitForSelector('[role=dialog]', { timeout: 10000 });
-await clickButton('Start over'); // dialog re-attaches to T-3's finished run; back to the picker
-await clickButton('Start transcription');
+await sleep(500); // let the re-attach effect settle before clicking
+const overT4 = await clickButton('Start over'); // dialog re-attaches to T-3's finished run; back to the picker
+await sleep(500); // let the picker render
+const startT4 = await clickButton('Start transcription');
+note(`T-4 Start over=${overT4} Start transcription=${startT4}`);
 let failedSeen = false;
 for (let i = 0; i < 60; i++) {
     const text = await body();
@@ -308,8 +337,9 @@ for (let i = 0; i < 30; i++) {
     await sleep(500);
 }
 check('T-4 retry fails again while CLI crashes', stillFailed);
-// clear the crash, retry succeeds
-fs.rmSync(SENTINEL, { force: true });
+// clear the crash (restore the real model), retry succeeds
+fs.rmSync(MODEL, { force: true });
+fs.renameSync(MODEL + '.real', MODEL);
 let clickedRetry = false;
 for (let i = 0; i < 20 && !clickedRetry; i++) {
     clickedRetry = await clickButton('Retry');
@@ -332,10 +362,13 @@ await sleep(500);
 // ---------- 10. refresh mid-transcribe (T-5) ----------
 await clickButton('Auto-subtitle');
 await page.waitForSelector('[role=dialog]', { timeout: 10000 });
-await clickButton('Start over'); // dialog re-attaches to T-4's finished run; back to the picker
-await clickButton('Start transcription');
-await sleep(1200); // job should be queued/running by now
-const midState = await body();
+await sleep(500); // let the re-attach effect settle before clicking
+const overT5 = await clickButton('Start over'); // dialog re-attaches to T-4's finished run; back to the picker
+await sleep(500); // let the picker render
+const startT5 = await clickButton('Start transcription');
+note(`T-5 Start over=${overT5} Start transcription=${startT5}`);
+await sleep(1500); // job should be queued/running by now
+const _midState = await body();
 const midDialog = await dialogText();
 await page.reload({ waitUntil: 'networkidle2' });
 await sleep(2500);
@@ -360,7 +393,8 @@ note(`T-5 dialog state after reload: ${reopened.split('\n').slice(0, 4).join(' |
 note(`T-5 dialog while refreshing: ${midDialog.replace(/\n/g, ' | ').slice(0, 200)}`);
 // the re-attached dialog must reach review on its own once the run finishes
 let reattachedReview = false;
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 150; i++) {
+    // real whisper run: allow up to 75 s
     if (/Review transcript/.test(await dialogText())) {
         reattachedReview = true;
         break;
@@ -374,6 +408,7 @@ await shot('12-after-refresh');
 
 // ---------- 11. console health ----------
 check('XPL-6 no console/page errors', consoleIssues.length === 0, consoleIssues.slice(0, 5).join(' | '));
+note(`HTTP >=400 during run: ${badResponses.length ? badResponses.join(' | ') : 'none'}`);
 
 console.log('\n=== SUMMARY ===');
 console.log(`pass=${pass} fail=${fail}`);
@@ -381,7 +416,6 @@ failures.forEach((f) => console.log(`FAILED: ${f}`));
 notes.forEach((n) => console.log(`note: ${n}`));
 console.log(`screenshots: ${SHOTS}`);
 // restore the real model if the gate replaced it with the placeholder
-fs.rmSync(MODEL, { force: true });
-if (fs.existsSync(MODEL + '.bak')) fs.renameSync(MODEL + '.bak', MODEL);
+restoreModel();
 await browser.close();
 process.exit(fail === 0 ? 0 : 1);

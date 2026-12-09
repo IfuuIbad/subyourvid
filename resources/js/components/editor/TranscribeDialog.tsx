@@ -122,7 +122,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                 inFlightRef.current = false;
             }
         };
-        tick();
+        void tick();
         const timer = window.setInterval(tick, POLL_MS);
         return () => {
             cancelled = true;
