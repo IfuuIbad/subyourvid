@@ -1,0 +1,211 @@
+import { type CSSProperties, useState } from 'react';
+
+import { intlLocale, useT } from '../../i18n';
+import { type Cue, duration } from '../../../../lib/subtitle';
+import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
+import { formatNumber } from '../../lib/format';
+import { timecode } from '../../../../lib/time';
+import type { Fps } from '../../../../lib/time';
+
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+interface Props {
+    cues: Cue[];
+    fps: Fps;
+    playheadFrame: number;
+    selectedCueId: number | null;
+    activeCueId: number | null;
+    overlapIds: Set<number>;
+    cueStyles: Record<number, CueStyle>;
+    saveState: SaveState;
+    onSelect: (id: number) => void;
+    onEditText: (id: number, text: string) => void;
+    onAdd: () => void;
+    onDuplicate: (id: number) => void;
+    onDelete: (id: number) => void;
+    onSplit: (id: number) => void;
+    onMerge: (id: number) => void;
+    onShiftAll: (delta: number) => void;
+    className?: string;
+    style?: CSSProperties;
+}
+
+export function CueListPanel({
+    cues,
+    fps,
+    playheadFrame,
+    selectedCueId,
+    activeCueId,
+    overlapIds,
+    cueStyles,
+    saveState,
+    onSelect,
+    onEditText,
+    onAdd,
+    onDuplicate,
+    onDelete,
+    onSplit,
+    onMerge,
+    onShiftAll,
+    className,
+    style,
+}: Props) {
+    const t = useT();
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [preEdit, setPreEdit] = useState('');
+
+    const startEditing = (id: number, text: string) => {
+        setPreEdit(text);
+        setEditingId(id);
+    };
+
+    const selectedIndex = cues.findIndex((cue) => cue.id === selectedCueId);
+    const selected = selectedIndex === -1 ? undefined : cues[selectedIndex];
+    const canSplit = selected !== undefined && selected.startFrame < playheadFrame && playheadFrame < selected.endFrame;
+    const canMerge = selectedIndex !== -1 && selectedIndex < cues.length - 1;
+    const canShiftBack = cues.length > 0 && cues.every((cue) => cue.startFrame >= 1);
+
+    return (
+        <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('cues.title')}</h2>
+                <span className="flex items-center gap-2 text-xs text-muted">
+                    {saveState === 'saving' && <span>{t('cues.saving')}</span>}
+                    {saveState === 'saved' && <span>{t('cues.saved')}</span>}
+                    {saveState === 'error' && <span className="text-red-500">{t('cues.saveError')}</span>}
+                    <span>{formatNumber(cues.length, intlLocale())}</span>
+                </span>
+            </header>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+                {cues.length === 0 && <p className="px-3 py-2 text-xs text-muted">{t('cues.empty')}</p>}
+                {cues.map((cue, index) => {
+                    const active = cue.id === activeCueId;
+                    const selectedRow = cue.id === selectedCueId;
+                    return (
+                        <div
+                            key={cue.id}
+                            className={`relative border-b border-line ${selectedRow ? 'bg-accent/10' : active ? 'bg-accent/5' : ''}`}
+                        >
+                            {active && <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent" />}
+                            {editingId === cue.id ? (
+                                <div className="flex gap-2 px-3 py-2">
+                                    <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{index + 1}</span>
+                                    <textarea
+                                        autoFocus
+                                        rows={2}
+                                        value={cue.text}
+                                        onChange={(event) => onEditText(cue.id, event.target.value)}
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Escape') {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                onEditText(cue.id, preEdit);
+                                                setEditingId(null);
+                                            }
+                                        }}
+                                        onBlur={() => setEditingId(null)}
+                                        className="min-w-0 flex-1 rounded-sm border border-accent bg-surface px-2 py-1 text-sm text-ink"
+                                    />
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => onSelect(cue.id)}
+                                    onDoubleClick={() => startEditing(cue.id, cue.text)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter') {
+                                            event.preventDefault();
+                                            startEditing(cue.id, cue.text);
+                                        }
+                                    }}
+                                    className={`flex w-full gap-2 px-3 py-2 text-left ${
+                                        selectedRow ? 'text-ink' : 'text-muted hover:bg-surface'
+                                    }`}
+                                >
+                                    <span className="w-5 shrink-0 text-xs tabular-nums">{index + 1}</span>
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block truncate text-sm">{cue.text}</span>
+                                        <span className="block text-xs tabular-nums">
+                                            {formatNumber(cue.startFrame, intlLocale())}–
+                                            {formatNumber(cue.endFrame, intlLocale())} ·{' '}
+                                            {formatNumber(duration(cue), intlLocale())} f
+                                            <span className="ml-2 text-muted/60">
+                                                {timecode(fps, cue.startFrame)}–{timecode(fps, cue.endFrame)}
+                                            </span>
+                                        </span>
+                                    </span>
+                                    {overlapIds.has(cue.id) && (
+                                        <span
+                                            title={t('cues.overlapBadge')}
+                                            className="h-fit shrink-0 self-center rounded-sm border border-amber-500/50 px-1 text-[9px] tracking-wide text-amber-600 uppercase dark:text-amber-400"
+                                        >
+                                            {t('cues.overlapBadge')}
+                                        </span>
+                                    )}
+                                    {!isCueStyleEmpty(cueStyles[cue.id]) && (
+                                        <span className="h-fit shrink-0 self-center rounded-sm border border-accent/40 px-1 text-[9px] tracking-wide text-accent uppercase">
+                                            {t('cues.styled')}
+                                        </span>
+                                    )}
+                                </button>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 border-t border-line px-2 py-2">
+                <button
+                    type="button"
+                    onClick={onAdd}
+                    className="rounded-sm bg-accent px-2 py-1 text-xs font-medium text-white hover:opacity-90"
+                >
+                    {t('cues.add')}
+                </button>
+                <button
+                    type="button"
+                    disabled={selected === undefined}
+                    onClick={() => selected && onDuplicate(selected.id)}
+                    className={toolClass}
+                >
+                    {t('cues.duplicate')}
+                </button>
+                <button
+                    type="button"
+                    disabled={selected === undefined}
+                    onClick={() => selected && onDelete(selected.id)}
+                    className={toolClass}
+                >
+                    {t('cues.delete')}
+                </button>
+                <button
+                    type="button"
+                    disabled={!canSplit}
+                    onClick={() => selected && onSplit(selected.id)}
+                    className={toolClass}
+                >
+                    {t('cues.split')}
+                </button>
+                <button
+                    type="button"
+                    disabled={!canMerge}
+                    onClick={() => selected && onMerge(selected.id)}
+                    className={toolClass}
+                >
+                    {t('cues.merge')}
+                </button>
+                <span className="mx-1 h-4 w-px bg-line" />
+                <button type="button" disabled={!canShiftBack} onClick={() => onShiftAll(-1)} className={toolClass}>
+                    {t('cues.shiftBack')}
+                </button>
+                <button type="button" disabled={cues.length === 0} onClick={() => onShiftAll(1)} className={toolClass}>
+                    {t('cues.shiftForward')}
+                </button>
+            </div>
+        </section>
+    );
+}
+
+const toolClass =
+    'rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted';

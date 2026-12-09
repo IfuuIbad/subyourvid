@@ -1,0 +1,505 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+
+import { useT } from '../../i18n';
+import { formatTime, formatTimeShort } from '../../lib/format';
+import type { Tool } from '../../lib/editorKeys';
+import { snapSourceFrame } from '../../../../lib/editor-doc';
+import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
+import type { Edge, Segment } from '../../../../lib/timeline';
+import type { Cue, Selection } from '../../types/editor';
+
+interface Props {
+    segments: Segment[];
+    cues: Cue[];
+    fps: Fps;
+    durationFrames: number;
+    currentTime: number;
+    selection: Selection;
+    /** Pixels per second; 0 means "fit to width" on mount. */
+    zoom: number;
+    onZoom: (zoom: number) => void;
+    tool: Tool;
+    snap: boolean;
+    onSnap: (snap: boolean) => void;
+    frameGrid: boolean;
+    onFrameGrid: (on: boolean) => void;
+    onSelect: (selection: Selection) => void;
+    onSeek: (seconds: number) => void;
+    onTrim: (id: number, edge: Edge, newSourceFrame: number) => void;
+    onReorder: (id: number, newPos: number) => void;
+    onDragEnd: () => void;
+    /** Commit a cue's [startFrame, endFrame) after a timeline drag. */
+    onCueTimes: (id: number, startFrame: number, endFrame: number) => void;
+    className?: string;
+    style?: CSSProperties;
+}
+
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; // candidate seconds between ruler labels
+const SNAP_PX = 8; // snapping radius in pixels
+const MIN_ZOOM = 2;
+const MAX_ZOOM = 400;
+const ZOOM_STEP = 1.5;
+
+type DragState =
+    | { mode: 'seek' }
+    | { mode: 'pan'; startX: number; startScroll: number }
+    | {
+          mode: 'trim';
+          id: number;
+          edge: Edge;
+          startClientX: number;
+          startSource: number;
+          pxPerFrame: number;
+          neighborEdges: number[];
+      }
+    | { mode: 'reorder'; id: number; dropIndex: number }
+    | {
+          mode: 'cue-move';
+          id: number;
+          startClientX: number;
+          startFrame: number;
+          endFrame: number;
+          pxPerFrame: number;
+          neighborEdges: number[];
+      }
+    | {
+          mode: 'cue-trim';
+          id: number;
+          edge: 'in' | 'out';
+          startClientX: number;
+          startFrame: number;
+          endFrame: number;
+          pxPerFrame: number;
+          neighborEdges: number[];
+      };
+
+interface CuePreview {
+    id: number;
+    startFrame: number;
+    endFrame: number;
+}
+
+export function TimelinePanel(props: Props) {
+    const {
+        segments,
+        cues,
+        fps,
+        durationFrames,
+        currentTime,
+        selection,
+        zoom,
+        onZoom,
+        tool,
+        snap,
+        onSnap,
+        frameGrid,
+        onFrameGrid,
+        onSelect,
+        onSeek,
+        onTrim,
+        onReorder,
+        onDragEnd,
+        onCueTimes,
+        className,
+        style,
+    } = props;
+    const t = useT();
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const latest = useRef(props);
+    latest.current = props;
+    const [drag, setDrag] = useState<DragState | null>(null);
+    const [cuePreview, setCuePreview] = useState<CuePreview | null>(null);
+
+    const effectiveZoom = zoom > 0 ? zoom : 16;
+    const duration = toSeconds(fps, Math.max(1, durationFrames));
+    const pxPerFrame = effectiveZoom / asF64(fps);
+    const pxPerSecond = effectiveZoom;
+    const playheadFrame = toFrame(fps, currentTime);
+    const tickInterval = TICK_STEPS.find((step) => step * pxPerSecond >= 80) ?? TICK_STEPS[TICK_STEPS.length - 1];
+    const ticks = Array.from({ length: Math.floor(duration / tickInterval) + 1 }, (_, index) => index * tickInterval);
+
+    const outputStarts: number[] = [];
+    let cursor = 0;
+    for (const segment of segments) {
+        outputStarts.push(cursor);
+        cursor += segment.sourceOut - segment.sourceIn;
+    }
+
+    // Fit-to-width on mount when no zoom is stored yet.
+    useEffect(() => {
+        if (zoom > 0) return;
+        const width = scrollRef.current?.clientWidth ?? 0;
+        if (width > 0) onZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, width / Math.max(0.1, duration))));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Keep the playhead in view when zoom changes (keyboard zoom, slider, zoom tool).
+    useEffect(() => {
+        const scroller = scrollRef.current;
+        if (!scroller) return;
+        scroller.scrollLeft = Math.max(0, currentTime * pxPerSecond - scroller.clientWidth / 2);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [zoom]);
+
+    const frameAtClientX = (clientX: number): number => {
+        const rect = contentRef.current?.getBoundingClientRect();
+        if (!rect) return 0;
+        const frame = Math.round((clientX - rect.left) / pxPerFrame);
+        return Math.min(Math.max(0, frame), latest.current.durationFrames);
+    };
+
+    const dropIndexAt = (clientX: number, dragId: number): number => {
+        const rect = contentRef.current?.getBoundingClientRect();
+        if (!rect) return 0;
+        const x = clientX - rect.left;
+        let index = 0;
+        let start = 0;
+        for (const segment of latest.current.segments) {
+            const mid = (start + (segment.sourceOut - segment.sourceIn) / 2) * pxPerFrame;
+            if (segment.id !== dragId && mid < x) index++;
+            start += segment.sourceOut - segment.sourceIn;
+        }
+        return index;
+    };
+
+    useEffect(() => {
+        if (!drag) return;
+        const onMove = (event: PointerEvent) => {
+            if (drag.mode === 'seek') {
+                onSeek(toSeconds(latest.current.fps, frameAtClientX(event.clientX)));
+            } else if (drag.mode === 'pan') {
+                const scroller = scrollRef.current;
+                if (scroller) scroller.scrollLeft = drag.startScroll - (event.clientX - drag.startX);
+            } else if (drag.mode === 'trim') {
+                const deltaFrames = Math.round((event.clientX - drag.startClientX) / drag.pxPerFrame);
+                const snapped = snapFrame(drag.startSource + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                onTrim(drag.id, drag.edge, snapped);
+            } else if (drag.mode === 'reorder') {
+                setDrag({ ...drag, dropIndex: dropIndexAt(event.clientX, drag.id) });
+            } else {
+                const deltaFrames = Math.round((event.clientX - drag.startClientX) / drag.pxPerFrame);
+                const length = drag.endFrame - drag.startFrame;
+                let startFrame = drag.startFrame;
+                let endFrame = drag.endFrame;
+                if (drag.mode === 'cue-move') {
+                    startFrame = snapFrame(drag.startFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    startFrame = Math.max(0, startFrame);
+                    endFrame = startFrame + length;
+                } else if (drag.edge === 'in') {
+                    startFrame = snapFrame(drag.startFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    startFrame = Math.min(Math.max(0, startFrame), drag.endFrame - 1);
+                } else {
+                    endFrame = snapFrame(drag.endFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    endFrame = Math.max(drag.startFrame + 1, endFrame);
+                }
+                setCuePreview({ id: drag.id, startFrame, endFrame });
+            }
+        };
+        const onUp = () => {
+            if (drag.mode === 'reorder') {
+                const from = latest.current.segments.findIndex((segment) => segment.id === drag.id);
+                if (from !== -1 && drag.dropIndex !== from) onReorder(drag.id, drag.dropIndex);
+            }
+            if (drag.mode === 'trim') onDragEnd();
+            if (drag.mode === 'cue-move' || drag.mode === 'cue-trim') {
+                setCuePreview((preview) => {
+                    if (preview && (preview.startFrame !== drag.startFrame || preview.endFrame !== drag.endFrame)) {
+                        onCueTimes(preview.id, preview.startFrame, preview.endFrame);
+                    }
+                    return null;
+                });
+            }
+            setDrag(null);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        return () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+        };
+        // latest/on* live in refs; the drag state is the only re-register trigger.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [drag]);
+
+    // Snap toggle: on = neighbor edges + frame grid, off = frame grid only
+    // (cue times are integer frames by model). Snap off passes no edges and a
+    // zero threshold so only the frame rounding in snapSourceFrame remains.
+    const snapFrame = (raw: number, edges: number[], dragPxPerFrame: number): number =>
+        snapSourceFrame(raw, snap ? edges : [], snap ? SNAP_PX / dragPxPerFrame : 0);
+
+    const startTrim = (event: ReactPointerEvent, segment: Segment, edge: Edge) => {
+        if (tool !== 'select') return;
+        event.stopPropagation();
+        const list = latest.current.segments;
+        const index = list.findIndex((candidate) => candidate.id === segment.id);
+        const neighborEdges = [list[index - 1], list[index + 1]]
+            .filter((candidate): candidate is Segment => Boolean(candidate))
+            .flatMap((candidate) => [candidate.sourceIn, candidate.sourceOut]);
+        onSelect({ kind: 'segment', id: segment.id });
+        setDrag({
+            mode: 'trim',
+            id: segment.id,
+            edge,
+            startClientX: event.clientX,
+            startSource: edge === 'in' ? segment.sourceIn : segment.sourceOut,
+            pxPerFrame,
+            neighborEdges,
+        });
+    };
+
+    const startReorder = (event: ReactPointerEvent, segment: Segment) => {
+        if (tool !== 'select') return;
+        event.stopPropagation();
+        onSelect({ kind: 'segment', id: segment.id });
+        setDrag({
+            mode: 'reorder',
+            id: segment.id,
+            dropIndex: segments.findIndex((candidate) => candidate.id === segment.id),
+        });
+    };
+
+    const startCueDrag = (event: ReactPointerEvent, cue: Cue, edge: 'in' | 'out' | null) => {
+        if (tool !== 'select') return;
+        event.stopPropagation();
+        const startFrame = toFrame(latest.current.fps, cue.start);
+        const endFrame = toFrame(latest.current.fps, cue.end);
+        const neighborEdges = latest.current.cues
+            .filter((candidate) => candidate.id !== cue.id)
+            .flatMap((candidate) => [
+                toFrame(latest.current.fps, candidate.start),
+                toFrame(latest.current.fps, candidate.end),
+            ]);
+        onSelect({ kind: 'cue', id: cue.id });
+        setCuePreview({ id: cue.id, startFrame, endFrame });
+        const base = { id: cue.id, startClientX: event.clientX, startFrame, endFrame, pxPerFrame, neighborEdges };
+        setDrag(edge === null ? { mode: 'cue-move', ...base } : { mode: 'cue-trim', edge, ...base });
+    };
+
+    const startSeek = (event: ReactPointerEvent) => {
+        if (tool !== 'select') return;
+        onSeek(toSeconds(fps, frameAtClientX(event.clientX)));
+        setDrag({ mode: 'seek' });
+    };
+
+    const zoomAt = (clientX: number, factor: number) => {
+        const scroller = scrollRef.current;
+        const content = contentRef.current;
+        if (!scroller || !content) return;
+        const rect = content.getBoundingClientRect();
+        const secondsAt = (clientX - rect.left) / pxPerSecond;
+        const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, effectiveZoom * factor));
+        if (nextZoom === effectiveZoom) return;
+        onZoom(nextZoom);
+        requestAnimationFrame(() => {
+            const viewportX = clientX - scroller.getBoundingClientRect().left;
+            scroller.scrollLeft = Math.max(0, secondsAt * nextZoom - viewportX);
+        });
+    };
+
+    const startAreaDrag = (event: ReactPointerEvent) => {
+        if (tool === 'pan') {
+            setDrag({ mode: 'pan', startX: event.clientX, startScroll: scrollRef.current?.scrollLeft ?? 0 });
+        } else if (tool === 'zoom') {
+            zoomAt(event.clientX, event.altKey ? 1 / ZOOM_STEP : ZOOM_STEP);
+        }
+    };
+
+    const gridStyle: CSSProperties =
+        frameGrid && pxPerFrame >= 5
+            ? {
+                  backgroundImage: `repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px ${pxPerFrame}px)`,
+              }
+            : {};
+    const minorTicksStyle: CSSProperties = {
+        backgroundImage: `repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px ${Math.max(4, (tickInterval * pxPerSecond) / 5)}px)`,
+    };
+    const areaCursor = tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'zoom' ? 'cursor-zoom-in' : '';
+
+    return (
+        <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('timeline.title')}</h2>
+                <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
+            </header>
+
+            <div className="flex min-h-0 flex-1">
+                <div className="flex w-16 shrink-0 flex-col border-r border-line">
+                    <div className="h-6 border-b border-line" />
+                    <div className="flex h-14 items-center border-b border-line px-2">
+                        <span className="text-[10px] tracking-wide text-muted uppercase">
+                            {t('timeline.track.video')}
+                        </span>
+                    </div>
+                    <div className="flex h-20 items-center border-b border-line px-2">
+                        <span className="text-[10px] tracking-wide text-muted uppercase">
+                            {t('timeline.track.cues')}
+                        </span>
+                    </div>
+                </div>
+
+                <div
+                    ref={scrollRef}
+                    className={`relative min-w-0 flex-1 overflow-x-auto overflow-y-hidden ${areaCursor}`}
+                    onPointerDown={startAreaDrag}
+                >
+                    <div ref={contentRef} className="relative h-full" style={{ width: duration * pxPerSecond }}>
+                        <div
+                            className="relative h-6 border-b border-line"
+                            style={minorTicksStyle}
+                            onPointerDown={startSeek}
+                        >
+                            {ticks.map((tick) => (
+                                <div
+                                    key={tick}
+                                    className="absolute top-0 h-full border-l border-line pl-1 text-[10px] text-muted"
+                                    style={{ left: tick * pxPerSecond }}
+                                >
+                                    {formatTimeShort(tick)}
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="relative h-14 border-b border-line" style={gridStyle}>
+                            {segments.map((segment, index) => {
+                                const selected = selection?.kind === 'segment' && selection.id === segment.id;
+                                const segmentDuration = segment.sourceOut - segment.sourceIn;
+                                return (
+                                    <div
+                                        key={segment.id}
+                                        onPointerDown={(event) => startReorder(event, segment)}
+                                        title={`${timecode(fps, segment.sourceIn)} – ${timecode(fps, segment.sourceOut)}`}
+                                        className={`absolute top-1 h-12 overflow-hidden rounded-sm border px-2 text-left text-xs leading-10 whitespace-nowrap ${
+                                            tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
+                                        } ${
+                                            selected
+                                                ? 'border-accent bg-accent/15 text-ink'
+                                                : 'border-line bg-surface text-muted hover:border-accent'
+                                        }`}
+                                        style={{
+                                            left: outputStarts[index] * pxPerFrame,
+                                            width: segmentDuration * pxPerFrame,
+                                        }}
+                                    >
+                                        <span className="pointer-events-none tabular-nums">
+                                            {timecode(fps, segmentDuration)}
+                                        </span>
+                                        <div
+                                            onPointerDown={(event) => startTrim(event, segment, 'in')}
+                                            className="absolute inset-y-0 left-0 w-2 cursor-ew-resize hover:bg-accent/40"
+                                        />
+                                        <div
+                                            onPointerDown={(event) => startTrim(event, segment, 'out')}
+                                            className="absolute inset-y-0 right-0 w-2 cursor-ew-resize hover:bg-accent/40"
+                                        />
+                                    </div>
+                                );
+                            })}
+                            {drag?.mode === 'reorder' && (
+                                <div
+                                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-accent"
+                                    style={{ left: dropBoundary(drag.dropIndex, drag.id) * pxPerFrame }}
+                                />
+                            )}
+                        </div>
+
+                        <div className="relative h-20 border-b border-line" style={gridStyle}>
+                            {cues.map((cue) => {
+                                const preview = cuePreview?.id === cue.id ? cuePreview : null;
+                                const startFrame = preview ? preview.startFrame : toFrame(fps, cue.start);
+                                const endFrame = preview ? preview.endFrame : toFrame(fps, cue.end);
+                                return (
+                                    <button
+                                        key={cue.id}
+                                        type="button"
+                                        onPointerDown={(event) => startCueDrag(event, cue, null)}
+                                        title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
+                                        className={`absolute top-2 h-14 overflow-hidden rounded-sm border px-2 text-left text-xs whitespace-nowrap ${
+                                            tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
+                                        } ${
+                                            selection?.kind === 'cue' && selection.id === cue.id
+                                                ? 'border-accent bg-accent/15 text-ink'
+                                                : 'border-line bg-surface text-muted hover:border-accent'
+                                        }`}
+                                        style={{
+                                            left: startFrame * pxPerFrame,
+                                            width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
+                                        }}
+                                    >
+                                        <span className="pointer-events-none">{cue.text}</span>
+                                        <div
+                                            onPointerDown={(event) => startCueDrag(event, cue, 'in')}
+                                            className="absolute inset-y-0 left-0 w-2 cursor-ew-resize hover:bg-accent/40"
+                                        />
+                                        <div
+                                            onPointerDown={(event) => startCueDrag(event, cue, 'out')}
+                                            className="absolute inset-y-0 right-0 w-2 cursor-ew-resize hover:bg-accent/40"
+                                        />
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <div
+                            className="absolute inset-y-0 z-10 w-px cursor-ew-resize bg-accent"
+                            style={{ left: currentTime * pxPerSecond }}
+                            onPointerDown={startSeek}
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <footer className="flex items-center gap-3 border-t border-line px-3 py-1.5">
+                <span className="text-lg font-medium tabular-nums text-ink">{timecode(fps, playheadFrame)}</span>
+                <div className="flex items-center gap-1.5">
+                    <label className="flex items-center gap-1 text-[10px] text-muted">
+                        {t('timeline.zoom')}
+                        <input
+                            type="range"
+                            min={MIN_ZOOM}
+                            max={MAX_ZOOM}
+                            step={1}
+                            value={Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, effectiveZoom))}
+                            onChange={(event) => onZoom(Number(event.target.value))}
+                            aria-label={t('timeline.zoom')}
+                            className="w-24"
+                        />
+                    </label>
+                    <button
+                        type="button"
+                        aria-pressed={snap}
+                        onClick={() => onSnap(!snap)}
+                        className={`rounded-sm border px-2 py-0.5 text-[10px] tracking-wide uppercase ${
+                            snap ? 'border-accent bg-accent/15 text-ink' : 'border-line text-muted hover:text-ink'
+                        }`}
+                    >
+                        {t('timeline.snap')}
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed={frameGrid}
+                        onClick={() => onFrameGrid(!frameGrid)}
+                        className={`rounded-sm border px-2 py-0.5 text-[10px] tracking-wide uppercase ${
+                            frameGrid ? 'border-accent bg-accent/15 text-ink' : 'border-line text-muted hover:text-ink'
+                        }`}
+                    >
+                        {t('timeline.frameGrid')}
+                    </button>
+                </div>
+                <span className="ml-auto text-xs tabular-nums text-muted">{formatTimeShort(duration)}</span>
+            </footer>
+        </section>
+    );
+
+    function dropBoundary(dropIndex: number, dragId: number): number {
+        let boundary = 0;
+        let counted = 0;
+        for (const segment of segments) {
+            if (segment.id === dragId) continue;
+            if (counted >= dropIndex) break;
+            boundary += segment.sourceOut - segment.sourceIn;
+            counted++;
+        }
+        return boundary;
+    }
+}
