@@ -3,6 +3,7 @@ name: CI
 on:
     push:
         branches: [main, master, 0.x]
+        tags: ['v*']
     pull_request:
 
 permissions:
@@ -16,30 +17,20 @@ jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
-        services:
-            postgres:
-                image: postgres:18-alpine
-                env:
-                    POSTGRES_PASSWORD: password
-                    POSTGRES_DB: laravel
-                ports:
-                    - 5432:5432
-                options: >-
-                    --health-cmd "pg_isready -U postgres"
-                    --health-interval 5s
-                    --health-timeout 5s
-                    --health-retries 10
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/laravel
+            # SQLite — same contract as .env.example; `mode=rwc` creates the file.
+            DB_CONNECTION: sqlite
+            DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
         steps:
             - uses: actions/checkout@v7
 
             - uses: dtolnay/rust-toolchain@stable
               with:
+                  toolchain: '1.99'
                   components: rustfmt, clippy
 
             - name: Check formatting
@@ -75,5 +66,28 @@ jobs:
             - name: Lint and format
               run: npm run check
 
+            # No frontend test script yet; runs when one is added.
+            - name: Test
+              run: npm run test --if-present
+
             - name: Build assets
               run: npm run build
+
+    docker:
+        name: Docker build
+        runs-on: ubuntu-latest
+        # Build the image only where it matters (main + release tags) to save CI minutes.
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: docker/setup-buildx-action@v3
+
+            - name: Build image
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  push: false
+                  tags: subyourvid:ci
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max

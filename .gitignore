@@ -15,11 +15,14 @@
 /.zed
 /bootstrap/ssr
 /node_modules
+/models
 /public/build
 /public/hot
 /storage/app/exports/
 /storage/app/models/
+/storage/app/projects/
 /storage/app/videos/
 /storage/framework/sessions/
 /target
 Thumbs.db
+/probe_*

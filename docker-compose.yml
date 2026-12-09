@@ -1,0 +1,41 @@
+# SubYourVid — one command: docker compose up --build
+# Persistent data (videos, whisper models, exports, sqlite) lives in ./storage on the host.
+x-app-env: &app-env
+    APP_ENV: production
+    APP_DEBUG: 'false'
+    APP_URL: http://localhost:8000
+    APP_KEY: ${APP_KEY:-}
+    DB_CONNECTION: sqlite
+    DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
+    SERVER_HOST: 0.0.0.0
+    SERVER_PORT: 8000
+    WHISPER_CPP_BIN: /usr/local/bin/whisper-cli
+    WHISPER_MODELS_DIR: storage/app/models
+
+services:
+    app:
+        build: .
+        ports:
+            - '8000:8000'
+        environment: *app-env
+        volumes:
+            - ./storage:/app/storage
+        healthcheck:
+            test: ['CMD', 'curl', '-fsS', 'http://localhost:8000/up']
+            interval: 30s
+            timeout: 5s
+            retries: 5
+            start_period: 15s
+        restart: unless-stopped
+
+    # Queue worker: transcription + export jobs run here (same image).
+    worker:
+        build: .
+        command: ['./subyourvid', 'queue:work']
+        environment: *app-env
+        volumes:
+            - ./storage:/app/storage
+        depends_on:
+            app:
+                condition: service_healthy
+        restart: unless-stopped
