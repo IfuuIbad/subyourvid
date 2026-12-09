@@ -111,8 +111,14 @@ async fn an_untouched_project_exports_the_whole_source(_app: Application) -> lar
 
     // The styled cue must reach the ASS ffmpeg actually burns.
     let burned = std::fs::read_to_string(Path::new(&output).parent().unwrap().join("landscape.ass")).unwrap();
-    assert!(burned.contains("Style: S0,Arial,48,&H000000FF"), "red cue style missing:\n{burned}");
-    assert!(burned.contains("{\\fad(200,0)\\blur1.5}halo"), "effect tags missing:\n{burned}");
+    assert!(
+        burned.contains("Style: S0,Arial,48,&H000000FF"),
+        "red cue style missing:\n{burned}"
+    );
+    assert!(
+        burned.contains("{\\fad(200,0)\\blur1.5}halo"),
+        "effect tags missing:\n{burned}"
+    );
     Ok(())
 }
 

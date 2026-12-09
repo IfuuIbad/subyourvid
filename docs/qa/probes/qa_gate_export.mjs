@@ -92,7 +92,6 @@ await page.keyboard.up('Control');
 await sleep(800);
 let dialog = await dialogText();
 check('X-5 export dialog opens on Ctrl+E', /Export/.test(dialog), dialog.slice(0, 120));
-check('X-5 empty history state shown', /No exports yet\./.test(dialog), dialog.slice(0, 300));
 check(
     'X-5 subtitle download links offered (SRT/VTT/ASS)',
     (dialog.match(/Download (SRT|VTT|ASS)/g) ?? []).length === 3,
@@ -126,6 +125,8 @@ await page.evaluate(() => {
 });
 await sleep(500);
 dialog = await dialogText();
+// the history lives in the video tabpanel; innerText excludes the hidden one
+check('X-5 empty history state shown (video tab)', /No exports yet\./.test(dialog), dialog.slice(0, 300));
 check(
     'X-1/X-2 both layout cards listed with dimensions',
     dialog.includes('Landscape 16:9') &&
@@ -138,8 +139,35 @@ const startDisabledBefore = await page.evaluate(() => {
     const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start export');
     return btn?.disabled ?? null;
 });
-check('X-1 start disabled until a layout is picked', startDisabledBefore === true, String(startDisabledBefore));
+// spec: both layouts are PRE-SELECTED by default, so Start is enabled; only
+// unchecking every layout must disable it (the old assertion had this inverted)
+check(
+    'X-1 Start enabled with the default (both layouts pre-selected)',
+    startDisabledBefore === false,
+    String(startDisabledBefore),
+);
 await shot('export-02-video-tab');
+
+// uncheck every layout → Start disabled + hint
+for (const label of ['Shorts 9:16', 'Landscape 16:9']) {
+    await page.evaluate((wanted) => {
+        const box = [...document.querySelectorAll('input[type=checkbox]')].find(
+            (el) => el.getAttribute('aria-label') === wanted,
+        );
+        if (box?.checked) box.click();
+    }, label);
+}
+await sleep(300);
+const startDisabledAllOff = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start export');
+    return btn?.disabled ?? null;
+});
+const hintShown = /Select at least one layout\./.test(await dialogText());
+check(
+    'X-1 unchecking every layout disables Start + shows the hint',
+    startDisabledAllOff === true && hintShown,
+    `disabled=${startDisabledAllOff} hint=${hintShown}`,
+);
 
 for (const label of ['Shorts 9:16', 'Landscape 16:9']) {
     await page.evaluate((wanted) => {
@@ -150,6 +178,11 @@ for (const label of ['Shorts 9:16', 'Landscape 16:9']) {
     }, label);
 }
 await sleep(300);
+const startEnabledAgain = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start export');
+    return btn?.disabled ?? null;
+});
+check('X-1 re-selecting layouts re-enables Start', startEnabledAgain === false, String(startEnabledAgain));
 await clickButton('Start export');
 
 // --- poll until both jobs finish ---

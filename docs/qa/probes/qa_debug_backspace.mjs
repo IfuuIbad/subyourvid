@@ -16,7 +16,7 @@ for (let i = 0; i < 8; i++) {
     try {
         await page.goto('http://127.0.0.1:8000/editor', { waitUntil: 'networkidle2', timeout: 60000 });
         break;
-    } catch (e) {
+    } catch (_e) {
         console.log('retry', i + 1);
         await new Promise((r) => setTimeout(r, 5000));
     }

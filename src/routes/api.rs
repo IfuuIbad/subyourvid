@@ -3,8 +3,8 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    project_export_jobs, project_exports, project_subtitles, project_timelines, project_transcriptions,
-    project_videos, projects,
+    project_export_jobs, project_exports, project_subtitles, project_timelines, project_transcriptions, project_videos,
+    projects,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));

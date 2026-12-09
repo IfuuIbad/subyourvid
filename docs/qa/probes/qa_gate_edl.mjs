@@ -165,15 +165,27 @@ check(
     readoutAfterTrim.length > 0 && readoutAfterTrim !== readoutBeforeTrim,
     readoutAfterTrim.slice(0, 300),
 );
+// Reconciliation rule (lib/editor-doc.ts + cutRange): the trim removes output
+// [75, sourceIn), so the straddling cue re-stamps to 90 - delta, floored at the
+// cut point. The old hardcoded 75 only holds when delta >= 15 (whole tail cut).
+const sourceInMatch = readoutAfterTrim.match(/Source in \| (\d{2}):(\d{2}):(\d{2}):(\d{2})/);
+const sourceInFrames = sourceInMatch
+    ? Number(sourceInMatch[1]) * 3600 * 30 +
+      Number(sourceInMatch[2]) * 60 * 30 +
+      Number(sourceInMatch[3]) * 30 +
+      Number(sourceInMatch[4])
+    : null;
+const delta = sourceInFrames === null ? null : sourceInFrames - 75;
+const expectedCue1End = delta === null ? null : Math.max(75, 90 - delta);
 check(
-    'D-1 trimmed head cut the straddling cue back to the cut point (frame 75)',
-    cue1AfterTrim?.endFrame === 75,
-    JSON.stringify(cue1AfterTrim),
+    'D-1 straddling cue re-stamped over its surviving footage (90 - delta, floored at cut)',
+    cue1AfterTrim?.endFrame === expectedCue1End,
+    `${JSON.stringify(cue1AfterTrim)} expected=${expectedCue1End} (sourceIn=${sourceInFrames}, delta=${delta})`,
 );
 check(
     'D-1 later cue shifted left after the trim',
-    cuesAfterTrim.cues.at(-1).startFrame < cuesAfterSplit.cues.at(-1).startFrame,
-    `before=${cuesAfterSplit.cues.at(-1).startFrame} after=${cuesAfterTrim.cues.at(-1).startFrame}`,
+    delta !== null && cuesAfterTrim.cues.at(-1).startFrame === 195 - delta,
+    `before=${cuesAfterSplit.cues.at(-1).startFrame} after=${cuesAfterTrim.cues.at(-1).startFrame} expected=${195 - (delta ?? -1)}`,
 );
 await shot('edl-02-trim');
 
@@ -235,13 +247,46 @@ rects = await segmentRects();
 const segsBeforeReorder = await segmentTitles();
 // grab the last segment bar at its center (the 8px edges are trim handles) and drop it before the first
 const target = rects[rects.length - 1];
-const grabX = target.left + (target.right - target.left) / 2;
-await page.mouse.move(grabX, target.midY);
-await page.mouse.down();
-await page.mouse.move(rects[0].left + 2, rects[0].midY, { steps: 8 });
-await sleep(150);
-await page.mouse.up();
-await sleep(600);
+// Pick a grab point where elementFromPoint is the target SEGMENT itself:
+// at zoom the center can sit beyond the viewport (x > 1600) and cue bars paint
+// over the segment body, swallowing the pointerdown into a cue drag instead.
+const grabPoint = await page.evaluate(
+    (box) => {
+        const segs = [...document.querySelectorAll('[title]')].filter((el) =>
+            /^\d{2}:\d{2}:\d{2}:\d{2} – \d{2}:\d{2}:\d{2}:\d{2}$/.test(el.title),
+        );
+        const seg = segs.find((el) => {
+            const r = el.getBoundingClientRect();
+            return Math.abs(r.left - box.left) < 2 && Math.abs(r.right - box.right) < 2;
+        });
+        if (!seg) return null;
+        const r = seg.getBoundingClientRect();
+        const ys = [r.top + r.height / 2, r.top + 2, r.bottom - 2];
+        for (const y of ys) {
+            for (let x = r.left + 12; x <= Math.min(r.right - 12, 1580); x += 20) {
+                const el = document.elementFromPoint(x, y);
+                if (!el || el === document.body) continue;
+                if (String(el.className).includes('cursor-ew-resize')) continue; // trim handle
+                if (el === seg || seg.contains(el)) return { x, y };
+            }
+        }
+        return null;
+    },
+    { left: target.left, right: target.right },
+);
+note(`D-4 grab point: ${JSON.stringify(grabPoint)} of ${JSON.stringify(target)}`);
+if (!grabPoint) {
+    check('D-4 reorder actually changed segment order', false, 'no visible grab point on the target segment');
+} else {
+    await page.mouse.move(grabPoint.x, grabPoint.y);
+    await page.mouse.down();
+    // drop on segment 1's BODY — left+2 lands on its 8px trim handle
+    const dropTarget = rects[0];
+    await page.mouse.move(dropTarget.left + (dropTarget.right - dropTarget.left) / 2, dropTarget.midY, { steps: 8 });
+    await sleep(150);
+    await page.mouse.up();
+    await sleep(600);
+}
 const segsAfterReorder = await segmentTitles();
 note(`segments after reorder drag: ${JSON.stringify(segsAfterReorder)}`);
 await settle();

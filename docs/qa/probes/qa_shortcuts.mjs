@@ -603,7 +603,7 @@ await sleep(120);
 
 // typing guard in the numeric Frame input
 await seekFrame(0);
-const frameBefore = await footerTimecode();
+const _frameBefore = await footerTimecode();
 await page.evaluate(() => {
     const preview = [...document.querySelectorAll('section')].find(
         (s) => s.querySelector('h2')?.textContent === 'Preview',

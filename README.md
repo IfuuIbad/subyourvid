@@ -7,13 +7,26 @@ Self-hosted subtitle studio: upload a video, transcribe it locally with [whisper
 Built with [Laravel for Rust](https://laravel.com/rust/docs) (Axum + Tokio) and an Inertia + React frontend.
 
 ## Features
-
 - Video upload with ffprobe ingest (exact fps, dimensions)
 - Auto-subtitles: whisper.cpp transcription with model choice (`tiny` / `base` / `small` / `medium` / `large-v3`)
-- 4-panel editor: player with frame-accurate subtitle overlay, timeline (playhead, zoom, drag cues, undo/redo), cue list with per-frame timing inspector, style & effects panel
+- 4-panel editor: player with frame-accurate subtitle overlay, AE-style timeline (playhead, zoom, drag cues, undo/redo), cue list with per-frame timing inspector, style & effects panel
 - Video timeline segments (trim / split / delete / reorder) with subtitle reconciliation
-- Export: `SRT` / `VTT` / `ASS`, or burn-in video in Shorts 9:16 or Landscape 16:9 (with cut list: trim + concat + burn-in)
+- Export: `SRT` / `VTT` / `ASS`, or burn-in video in 2 layouts — Shorts 9:16 or Landscape 16:9 (with cut list: trim + concat + burn-in)
 - Dark / light theme, English / Bahasa Indonesia
+
+## Screenshots
+
+> Placeholders — drop captures into `docs/screenshots/`:
+
+![Editor](docs/screenshots/editor.png)
+![Timeline](docs/screenshots/timeline.png)
+![Export](docs/screenshots/export.png)
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — layers, data flow, EDL + output-time subtitle semantics, JSON document schema
+- [docs/structure.md](docs/structure.md) — annotated project tree, where each feature lives
+- [docs/api.md](docs/api.md) — endpoint reference with real request/response examples
 
 ## Requirements
 
