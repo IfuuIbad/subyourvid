@@ -25,5 +25,17 @@ pub fn configure() -> ApplicationBuilder {
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
+        // sqlx-sqlite 0.9.1's `build_url` panics on absolutized Windows paths (`sqlite://F:\...`
+        // parses the drive colon as a port), so pin the test DB to a forward-slash URL — the only
+        // shape that survives on both Windows and POSIX regardless of the local `.env`.
+        .with_env("DATABASE_URL", database_url())
         .refresh_database()
+}
+
+/// `sqlite://<manifest dir>/storage/app/database.sqlite` with forward slashes throughout.
+fn database_url() -> String {
+    format!(
+        "sqlite://{}/storage/app/database.sqlite?mode=rwc",
+        env!("CARGO_MANIFEST_DIR").replace('\\', "/")
+    )
 }
