@@ -44,6 +44,69 @@ async fn uploading_a_non_video_is_rejected_with_422(app: Application) -> laravel
     Ok(())
 }
 
+#[laravel::test]
+async fn listing_projects_returns_newest_first_with_probe_fields(app: Application) -> laravel::Result<()> {
+    let older = Project::factory().create().await?;
+    let newer = Project::factory().create().await?;
+
+    let body = app.get("/api/projects").await.assert_ok().json();
+    let projects = body["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2);
+    assert_eq!(projects[0]["id"], json!(newer.id));
+    assert_eq!(
+        projects[0]["fps"],
+        json!({ "numerator": newer.fps_num, "denominator": newer.fps_den })
+    );
+    assert_eq!(projects[0]["width"], json!(newer.width));
+    assert_eq!(projects[0]["height"], json!(newer.height));
+    assert_eq!(projects[0]["durationFrames"], json!(newer.duration_frames));
+    assert_eq!(projects[1]["id"], json!(older.id));
+    Ok(())
+}
+
+#[laravel::test]
+async fn showing_a_project_returns_probe_fields_and_video_url(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["id"], json!(project.id));
+    assert_eq!(body["name"], json!(project.name));
+    assert_eq!(
+        body["fps"],
+        json!({ "numerator": project.fps_num, "denominator": project.fps_den })
+    );
+    assert_eq!(body["width"], json!(project.width));
+    assert_eq!(body["height"], json!(project.height));
+    assert_eq!(body["durationFrames"], json!(project.duration_frames));
+    assert_eq!(body["videoUrl"], json!(format!("/api/projects/{}/video", project.id)));
+    assert!(body["createdAt"].is_string());
+    Ok(())
+}
+
+#[laravel::test]
+async fn serving_the_source_video_delivers_the_uploaded_file(app: Application) -> laravel::Result<()> {
+    let bytes = fixture_mp4(
+        "syv_fixture_video_route.mp4",
+        "testsrc=duration=1:size=320x240:rate=30",
+    );
+    let created = app
+        .post("/api/projects")
+        .attach("video", Attachment::from_data(bytes, "clip.mp4"))
+        .await
+        .assert_status(201)
+        .json();
+
+    app.get(format!("/api/projects/{}/video", created["id"].as_u64().unwrap()))
+        .await
+        .assert_ok()
+        .assert_header("content-type", "video/mp4");
+    Ok(())
+}
+
 /// Tiny real mp4 generated with ffmpeg so probing runs against actual video bytes.
 fn fixture_mp4(name: &str, lavfi: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(name);

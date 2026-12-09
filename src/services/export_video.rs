@@ -120,6 +120,8 @@ async fn encode(
         .args(["-c:a", "aac"])
         .args(["-movflags", "+faststart"])
         .args(["-progress", "pipe:1", "-nostats"])
+        // A job timeout drops this future; kill ffmpeg instead of orphaning it.
+        .kill_on_drop(true)
         .current_dir(&output_dir)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::from(std::fs::File::create(&log_path)?))

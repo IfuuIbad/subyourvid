@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { builtinPresets } from '../../../lib/style';
 import { en } from './en';
 import { id } from './id';
 import { getLocale, setLocale, t, type MessageKey } from './index';
@@ -24,6 +25,14 @@ describe('i18n dictionaries', () => {
     it('keep the same interpolation placeholders in every translation', () => {
         for (const key of Object.keys(en) as Array<keyof typeof en>) {
             expect(placeholders(id[key]), key).toEqual(placeholders(en[key]));
+        }
+    });
+
+    it('have a preset.<id> key for every built-in style preset', () => {
+        for (const preset of builtinPresets()) {
+            const key = `preset.${preset.id}` as MessageKey;
+            expect(en[key], `en ${key}`).toBeTruthy();
+            expect(id[key], `id ${key}`).toBeTruthy();
         }
     });
 });

@@ -1,5 +1,11 @@
-// Timecodes (mm:ss.cc) are locale-neutral by design, so formatTime stays raw.
+import type { Fps } from '../../../lib/time';
 
+/** Rational fps for display: `30/1 fps`, `30000/1001 fps`. */
+export function formatFps(fps: Fps): string {
+    return `${fps.numerator}/${fps.denominator} fps`;
+}
+
+// Timecodes (mm:ss.cc) are locale-neutral by design, so formatTime stays raw.
 export function formatTime(seconds: number): string {
     const minutes = Math.floor(seconds / 60);
     const rest = seconds - minutes * 60;

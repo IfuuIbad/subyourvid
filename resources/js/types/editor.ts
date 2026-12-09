@@ -13,9 +13,12 @@ export type Selection = { kind: 'segment'; id: number } | { kind: 'cue'; id: num
 export interface Project {
     id: number;
     name: string;
-    duration: number;
-    updatedAt: string;
-    status: 'draft' | 'review' | 'exported';
     fps: Fps;
-    videoSrc?: string;
+    width: number;
+    height: number;
+    durationFrames: number;
+    /** URL serving the source video (range requests supported, so seeking works). */
+    videoSrc: string;
+    /** Date-only ISO (YYYY-MM-DD). */
+    createdAt: string;
 }

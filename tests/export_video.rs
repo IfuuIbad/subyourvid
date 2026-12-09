@@ -5,7 +5,7 @@ use app::models::{ExportJob, ExportKind, ExportStatus, Project};
 use app::services::export_video;
 use app::support::subtitle::document::SubtitleDocument;
 use app::support::subtitle::frame::Fps;
-use app::support::subtitle::style::TextStyle;
+use app::support::subtitle::style::{CueStyle, Effect, Rgba, TextStyle};
 use app::support::timeline::{Segment, Timeline};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -78,7 +78,22 @@ async fn an_untouched_project_exports_the_whole_source(_app: Application) -> lar
     let project = project_with_source(&source, 300).await?;
     let timeline = Timeline::default_from(300).unwrap();
     let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
-    document.add_cue(30, 60, "halo").unwrap();
+    let cue_id = document.add_cue(30, 60, "halo").unwrap();
+    document
+        .set_style(
+            cue_id,
+            Some(CueStyle {
+                primary_color: Some(Rgba {
+                    red: 255,
+                    green: 0,
+                    blue: 0,
+                    alpha: 255,
+                }),
+                effects: Some(vec![Effect::FadeIn { ms: 200 }, Effect::Glow { strength: 1.5 }]),
+                ..CueStyle::default()
+            }),
+        )
+        .unwrap();
 
     let mut job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Landscape }).await?;
     export_video::run(&mut job, &project, &timeline, &document, &TextStyle::default()).await?;
@@ -93,6 +108,11 @@ async fn an_untouched_project_exports_the_whole_source(_app: Application) -> lar
         "full export should run ~10s, got {duration}s"
     );
     assert_eq!((width, height), (1920, 1080));
+
+    // The styled cue must reach the ASS ffmpeg actually burns.
+    let burned = std::fs::read_to_string(Path::new(&output).parent().unwrap().join("landscape.ass")).unwrap();
+    assert!(burned.contains("Style: S0,Arial,48,&H000000FF"), "red cue style missing:\n{burned}");
+    assert!(burned.contains("{\\fad(200,0)\\blur1.5}halo"), "effect tags missing:\n{burned}");
     Ok(())
 }
 

@@ -148,12 +148,12 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 if (!video) return;
                 seekToFrame(Math.floor(video.currentTime * asF64(fps) + 1e-3) + delta);
             },
-            seekToEnd: () => seekToFrame(maxFrame ?? Math.max(0, toFrame(fps, project.duration) - 1)),
+            seekToEnd: () => seekToFrame(maxFrame ?? Math.max(0, project.durationFrames - 1)),
             shuttle,
         }),
         // togglePlay/shuttle only touch refs, so stale closures are harmless.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [fps, maxFrame, project.duration, seekToFrame],
+        [fps, maxFrame, project.durationFrames, seekToFrame],
     );
 
     const commitFrameInput = () => {
@@ -191,7 +191,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 <button
                     type="button"
                     onClick={togglePlay}
-                    className="rounded-sm bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+                    className="rounded-sm bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90 dark:text-[#1b1b18]"
                 >
                     {playing ? t('preview.pause') : t('preview.play')}
                 </button>

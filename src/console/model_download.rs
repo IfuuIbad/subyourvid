@@ -26,8 +26,10 @@ pub async fn download_model(
     }
     std::fs::create_dir_all(dir)?;
 
+    // The namespace the upstream `models/download-ggml-model.sh` (v1.9.6) uses;
+    // `ggml-org/whisper.cpp` returns 401 to anonymous clients.
     let url = format!(
-        "https://huggingface.co/ggml-org/whisper.cpp/resolve/main/{}",
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}",
         model.file_name()
     );
     let response = client::get(url).ensure_successful().stream().await?;
