@@ -1,0 +1,65 @@
+{
+    "name": "Karaoke Pop",
+    "description": "Yellow sing-along sweep with a punchy entrance",
+    "locale": "en",
+    "appliesTo": "cues",
+    "baseStyle": {
+        "fontFamily": "Arial",
+        "fontSize": 52,
+        "bold": true,
+        "italic": false,
+        "primaryColor": { "red": 255, "green": 210, "blue": 0, "alpha": 255 },
+        "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+        "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+        "outlineWidth": 3,
+        "alignment": "BottomCenter",
+        "marginV": 80,
+        "effects": [],
+        "inTransition": { "kind": "fade", "durationFrames": 4 },
+        "outTransition": { "kind": "fade", "durationFrames": 4 }
+    },
+    "presets": [
+        {
+            "id": "karaoke-pop",
+            "style": {
+                "fontFamily": "Arial",
+                "fontSize": 52,
+                "bold": true,
+                "italic": false,
+                "primaryColor": { "red": 255, "green": 210, "blue": 0, "alpha": 255 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+                "outlineWidth": 3,
+                "alignment": "BottomCenter",
+                "marginV": 80,
+                "effects": [],
+                "inTransition": { "kind": "fade", "durationFrames": 4 },
+                "outTransition": { "kind": "fade", "durationFrames": 4 }
+            },
+            "effect": { "type": "karaoke" },
+            "inTransition": { "kind": "fade", "durationFrames": 4 },
+            "outTransition": { "kind": "fade", "durationFrames": 4 }
+        },
+        {
+            "id": "karaoke-zoom",
+            "style": {
+                "fontFamily": "Arial",
+                "fontSize": 52,
+                "bold": true,
+                "italic": false,
+                "primaryColor": { "red": 255, "green": 210, "blue": 0, "alpha": 255 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+                "outlineWidth": 3,
+                "alignment": "BottomCenter",
+                "marginV": 80,
+                "effects": [],
+                "inTransition": { "kind": "zoomPop", "durationFrames": 6 },
+                "outTransition": { "kind": "fade", "durationFrames": 4 }
+            },
+            "effect": { "type": "karaoke" },
+            "inTransition": { "kind": "zoomPop", "durationFrames": 6 },
+            "outTransition": { "kind": "fade", "durationFrames": 4 }
+        }
+    ]
+}

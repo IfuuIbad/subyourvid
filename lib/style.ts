@@ -30,6 +30,21 @@ export type Effect =
     | { type: 'karaoke' }
     | { type: 'blink' };
 
+// Rust TransitionKind serializes lowercase-camel; Transition as {kind, durationFrames}.
+export type TransitionKind = 'none' | 'fade' | 'slideUp' | 'slideDown' | 'wipeLeft' | 'zoomPop' | 'typewriter';
+
+export interface Transition {
+    kind: TransitionKind;
+    /** Whole frames at the document fps (mirrors Rust `duration_frames`). */
+    durationFrames: number;
+}
+
+export const DEFAULT_TRANSITION_FRAMES = 5;
+
+export function defaultTransition(): Transition {
+    return { kind: 'none', durationFrames: DEFAULT_TRANSITION_FRAMES };
+}
+
 export interface TextStyle {
     fontFamily: string;
     fontSize: number;
@@ -42,6 +57,8 @@ export interface TextStyle {
     alignment: Alignment;
     marginV: number;
     effects: Effect[];
+    inTransition: Transition;
+    outTransition: Transition;
 }
 
 export interface CueStyle {
@@ -56,6 +73,8 @@ export interface CueStyle {
     alignment?: Alignment;
     marginV?: number;
     effects?: Effect[];
+    inTransition?: Transition;
+    outTransition?: Transition;
 }
 
 export interface StylePreset {
@@ -77,6 +96,8 @@ export function defaultTextStyle(): TextStyle {
         alignment: 'BottomCenter',
         marginV: 60,
         effects: [],
+        inTransition: defaultTransition(),
+        outTransition: defaultTransition(),
     };
 }
 
@@ -94,6 +115,10 @@ export function resolve(override: CueStyle | undefined | null, base: TextStyle):
         alignment: override?.alignment ?? base.alignment,
         marginV: override?.marginV ?? base.marginV,
         effects: override?.effects ?? base.effects,
+        // `?? defaultTransition()` guards documents saved before transitions
+        // existed, whose JSON carries no transition fields at all.
+        inTransition: override?.inTransition ?? base.inTransition ?? defaultTransition(),
+        outTransition: override?.outTransition ?? base.outTransition ?? defaultTransition(),
     };
 }
 

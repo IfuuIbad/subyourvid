@@ -1,0 +1,36 @@
+PASS setup: editor open :: http://127.0.0.1:8000/editor?project=50
+PASS setup: cue seeded via PUT /subtitle
+PASS grid renders 4 built-in packs :: clean-pro,punchy-shorts,karaoke-pop,calm-documentary
+PASS apply clean-pro: font size becomes 44 :: {"fontSize":"44","inKind":"fade","outKind":"fade"}
+PASS apply clean-pro: in/out transitions become fade
+PASS prfpset preview maps slide up in :: Import template
+Close
+Transform
+Imported from Premiere effect preset
+Applies to
+Cues
+Presets
+prfpset
+Mapped transitions
+
+PASS prfpset preview maps fade out
+PASS prfpset preview reports unmapped entries
+PASS prfpset apply closes the dialog
+PASS export writes a .syvt.json file :: subyourvid-setup.syvt.json
+PASS round trip: exported setup re-imports with its name :: Import template
+Close
+My setup
+Exported from subyourvid
+Applies to
+Base style
+Presets
+current
+Mapped transitions
+In: Sli
+PASS unsupported format shows the bilingual error :: Import template
+Close
+
+Unsupported format — use .syvt.json or .prfpset. See docs/templates.md.
+
+docs/templates.md
+PASS unsupported error links to docs/templates.md

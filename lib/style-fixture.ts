@@ -15,6 +15,8 @@ export const baseFixture: TextStyle = {
     alignment: 'BottomCenter',
     marginV: 60,
     effects: [],
+    inTransition: { kind: 'none', durationFrames: 5 },
+    outTransition: { kind: 'none', durationFrames: 5 },
 };
 
 export const overrideFixture: CueStyle = {
@@ -34,4 +36,6 @@ export const resolvedFixture: TextStyle = {
     alignment: 'BottomCenter',
     marginV: 60,
     effects: [],
+    inTransition: { kind: 'none', durationFrames: 5 },
+    outTransition: { kind: 'none', durationFrames: 5 },
 };

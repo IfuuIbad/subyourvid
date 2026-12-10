@@ -6,6 +6,10 @@ animated effects (shake, pop, wobble, karaoke, blink) allow **one per cue** —
 `ass.rs` renders the first and the style panel enforces single selection.
 Richer combos come from preset color/outline pairing, not stacked effects.
 
+For how a cue *appears and disappears*, see [Cue transitions](#cue-transitions)
+below — effects describe the cue while it is on screen, transitions describe
+its entrance and exit.
+
 ## Effect table
 
 | Effect  | JSON                                | Params          | ASS tags (burn-in)                                                    | Preview (`lib/effects.ts`)                       |
@@ -53,3 +57,54 @@ Un-sung words render in `SecondaryColour`; the `\kf` sweep fills
 char-weighted centiseconds (floor of cumulative weights; the last word takes
 the remainder so they sum to the cue length). The canvas preview mirrors both
 the colour rule and the duration math.
+
+## Cue transitions
+
+Per-cue entrance/exit animations (`Transition` in `src/support/subtitle/style.rs`,
+mirrored by `lib/transitions.ts`): `inTransition` / `outTransition`, each a
+`{"kind": ..., "durationFrames": N}` pair. The fields live on both `TextStyle`
+(base, always present) and `CueStyle` (optional override). **Defaults are
+`kind: "none"` with `durationFrames: 5`** — documents saved before transitions
+existed deserialize to `none` and render byte-identical to before.
+
+| Kind | JSON `kind` | ASS tags (burn-in) | Preview (`lib/transitions.ts`) |
+|------|-------------|--------------------|--------------------------------|
+| None | `none` | — | — |
+| Fade | `fade` | `\fad(<frames→ms>,…)` — reuses the fade machinery | linear alpha ramp, same as `fadeIn`/`fadeOut` |
+| Slide up | `slideUp` | chained `\pos` segments: +40px → anchor (ease-out in), anchor → −40px (ease-in out) | same curve, 1080-ref px |
+| Slide down | `slideDown` | mirror of slide up (−40px in, +40px out) | same curve |
+| Wipe left | `wipeLeft` | per-frame `\clip(x1,0,x2,H)` rect sweep across the play width | canvas clip with the same fractions |
+| Zoom pop | `zoomPop` | `\fscx130\fscy130` + `\t` ramp to 100 (in) / back to 130 (out), fade via `\fad` | scale multiplier 1.3 → 1 |
+| Typewriter | `typewriter` | per-word reveal/hide via syllable `\alpha&HFF&`, one word per `ceil(i·D/n)` frames | per-word skip, hidden words keep layout space |
+
+Timing rules (NTSC-safe, shared with the effects contract above):
+
+- All windows are whole-frame counts at the document fps; `\pos` / `\clip` /
+  word flips are evaluated at the **frame's start** (stepped per frame), and
+  every `\t` span lands on frame edges. Entrance completes at frame `D`, exit
+  at the cue end — the same semantics as `\fad`.
+- Easing: entrances decelerate in (`easeOut(p) = p·(2−p)`), exits accelerate
+  away (`easeIn(p) = p²`). Slide offset magnitude is 40px on the 1080-height
+  reference, scaled like sizes/margins.
+- The wipe sweep covers the **full play width** (ASS has no text metrics to
+  clip to a text box); the clip rect is omitted when fully open.
+
+Composition and fallbacks (all mirrored in `lib/transitions.ts`):
+
+- Slide/wipe/typewriter cues render as frame-aligned segments (the chained
+  `\pos` pattern from shake, since libass ignores `\t(\pos)`). Shake composes:
+  its jitter adds onto the slide offset per segment. Zoom-pop scales ride the
+  same segments as piecewise `\t(\fscx\fscy)` ramps.
+- In segmented cues, pop/wobble/blink/karaoke effects are dropped (same rule
+  as shake today); in single-event cues, **zoom-pop owns the scale tags**, so
+  a Pop effect is dropped when a zoom transition is set.
+- Typewriter falls back to **fade** when the cue has no words or the karaoke
+  effect (both drive word timing — they would fight). While a typewriter is
+  active, fade opacity is carried by the per-word `\alpha` (stepped per frame)
+  instead of `\t(\alpha)` ramps.
+- Two animated windows never overlap on a short cue: the exit trims to
+  `cueFrames − inFrames`.
+
+Golden tests assert every emitted span frame-exact at both 30 and 30000/1001
+(`ass.rs` tests, `lib/transitions.test.ts` parity, `fade_and_wipe_transitions_burn_in_progressively`
+real ffmpeg burn-in).

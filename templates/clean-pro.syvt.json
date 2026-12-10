@@ -1,0 +1,50 @@
+{
+    "name": "Clean Pro",
+    "description": "Clean readable subtitle with soft fades",
+    "locale": "en",
+    "appliesTo": "base",
+    "baseStyle": {
+        "fontFamily": "Arial",
+        "fontSize": 44,
+        "bold": false,
+        "italic": false,
+        "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 255 },
+        "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+        "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+        "outlineWidth": 2,
+        "alignment": "BottomCenter",
+        "marginV": 60,
+        "effects": [
+            { "type": "fadeIn", "ms": 250 },
+            { "type": "fadeOut", "ms": 250 }
+        ],
+        "inTransition": { "kind": "fade", "durationFrames": 5 },
+        "outTransition": { "kind": "fade", "durationFrames": 5 }
+    },
+    "presets": [
+        {
+            "id": "clean-pro",
+            "style": {
+                "fontFamily": "Arial",
+                "fontSize": 44,
+                "bold": false,
+                "italic": false,
+                "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 255 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+                "outlineWidth": 2,
+                "alignment": "BottomCenter",
+                "marginV": 60,
+                "effects": [
+                    { "type": "fadeIn", "ms": 250 },
+                    { "type": "fadeOut", "ms": 250 }
+                ],
+                "inTransition": { "kind": "fade", "durationFrames": 5 },
+                "outTransition": { "kind": "fade", "durationFrames": 5 }
+            },
+            "effect": null,
+            "inTransition": { "kind": "fade", "durationFrames": 5 },
+            "outTransition": { "kind": "fade", "durationFrames": 5 }
+        }
+    ]
+}

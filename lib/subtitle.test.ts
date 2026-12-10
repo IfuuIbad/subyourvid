@@ -352,6 +352,8 @@ describe('cue op parity with SubtitleDocument mutators', () => {
                 alignment: 'TopCenter' as const,
                 marginV: 80,
                 effects: [{ type: 'glow' as const, strength: 1.5 }],
+                inTransition: { kind: 'fade' as const, durationFrames: 5 },
+                outTransition: { kind: 'none' as const, durationFrames: 5 },
             },
             cues: [
                 {
@@ -363,6 +365,7 @@ describe('cue op parity with SubtitleDocument mutators', () => {
                             { type: 'fadeIn' as const, ms: 200 },
                             { type: 'fadeOut' as const, ms: 350 },
                         ],
+                        inTransition: { kind: 'typewriter' as const, durationFrames: 6 },
                     },
                 },
             ],

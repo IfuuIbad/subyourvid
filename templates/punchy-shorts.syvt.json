@@ -1,0 +1,65 @@
+{
+    "name": "Punchy Shorts",
+    "description": "TikTok-style chunky text with punchy motion",
+    "locale": "en",
+    "appliesTo": "cues",
+    "baseStyle": {
+        "fontFamily": "Impact",
+        "fontSize": 56,
+        "bold": true,
+        "italic": false,
+        "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 255 },
+        "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+        "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+        "outlineWidth": 4,
+        "alignment": "BottomCenter",
+        "marginV": 140,
+        "effects": [],
+        "inTransition": { "kind": "zoomPop", "durationFrames": 6 },
+        "outTransition": { "kind": "fade", "durationFrames": 4 }
+    },
+    "presets": [
+        {
+            "id": "punchy-pop",
+            "style": {
+                "fontFamily": "Impact",
+                "fontSize": 56,
+                "bold": true,
+                "italic": false,
+                "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 255 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+                "outlineWidth": 4,
+                "alignment": "BottomCenter",
+                "marginV": 140,
+                "effects": [],
+                "inTransition": { "kind": "zoomPop", "durationFrames": 6 },
+                "outTransition": { "kind": "fade", "durationFrames": 4 }
+            },
+            "effect": { "type": "pop" },
+            "inTransition": { "kind": "zoomPop", "durationFrames": 6 },
+            "outTransition": { "kind": "fade", "durationFrames": 4 }
+        },
+        {
+            "id": "punchy-slide",
+            "style": {
+                "fontFamily": "Impact",
+                "fontSize": 56,
+                "bold": true,
+                "italic": false,
+                "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 255 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 255 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 150 },
+                "outlineWidth": 4,
+                "alignment": "BottomCenter",
+                "marginV": 140,
+                "effects": [],
+                "inTransition": { "kind": "slideUp", "durationFrames": 6 },
+                "outTransition": { "kind": "slideDown", "durationFrames": 4 }
+            },
+            "effect": null,
+            "inTransition": { "kind": "slideUp", "durationFrames": 6 },
+            "outTransition": { "kind": "slideDown", "durationFrames": 4 }
+        }
+    ]
+}

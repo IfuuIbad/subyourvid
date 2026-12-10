@@ -130,6 +130,43 @@ pub enum Effect {
     Blink,
 }
 
+/// Default transition length in whole frames when a transition is picked.
+pub const DEFAULT_TRANSITION_FRAMES: u16 = 5;
+
+/// How a cue appears / disappears (see docs/effects.md). Serialized
+/// lowercase-camel: `slideUp`, `wipeLeft`, ...
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TransitionKind {
+    #[default]
+    None,
+    Fade,
+    SlideUp,
+    SlideDown,
+    WipeLeft,
+    ZoomPop,
+    Typewriter,
+}
+
+/// One side's transition: kind + length in whole frames at the document fps.
+/// Serialized as `{"kind": "fade", "durationFrames": 5}`. The default is
+/// `none` so documents written before transitions render unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    pub kind: TransitionKind,
+    pub duration_frames: u16,
+}
+
+impl Default for Transition {
+    fn default() -> Self {
+        Transition {
+            kind: TransitionKind::None,
+            duration_frames: DEFAULT_TRANSITION_FRAMES,
+        }
+    }
+}
+
 /// Full resolved text style. Sizes and margins are expressed against a
 /// 1080-height reference and scaled per output layout at render time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +183,10 @@ pub struct TextStyle {
     pub alignment: Alignment,
     pub margin_v: u32,
     pub effects: Vec<Effect>,
+    #[serde(default)]
+    pub in_transition: Transition,
+    #[serde(default)]
+    pub out_transition: Transition,
 }
 
 impl Default for TextStyle {
@@ -167,6 +208,8 @@ impl Default for TextStyle {
             alignment: Alignment::BottomCenter,
             margin_v: 60,
             effects: Vec::new(),
+            in_transition: Transition::default(),
+            out_transition: Transition::default(),
         }
     }
 }
@@ -203,6 +246,10 @@ pub struct CueStyle {
     pub margin_v: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<Vec<Effect>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_transition: Option<Transition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_transition: Option<Transition>,
 }
 
 impl CueStyle {
@@ -219,6 +266,8 @@ impl CueStyle {
             alignment: self.alignment.unwrap_or(base.alignment),
             margin_v: self.margin_v.unwrap_or(base.margin_v),
             effects: self.effects.clone().unwrap_or_else(|| base.effects.clone()),
+            in_transition: self.in_transition.unwrap_or(base.in_transition),
+            out_transition: self.out_transition.unwrap_or(base.out_transition),
         }
     }
 
@@ -548,6 +597,50 @@ mod tests {
             serde_json::from_str::<Effect>(r#"{"type":"blink"}"#).unwrap(),
             Effect::Blink
         );
+    }
+
+    #[test]
+    fn transitions_serialize_and_default_without_breaking_old_documents() {
+        let fade = Transition {
+            kind: TransitionKind::Fade,
+            duration_frames: 5,
+        };
+        assert_eq!(
+            serde_json::to_string(&fade).unwrap(),
+            r#"{"kind":"fade","durationFrames":5}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Transition>(r#"{"kind":"slideUp","durationFrames":6}"#).unwrap(),
+            Transition {
+                kind: TransitionKind::SlideUp,
+                duration_frames: 6,
+            },
+        );
+
+        // Old documents carry no transition fields: serde defaults keep them
+        // rendering exactly as before (kind none).
+        let old_cue: CueStyle = serde_json::from_str(r#"{"fontSize":64}"#).unwrap();
+        assert_eq!(old_cue.in_transition, None);
+        assert_eq!(old_cue.out_transition, None);
+        let old_base: TextStyle = serde_json::from_str(
+            r#"{"fontFamily":"Arial","fontSize":48,"bold":false,"italic":false,"primaryColor":{"red":255,"green":255,"blue":255,"alpha":255},"outlineColor":{"red":0,"green":0,"blue":0,"alpha":255},"backColor":{"red":0,"green":0,"blue":0,"alpha":150},"outlineWidth":2.0,"alignment":"BottomCenter","marginV":60,"effects":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(old_base.in_transition, Transition::default());
+        assert_eq!(old_base.in_transition.kind, TransitionKind::None);
+        assert_eq!(old_base.in_transition.duration_frames, DEFAULT_TRANSITION_FRAMES);
+
+        // A cue override replaces the base transition; unset inherits it.
+        let base = TextStyle {
+            in_transition: fade,
+            ..TextStyle::default()
+        };
+        assert_eq!(CueStyle::default().resolve(&base).in_transition, fade);
+        let override_style = CueStyle {
+            in_transition: Some(Transition::default()),
+            ..CueStyle::default()
+        };
+        assert_eq!(override_style.resolve(&base).in_transition.kind, TransitionKind::None);
     }
 
     #[test]
