@@ -1,49 +1,76 @@
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use laravel::config::Section;
 use laravel::model::update;
 use laravel::queue::{Queueable, job};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::config::services::Whisper;
 use crate::http::handlers::project_subtitles::{save_document, subtitle_path};
 use crate::models::Project;
-use crate::services::whisper::{self, WhisperError, WhisperModel};
+use crate::services::whisper::{self, WhisperError, WhisperLanguage, WhisperModel};
 use crate::support::subtitle::frame::Fps;
-use crate::support::transcription::{self, TranscriptionState, TranscriptionStatus};
+use crate::support::transcription::{self, TranscriptionPhase, TranscriptionState, TranscriptionStatus};
+
+/// Overall progress bands: 0-5% extract audio, 5-95% whisper inference,
+/// 95-100% build the subtitle document.
+const EXTRACT_PROGRESS: i32 = 5;
+const PARSE_PROGRESS: i32 = 95;
 
 #[derive(Queueable)]
 pub struct Transcribe {
     pub project: Project,
     pub model: WhisperModel,
+    pub language: WhisperLanguage,
 }
 
-#[job]
+/// The queue timeout is a backstop; a healthy run closes the state through
+/// `handle` long before it. Transcription easily outlives the 60s default, which
+/// killed jobs mid-run and left `state=running` behind. A timeout drops the run
+/// future, which kills the streaming whisper child before `failed` closes the
+/// state.
+#[job(timeout = 2.hours())]
 impl Transcribe {
     pub async fn handle(self, config: Section<Whisper>) -> laravel::Result<()> {
-        match run(&self.project, self.model, &config).await {
+        match run(&self.project, self.model, self.language, &config).await {
             Ok(()) => {
                 transcription::save(
                     self.project.id,
-                    &TranscriptionStatus::at(TranscriptionState::Done, 100, self.model),
+                    &TranscriptionStatus::at(TranscriptionState::Done, 100, self.model, self.language),
                 )
                 .await
             }
             Err(error) => {
                 transcription::save(
                     self.project.id,
-                    &TranscriptionStatus::failed(self.model, error.to_string()),
+                    &TranscriptionStatus::failed(self.model, self.language, error.to_string()),
                 )
                 .await?;
                 Err(error)
             }
         }
     }
+
+    /// Closes the state when the attempt dies before `handle` can, e.g. on timeout.
+    pub async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
+        transcription::save(
+            self.project.id,
+            &TranscriptionStatus::failed(self.model, self.language, error.to_string()),
+        )
+        .await
+    }
 }
 
 /// Extract audio, transcribe it, then save the built document through the doc
 /// API path so the subtitle endpoint serves it immediately.
-async fn run(project: &Project, model: WhisperModel, config: &Whisper) -> laravel::Result<()> {
-    save_status(project.id, model, TranscriptionState::Running, 5).await?;
+async fn run(
+    project: &Project,
+    model: WhisperModel,
+    language: WhisperLanguage,
+    config: &Whisper,
+) -> laravel::Result<()> {
+    save_phase(project.id, model, language, TranscriptionPhase::Extracting, 0).await?;
     let fps = Fps::new(
         project.fps_num.try_into().map_err(|_| WhisperError::InvalidFrameRate)?,
         project.fps_den.try_into().map_err(|_| WhisperError::InvalidFrameRate)?,
@@ -51,10 +78,25 @@ async fn run(project: &Project, model: WhisperModel, config: &Whisper) -> larave
     .ok_or(WhisperError::InvalidFrameRate)?;
     let work_dir = Path::new("storage/app/projects").join(project.id.to_string());
     let wav = work_dir.join("audio.wav");
-    whisper::extract_wav(Path::new(&project.video_path), &wav)?;
-    save_status(project.id, model, TranscriptionState::Running, 25).await?;
-    let segments = whisper::transcribe(config, model, &wav, &fps)?;
-    save_status(project.id, model, TranscriptionState::Running, 85).await?;
+    whisper::extract_wav(Path::new(&project.video_path), &wav).await?;
+    save_phase(
+        project.id,
+        model,
+        language,
+        TranscriptionPhase::Transcribing,
+        EXTRACT_PROGRESS,
+    )
+    .await?;
+    // whisper streams percents into the channel while `save_progress` persists
+    // them; both futures end together when the whisper run closes the channel.
+    let (percents, updates) = unbounded_channel();
+    let (segments, written) = tokio::join!(
+        whisper::transcribe(config, model, language, &wav, &fps, percents),
+        save_progress(updates, project.id, model, language),
+    );
+    let segments = segments?;
+    written?;
+    save_phase(project.id, model, language, TranscriptionPhase::Parsing, PARSE_PROGRESS).await?;
     save_document(project.id, &whisper::build_document(fps, segments)).await?;
 
     let mut project = project.clone();
@@ -63,11 +105,67 @@ async fn run(project: &Project, model: WhisperModel, config: &Whisper) -> larave
     Ok(())
 }
 
-async fn save_status(
+/// Persists live inference percent, throttled to a write per second or per 2%
+/// jump so a chatty whisper cannot storm transcription.json.
+async fn save_progress(
+    mut updates: UnboundedReceiver<f32>,
     project_id: u64,
     model: WhisperModel,
-    state: TranscriptionState,
+    language: WhisperLanguage,
+) -> laravel::Result<()> {
+    let mut last_write = (Instant::now(), EXTRACT_PROGRESS);
+    while let Some(percent) = updates.recv().await {
+        let progress = transcribing_progress(percent);
+        if worth_writing(last_write.0.elapsed(), progress - last_write.1) {
+            save_phase(project_id, model, language, TranscriptionPhase::Transcribing, progress).await?;
+            last_write = (Instant::now(), progress);
+        }
+    }
+    Ok(())
+}
+
+/// whisper's own 0-100% fills the transcribing band of the overall bar.
+fn transcribing_progress(percent: f32) -> i32 {
+    EXTRACT_PROGRESS + (percent.clamp(0.0, 100.0) * 0.9).round() as i32
+}
+
+fn worth_writing(since_last: Duration, delta: i32) -> bool {
+    since_last >= Duration::from_secs(1) || delta.abs() >= 2
+}
+
+async fn save_phase(
+    project_id: u64,
+    model: WhisperModel,
+    language: WhisperLanguage,
+    phase: TranscriptionPhase,
     progress: i32,
 ) -> laravel::Result<()> {
-    transcription::save(project_id, &TranscriptionStatus::at(state, progress, model)).await
+    transcription::save(
+        project_id,
+        &TranscriptionStatus::running(phase, progress, model, language),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_whisper_percents_into_the_transcribing_band() {
+        assert_eq!(transcribing_progress(0.0), 5);
+        assert_eq!(transcribing_progress(10.0), 14);
+        assert_eq!(transcribing_progress(55.5), 55);
+        assert_eq!(transcribing_progress(100.0), 95);
+        assert_eq!(transcribing_progress(-5.0), 5);
+        assert_eq!(transcribing_progress(150.0), 95);
+    }
+
+    #[test]
+    fn writes_on_a_time_or_percent_change_only() {
+        assert!(!worth_writing(Duration::from_millis(200), 1));
+        assert!(worth_writing(Duration::from_millis(200), 2));
+        assert!(worth_writing(Duration::from_secs(1), 0));
+        assert!(!worth_writing(Duration::from_millis(999), 0));
+    }
 }

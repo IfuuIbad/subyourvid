@@ -1,16 +1,20 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 
 import { useT, type MessageKey } from '../../i18n';
+import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
+import type { Fps } from '../../../../lib/time';
 import {
     builtinPresets,
     isCueStyleEmpty,
     resolve,
     rgbaFromHex,
+    rgbaToCss,
     rgbaToHex,
     type Alignment,
     type CueStyle,
     type Effect,
     type Rgba,
+    type StylePreset,
     type TextStyle,
 } from '../../../../lib/style';
 
@@ -54,7 +58,15 @@ const effectDefaults: Record<Effect['type'], Effect> = {
     fadeIn: { type: 'fadeIn', ms: 200 },
     fadeOut: { type: 'fadeOut', ms: 200 },
     glow: { type: 'glow', strength: 1.5 },
+    shake: { type: 'shake', intensity: 1 },
+    pop: { type: 'pop' },
+    wobble: { type: 'wobble' },
+    karaoke: { type: 'karaoke' },
+    blink: { type: 'blink' },
 };
+
+// Animated effects: exactly one per cue (matches the Rust renderer).
+const motionTypes: ReadonlyArray<Effect['type']> = ['shake', 'pop', 'wobble', 'karaoke', 'blink'];
 
 const inputClass = 'mt-1 w-full rounded-sm border border-line bg-surface px-2 py-1 text-sm text-ink';
 const chipInputClass = 'w-16 rounded-sm border border-line bg-surface px-1 py-0.5 text-xs text-ink';
@@ -65,6 +77,116 @@ function clamp(value: number, min: number, max: number): number {
 
 function numberOr(value: number, fallback: number): number {
     return Number.isFinite(value) ? value : fallback;
+}
+
+// Pure state update behind the preset chip click, shared with tests.
+export function applyPreset(
+    scope: StyleScope,
+    preset: StylePreset,
+    baseStyle: TextStyle,
+    cueStyle: CueStyle | undefined,
+): { base: TextStyle; cue: CueStyle } {
+    return scope === 'cue'
+        ? { base: baseStyle, cue: { ...cueStyle, ...preset.style } }
+        : { base: { ...baseStyle, ...preset.style }, cue: cueStyle ?? {} };
+}
+
+const PREVIEW_FPS: Fps = { numerator: 30, denominator: 1 };
+const PREVIEW_CUE_MS = 1200;
+const PREVIEW_TEXT = 'Aa';
+
+function PresetChip({ preset, onApply }: { preset: StylePreset; onApply: () => void }) {
+    const t = useT();
+    const [hovering, setHovering] = useState(false);
+    const [elapsed, setElapsed] = useState(0);
+
+    useEffect(() => {
+        if (!hovering) return;
+        let raf = 0;
+        const start = performance.now();
+        const loop = (now: number) => {
+            setElapsed((now - start) % PREVIEW_CUE_MS);
+            raf = requestAnimationFrame(loop);
+        };
+        raf = requestAnimationFrame(loop);
+        return () => cancelAnimationFrame(raf);
+    }, [hovering]);
+
+    const { style } = preset;
+    const transform = transformAt(style.effects, elapsed, PREVIEW_CUE_MS, PREVIEW_FPS);
+    // Fades are not part of transformAt (ASS \fad), so the chip ramps opacity itself.
+    const fade = style.effects.reduce((opacity, effect) => {
+        if (effect.type === 'fadeIn' && elapsed < effect.ms) {
+            return Math.min(opacity, elapsed / Math.max(effect.ms, 1));
+        }
+        if (effect.type === 'fadeOut' && elapsed > PREVIEW_CUE_MS - effect.ms) {
+            return Math.min(opacity, (PREVIEW_CUE_MS - elapsed) / Math.max(effect.ms, 1));
+        }
+        return opacity;
+    }, 1);
+    const motion = motionEffect(style.effects);
+    const karaoke = motion?.type === 'karaoke' ? karaokeWords(PREVIEW_TEXT, elapsed, PREVIEW_CUE_MS)[0] : null;
+
+    return (
+        <button
+            type="button"
+            data-preset={preset.id}
+            title={t(`preset.${preset.id}.desc` as MessageKey)}
+            onClick={onApply}
+            onMouseEnter={() => setHovering(true)}
+            onMouseLeave={() => {
+                setHovering(false);
+                setElapsed(0);
+            }}
+            className="flex flex-col gap-1 border border-line px-2 py-1.5 text-left hover:border-accent"
+        >
+            <span
+                aria-hidden
+                className="flex h-7 items-center justify-center overflow-hidden rounded-sm bg-surface"
+                style={{ opacity: transform.alpha * fade }}
+            >
+                <span
+                    style={{
+                        fontFamily: style.fontFamily,
+                        fontSize: 15,
+                        fontWeight: style.bold ? 700 : 400,
+                        fontStyle: style.italic ? 'italic' : undefined,
+                        color: rgbaToCss(style.primaryColor),
+                        // Chip keeps raw effect px (no 1080 scaling) so motion is visible at preview size.
+                        transform: `translate(${transform.dx}px, ${transform.dy}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`,
+                        WebkitTextStroke: `${Math.max(0.4, style.outlineWidth * 0.3)}px ${rgbaToCss(style.outlineColor)}`,
+                    }}
+                >
+                    {karaoke ? (
+                        <span
+                            style={{
+                                position: 'relative',
+                                color: rgbaToCss({ ...style.primaryColor, alpha: style.primaryColor.alpha / 2 }),
+                            }}
+                        >
+                            {PREVIEW_TEXT}
+                            <span
+                                style={{
+                                    position: 'absolute',
+                                    left: 0,
+                                    top: 0,
+                                    width: `${karaoke[0].filled * 100}%`,
+                                    overflow: 'hidden',
+                                    whiteSpace: 'nowrap',
+                                    color: rgbaToCss(style.primaryColor),
+                                }}
+                            >
+                                {PREVIEW_TEXT}
+                            </span>
+                        </span>
+                    ) : (
+                        PREVIEW_TEXT
+                    )}
+                </span>
+            </span>
+            <span className="truncate text-xs text-muted">{t(`preset.${preset.id}` as MessageKey)}</span>
+        </button>
+    );
 }
 
 interface ColorFieldProps {
@@ -139,6 +261,11 @@ export function PropertiesPanel({
             : [...resolved.effects, effectDefaults[type]];
         patch({ effects });
     };
+    const toggleMotion = (type: Effect['type']) => {
+        const has = resolved.effects.some((entry) => entry.type === type);
+        const rest = resolved.effects.filter((entry) => !motionTypes.includes(entry.type));
+        patch({ effects: has ? rest : [...rest, effectDefaults[type]] });
+    };
 
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
@@ -202,26 +329,22 @@ export function PropertiesPanel({
                 <div>
                     <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.style')}</h3>
                     <div className="mt-2 space-y-2">
-                        <label className="block">
+                        <div>
                             <span className="text-xs text-muted">{t('properties.preset')}</span>
-                            <select
-                                value=""
-                                onChange={(event) => {
-                                    const preset = builtinPresets().find((entry) => entry.id === event.target.value);
-                                    if (preset) patch(preset.style);
-                                }}
-                                className={inputClass}
-                            >
-                                <option value="" disabled>
-                                    {cueMode ? t('properties.presetApplyCue') : t('properties.presetApply')}
-                                </option>
+                            <div className="mt-1 grid grid-cols-2 gap-1">
                                 {builtinPresets().map((preset) => (
-                                    <option key={preset.id} value={preset.id}>
-                                        {t(`preset.${preset.id}` as MessageKey)}
-                                    </option>
+                                    <PresetChip
+                                        key={preset.id}
+                                        preset={preset}
+                                        onApply={() => {
+                                            const next = applyPreset(scope, preset, baseStyle, cueStyle);
+                                            if (cueMode) onCueChange(next.cue);
+                                            else onBaseChange(next.base);
+                                        }}
+                                    />
                                 ))}
-                            </select>
-                        </label>
+                            </div>
+                        </div>
                         <label className="block">
                             <span className="text-xs text-muted">{t('properties.font')}</span>
                             <select
@@ -475,6 +598,52 @@ export function PropertiesPanel({
                                 </label>
                             )}
                         </div>
+                        <div className="flex flex-wrap gap-1 pt-1">
+                            {motionTypes.map((type) => (
+                                <button
+                                    key={type}
+                                    type="button"
+                                    onClick={() => toggleMotion(type)}
+                                    className={`rounded-sm border px-2 py-1 text-xs ${
+                                        effectOf(type)
+                                            ? 'border-accent bg-accent/15 text-ink'
+                                            : 'border-line text-muted hover:text-ink'
+                                    }`}
+                                >
+                                    {t(`properties.effect.${type}` as MessageKey)}
+                                </button>
+                            ))}
+                        </div>
+                        {effectOf('shake') && (
+                            <label className="flex items-center gap-1 text-[10px] text-muted">
+                                {t('properties.effect.intensity')}
+                                <input
+                                    type="number"
+                                    min={0.5}
+                                    max={2}
+                                    step={0.5}
+                                    aria-label={t('properties.effect.shake')}
+                                    value={effectOf('shake')?.intensity ?? 1}
+                                    onChange={(event) =>
+                                        patch({
+                                            effects: resolved.effects.map((entry) =>
+                                                entry.type === 'shake'
+                                                    ? {
+                                                          ...entry,
+                                                          intensity: clamp(
+                                                              numberOr(Number(event.target.value), entry.intensity),
+                                                              0.5,
+                                                              2,
+                                                          ),
+                                                      }
+                                                    : entry,
+                                            ),
+                                        })
+                                    }
+                                    className={chipInputClass}
+                                />
+                            </label>
+                        )}
                     </div>
                 </div>
             </div>

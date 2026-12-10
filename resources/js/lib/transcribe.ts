@@ -14,12 +14,36 @@ export const WHISPER_CHOICES = [
 
 export type WhisperChoice = (typeof WHISPER_CHOICES)[number]['model'];
 
+/** Language picker choices; `auto` keeps whisper.cpp's own detection. */
+export const LANGUAGE_CHOICES = [
+    { language: 'auto', labelKey: 'transcribe.language.auto' },
+    { language: 'id', labelKey: 'transcribe.language.id' },
+    { language: 'en', labelKey: 'transcribe.language.en' },
+] as const satisfies ReadonlyArray<{ language: string; labelKey: MessageKey }>;
+
+export type LanguageChoice = (typeof LANGUAGE_CHOICES)[number]['language'];
+
+/** The POST body for a transcribe run: chosen model + pinned language. */
+export function startBody(model: string, language: LanguageChoice): { model: string; language: LanguageChoice } {
+    return { model, language };
+}
+
+/** Review step label for the run's language; unknown values fall back to auto. */
+export function languageLabelKey(language: string | undefined): MessageKey {
+    return LANGUAGE_CHOICES.find((choice) => choice.language === language)?.labelKey ?? 'transcribe.language.auto';
+}
+
 export type ServerState = 'queued' | 'running' | 'done' | 'error';
+
+/** Live pipeline phase while the job runs; older servers omit it. */
+export type TranscribePhase = 'extracting' | 'transcribing' | 'parsing';
 
 export interface TranscribeStatus {
     state: ServerState;
     progress: number;
     model: string;
+    language?: string;
+    phase?: TranscribePhase;
     error?: string;
 }
 
@@ -75,6 +99,57 @@ export function stageKey(phase: Phase): MessageKey {
         case 'missing-model':
             return 'transcribe.stage.error';
     }
+}
+
+/** Label for what the job is actually doing right now; falls back to the coarse stage text. */
+export function phaseLabelKey(status: TranscribeStatus | null | undefined, phase: Phase): MessageKey {
+    switch (status?.phase) {
+        case 'extracting':
+            return 'transcribe.phase.extracting';
+        case 'transcribing':
+            return 'transcribe.phase.transcribing';
+        case 'parsing':
+            return 'transcribe.phase.parsing';
+        default:
+            return stageKey(phase);
+    }
+}
+
+/** Whisper reports a percent mid-transcription; extraction and parsing stay label-only. */
+export function showsPercent(status: TranscribeStatus | null | undefined): boolean {
+    return status?.phase === 'transcribing' || (status?.state === 'running' && status.phase === undefined);
+}
+
+/** A bar frozen this long is indistinguishable from a hang: fall back to indeterminate + elapsed. */
+export const STALL_MS = 30_000;
+
+export function isStalled(lastProgressAt: number, now: number): boolean {
+    return now - lastProgressAt >= STALL_MS;
+}
+
+export interface ProgressSample {
+    at: number;
+    progress: number;
+}
+
+/** Remaining seconds from the rolling rate over the recent samples, or null without one. */
+export function etaSeconds(samples: ProgressSample[], progress: number): number | null {
+    const window = samples.slice(-5);
+    if (window.length < 2 || progress >= 100) return null;
+    const first = window[0];
+    const last = window[window.length - 1];
+    const elapsed = (last.at - first.at) / 1000;
+    const rate = (last.progress - first.progress) / elapsed;
+    if (elapsed <= 0 || rate <= 0) return null;
+    return Math.round((100 - progress) / rate);
+}
+
+export function formatDuration(seconds: number): string {
+    const total = Math.max(0, Math.round(seconds));
+    const minutes = Math.floor(total / 60);
+    if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+    if (minutes > 0) return `${minutes}m ${String(total % 60).padStart(2, '0')}s`;
+    return `${total % 60}s`;
 }
 
 /** One generated cue in the review list, before it hits the timeline. */

@@ -23,7 +23,12 @@ export type Alignment =
 export type Effect =
     | { type: 'fadeIn'; ms: number }
     | { type: 'fadeOut'; ms: number }
-    | { type: 'glow'; strength: number };
+    | { type: 'glow'; strength: number }
+    | { type: 'shake'; intensity: number }
+    | { type: 'pop' }
+    | { type: 'wobble' }
+    | { type: 'karaoke' }
+    | { type: 'blink' };
 
 export interface TextStyle {
     fontFamily: string;
@@ -133,6 +138,100 @@ export function builtinPresets(): StylePreset[] {
                 outlineWidth: 0.0,
                 backColor: { red: 80, green: 160, blue: 255, alpha: 200 },
                 effects: [{ type: 'glow', strength: 1.5 }],
+            },
+        },
+        {
+            id: 'shake',
+            name: 'Shake',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 56,
+                bold: true,
+                primaryColor: { red: 255, green: 82, blue: 82, alpha: 255 },
+                outlineWidth: 3.0,
+                effects: [{ type: 'shake', intensity: 1.2 }],
+            },
+        },
+        {
+            id: 'laugh',
+            name: 'Laugh',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 56,
+                bold: true,
+                primaryColor: { red: 255, green: 210, blue: 0, alpha: 255 },
+                outlineColor: { red: 255, green: 140, blue: 0, alpha: 255 },
+                outlineWidth: 3.0,
+                effects: [{ type: 'pop' }],
+            },
+        },
+        {
+            id: 'angry',
+            name: 'Angry',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 58,
+                bold: true,
+                primaryColor: { red: 255, green: 51, blue: 51, alpha: 255 },
+                outlineWidth: 5.0,
+                effects: [{ type: 'shake', intensity: 1.6 }],
+            },
+        },
+        {
+            id: 'pop',
+            name: 'Pop',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 56,
+                bold: true,
+                outlineWidth: 3.0,
+                effects: [{ type: 'pop' }],
+            },
+        },
+        {
+            id: 'glow',
+            name: 'Glow',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 52,
+                bold: true,
+                primaryColor: { red: 0, green: 229, blue: 255, alpha: 255 },
+                outlineWidth: 2.0,
+                effects: [{ type: 'glow', strength: 1.8 }],
+            },
+        },
+        {
+            id: 'karaoke',
+            name: 'Karaoke',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 52,
+                bold: true,
+                primaryColor: { red: 255, green: 210, blue: 0, alpha: 255 },
+                outlineWidth: 3.0,
+                effects: [{ type: 'karaoke' }],
+            },
+        },
+        {
+            id: 'blink',
+            name: 'Blink',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 52,
+                bold: true,
+                outlineWidth: 3.0,
+                effects: [{ type: 'blink' }],
+            },
+        },
+        {
+            id: 'fade',
+            name: 'Fade',
+            style: {
+                ...defaultTextStyle(),
+                effects: [
+                    { type: 'fadeIn', ms: 300 },
+                    { type: 'fadeOut', ms: 300 },
+                ],
             },
         },
     ];

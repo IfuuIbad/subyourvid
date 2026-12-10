@@ -18,6 +18,7 @@ interface Props {
     overlapIds: Set<number>;
     cueStyles: Record<number, CueStyle>;
     saveState: SaveState;
+    onRetrySave: () => void;
     onSelect: (id: number) => void;
     onEditText: (id: number, text: string) => void;
     onAdd: () => void;
@@ -39,6 +40,7 @@ export function CueListPanel({
     overlapIds,
     cueStyles,
     saveState,
+    onRetrySave,
     onSelect,
     onEditText,
     onAdd,
@@ -70,9 +72,18 @@ export function CueListPanel({
             <header className="flex items-center justify-between border-b border-line px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('cues.title')}</h2>
                 <span className="flex items-center gap-2 text-xs text-muted">
-                    {saveState === 'saving' && <span>{t('cues.saving')}</span>}
-                    {saveState === 'saved' && <span>{t('cues.saved')}</span>}
-                    {saveState === 'error' && <span className="text-red-500">{t('cues.saveError')}</span>}
+                    {saveState === 'error' ? (
+                        <button
+                            type="button"
+                            onClick={onRetrySave}
+                            title={t('error.saveFailed')}
+                            className="text-red-500 hover:underline"
+                        >
+                            {t('cues.saveError')} — {t('error.retry')}
+                        </button>
+                    ) : (
+                        <span>{saveState === 'saving' ? t('cues.saving') : t('cues.saved')}</span>
+                    )}
                     <span>{formatNumber(cues.length, intlLocale())}</span>
                 </span>
             </header>

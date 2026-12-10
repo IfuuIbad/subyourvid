@@ -1,0 +1,14 @@
+PASS server reachable :: 41 projects
+PASS root response status 200-or-302 :: status=200
+FAIL root lands on /dashboard :: http://127.0.0.1:8000/
+NOTE root page text :: "Let's get started\n\nWith so many options available to you,\nwe suggest you start with the following:\n\nRead the\nDocumentati"
+NOTE dashboard-empty text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\n0 projects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse\n\nNo projects yet — upload a video to start."
+NOTE dashboard-loading text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\n0 projects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse"
+NOTE dashboard-error text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\n0 projects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse\n\nNo projects yet — upload a video to start."
+NOTE editor-boot text :: "Loading project…\n\n← Projects"
+NOTE save-chip-saved header :: "CUES\nSaved\n4"
+NOTE save-chip-error header :: "CUES\nSave failed\n4"
+NOTE transcribe-running dialog :: "Auto-subtitle\nClose\nTranscribing…\n37%"
+NOTE transcribe-failed dialog :: "Auto-subtitle\nClose\n\nTranscription failed\n\nwhisper-cli exited with code 1: failed to process audio\n\nRetry"
+NOTE export-queue-idle dialog :: "Export\nClose (Esc)\nSubtitle files\nVideo (MP4)\n\nBurn the subtitles into the video — select one or both layouts.\n\nLandscape 16:9\n1920 × 1080 — wide video for YouTube and desktop.\nShorts 9:16\n1080 × 1920 — vertical video for Shorts, Reels and TikTok.\nStart export\nExports\n\nNo exports yet."
+NOTE export-queue-running-failed dialog :: "Export\nClose (Esc)\nSubtitle files\nVideo (MP4)\n\nBurn the subtitles into the video — select one or both layouts.\n\nLandscape 16:9\n1920 × 1080 — wide video for YouTube and desktop.\nShorts 9:16\n1080 × 1920 — vertical video for Shorts, Reels and TikTok.\nStart export\nExports\nLandscape 16:9\nExporting…\n42%\nShorts 9:16\nExport failed\nRetry\n\nffmpeg exited with code 1: No such file or directory"

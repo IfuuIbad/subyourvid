@@ -19,7 +19,8 @@ domain. Nothing in `src/support/` does I/O.
   style model (`TextStyle`, `CueStyle`, `Effect`), ASS rendering (`ass.rs`),
   frame/time conversions (`frame.rs` — `Fps`, timecodes). Every mutation returns
   `Result<_, SubtitleError>`; the invariants (sorted cues, `start < end`, integer
-  frames) are enforced here, not in handlers.
+  frames) are enforced here, not in handlers. Effect → ASS tag table and the
+  preview parity rules live in `docs/effects.md`.
 - `timeline.rs` — the EDL (see below).
 - `transcription.rs` — the persisted transcription status value object.
 

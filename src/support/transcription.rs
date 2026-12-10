@@ -1,7 +1,7 @@
 use laravel::storage::{self, NotFound};
 use serde::{Deserialize, Serialize};
 
-use crate::services::whisper::WhisperModel;
+use crate::services::whisper::{WhisperLanguage, WhisperModel};
 
 /// Where a project's transcription run stands, persisted so the status endpoint
 /// can answer while the queue job works in the background.
@@ -14,31 +14,73 @@ pub enum TranscriptionState {
     Error,
 }
 
+/// Which pipeline step a running job is inside, so the UI can label the bar
+/// honestly (extract audio -> whisper inference -> build the document).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptionPhase {
+    Extracting,
+    Transcribing,
+    Parsing,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptionStatus {
     pub state: TranscriptionState,
     pub progress: i32,
     pub model: WhisperModel,
+    // default keeps status files written before the language picker readable
+    #[serde(default)]
+    pub language: WhisperLanguage,
+    // absent for queued/done/error and for status files written before phases existed
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<TranscriptionPhase>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
 impl TranscriptionStatus {
-    pub fn at(state: TranscriptionState, progress: i32, model: WhisperModel) -> TranscriptionStatus {
+    pub fn at(
+        state: TranscriptionState,
+        progress: i32,
+        model: WhisperModel,
+        language: WhisperLanguage,
+    ) -> TranscriptionStatus {
         TranscriptionStatus {
             state,
             progress,
             model,
+            language,
+            phase: None,
             error: None,
         }
     }
 
-    pub fn failed(model: WhisperModel, error: impl Into<String>) -> TranscriptionStatus {
+    /// A running status inside a known pipeline phase.
+    pub fn running(
+        phase: TranscriptionPhase,
+        progress: i32,
+        model: WhisperModel,
+        language: WhisperLanguage,
+    ) -> TranscriptionStatus {
+        TranscriptionStatus {
+            state: TranscriptionState::Running,
+            progress,
+            model,
+            language,
+            phase: Some(phase),
+            error: None,
+        }
+    }
+
+    pub fn failed(model: WhisperModel, language: WhisperLanguage, error: impl Into<String>) -> TranscriptionStatus {
         TranscriptionStatus {
             state: TranscriptionState::Error,
             progress: 100,
             model,
+            language,
+            phase: None,
             error: Some(error.into()),
         }
     }

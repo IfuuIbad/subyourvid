@@ -30,7 +30,32 @@ describe('serialization parity', () => {
     });
 
     it('exposes builtin presets with the Rust builtin_presets ids', () => {
-        expect(builtinPresets().map((preset) => preset.id)).toEqual(['default', 'bold-yellow', 'tiktok', 'soft-glow']);
+        expect(builtinPresets().map((preset) => preset.id)).toEqual([
+            'default',
+            'bold-yellow',
+            'tiktok',
+            'soft-glow',
+            'shake',
+            'laugh',
+            'angry',
+            'pop',
+            'glow',
+            'karaoke',
+            'blink',
+            'fade',
+        ]);
+    });
+
+    it('keeps the catalog complete: named presets, at most one motion effect each', () => {
+        for (const preset of builtinPresets()) {
+            expect(preset.id, 'id slug').toMatch(/^[a-z][a-z-]*$/);
+            expect(preset.name.trim(), `${preset.id} name`).not.toBe('');
+            expect(preset.style.fontSize).toBeGreaterThan(0);
+            const motion = preset.style.effects.filter((effect) =>
+                ['shake', 'pop', 'wobble', 'karaoke', 'blink'].includes(effect.type),
+            );
+            expect(motion.length, `${preset.id} one-motion rule`).toBeLessThanOrEqual(1);
+        }
     });
 });
 

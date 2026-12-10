@@ -1,0 +1,15 @@
+PASS server reachable :: 41 projects
+PASS root response status 200-or-302 :: status=200
+PASS root lands on /dashboard :: http://127.0.0.1:8000/dashboard
+NOTE root page text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\n41 projects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to "
+NOTE dashboard-empty text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\n0 projects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse\n\nNo projects yet\n\nUpload a video to get started, then auto-subtitle it and export."
+NOTE dashboard-loading text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\nLoading projects…\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse"
+NOTE dashboard-error text :: "SubYourVid\nLanguage: English\nTheme: System\nProjects\n\nDrop a video to start\n\nMP4, MOV or WebM — or click to browse\n\nCould not load your projects.\n\nTry again"
+NOTE editor-boot text :: "Loading project…"
+NOTE save-chip-saved header :: "CUES\nSaved\n4"
+NOTE save-chip-error header :: "CUES\nSave failed — Try again\n4"
+NOTE transcribe-running dialog :: "Auto-subtitle\nClose\nTranscribing…\n37%"
+NOTE transcribe-failed dialog :: "Auto-subtitle\nClose\n\nTranscription failed\n\nThe audio could not be processed.\n\nTechnical detail: whisper-cli exited with code 1: failed to process audio\n\nRetry"
+NOTE export-queue-idle dialog :: "Export\nClose (Esc)\nSubtitle files\nVideo (MP4)\n\nBurn the subtitles into the video — select one or both layouts.\n\nLandscape 16:9\n1920 × 1080 — wide video for YouTube and desktop.\nShorts 9:16\n1080 × 1920 — vertical video for Shorts, Reels and TikTok.\nStart export\nExports\n\nNo exports yet."
+NOTE export-queue-running-failed dialog :: "Export\nClose (Esc)\nSubtitle files\nVideo (MP4)\n\nBurn the subtitles into the video — select one or both layouts.\n\nLandscape 16:9\n1920 × 1080 — wide video for YouTube and desktop.\nShorts 9:16\n1080 × 1920 — vertical video for Shorts, Reels and TikTok.\nStart export\nExports\nLandscape 16:9\nExporting…\n42%\nShorts 9:16\nExport failed\nRetry\n\nThe video could not be rendered.\n\nTechnical detail: ffmpeg exited with code 1: No such file or directory"
+NOTE hint-strip text :: "← Projects\nfixture120\n640×360 · 30/1 fps · 00:02:00:05\nAuto-subtitle\nShortcuts (?)\nLanguage: English\nTheme: System\nQuick start\n1 — Upload a video · 2 — Auto-subtitle · 3 — Export\nPress ? for keyboard shortcuts\nGot it\nCUES\nSaved\n4\n1\n!!!!!!!!\n0–30 · 30 f00:00:00:00–00:00:01:00\nOVERLAPS ANOTHER CUE\n2\n0"

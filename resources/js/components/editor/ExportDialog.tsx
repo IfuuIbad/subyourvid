@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useT } from '../../i18n';
+import { failureKey } from '../../lib/errors';
 import {
     LAYOUTS,
     buildVideoExportBody,
@@ -79,8 +80,15 @@ export function JobList({ jobs, onRetry }: JobListProps) {
                                 <div className="h-full bg-accent" style={{ width: `${job.progress}%` }} />
                             </div>
                         )}
-                        {job.status === 'failed' && job.error && (
-                            <p className="mt-1 font-mono text-[10px] text-muted">{job.error}</p>
+                        {job.status === 'failed' && (
+                            <>
+                                <p className="mt-1 text-xs text-muted">{t('error.exportFailed')}</p>
+                                {job.error && (
+                                    <p className="mt-0.5 font-mono text-[10px] text-muted">
+                                        {t('error.detail')}: {job.error}
+                                    </p>
+                                )}
+                            </>
                         )}
                     </li>
                 );
@@ -117,7 +125,7 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
     const [tab, setTab] = useState<'subtitles' | 'video'>('subtitles');
     const [selected, setSelected] = useState<VideoKind[]>(['mp4_landscape', 'mp4_shorts']);
     const [jobs, setJobs] = useState<ExportJob[]>([]);
-    const [startError, setStartError] = useState(false);
+    const [startFailStatus, setStartFailStatus] = useState<number | null | undefined>(undefined);
     const inFlightRef = useRef(false);
     const jobsRef = useRef(jobs);
     jobsRef.current = jobs;
@@ -181,18 +189,21 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
     const start = async (kinds: VideoKind[]) => {
         const body = buildVideoExportBody(kinds);
         if (body.kinds.length === 0) return;
-        setStartError(false);
+        setStartFailStatus(undefined);
         try {
             const response = await fetch(`/api/projects/${projectId}/export-jobs`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             });
-            if (!response.ok) throw new Error(`export start failed: ${response.status}`);
+            if (!response.ok) {
+                setStartFailStatus(response.status);
+                return;
+            }
             const created: { jobs: ExportJob[] } = await response.json();
             setJobs((current) => [...created.jobs, ...current]);
         } catch {
-            setStartError(true);
+            setStartFailStatus(null);
         }
     };
 
@@ -288,7 +299,12 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
                         {t('export.start')}
                     </button>
                     {selected.length === 0 && <p className="mt-1 text-xs text-muted">{t('export.selectLayout')}</p>}
-                    {startError && <p className="mt-1 text-xs text-accent">{t('export.startError')}</p>}
+                    {startFailStatus !== undefined && (
+                        <div className="mt-1 space-y-1">
+                            <p className="text-xs font-medium text-red-500">{t('export.startError')}</p>
+                            <p className="text-xs text-muted">{t(failureKey(startFailStatus))}</p>
+                        </div>
+                    )}
 
                     <h3 className="mt-4 text-xs font-medium">{t('export.jobs.title')}</h3>
                     {jobs.length === 0 ? (
