@@ -115,23 +115,19 @@ impl Alignment {
 }
 
 /// Per-cue visual effects. Serialized as `{"type": "fadeIn", "ms": 200}`.
+/// Fade and glow combine freely; the animated effects (shake, pop, wobble,
+/// karaoke, blink) allow ONE per cue — the ASS renderer uses the first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Effect {
     FadeIn { ms: u16 },
     FadeOut { ms: u16 },
     Glow { strength: f32 },
-}
-
-impl Effect {
-    /// ASS inline tag for this effect, or `None` when it needs no tag.
-    pub fn ass_tag(&self) -> Option<String> {
-        match self {
-            Effect::FadeIn { ms } => Some(format!("\\fad({},0)", ms)),
-            Effect::FadeOut { ms } => Some(format!("\\fad(0,{})", ms)),
-            Effect::Glow { strength } => Some(format!("\\blur{}", trim_float(*strength))),
-        }
-    }
+    Shake { intensity: f32 },
+    Pop,
+    Wobble,
+    Karaoke,
+    Blink,
 }
 
 /// Full resolved text style. Sizes and margins are expressed against a
@@ -294,13 +290,128 @@ pub fn builtin_presets() -> Vec<StylePreset> {
                 ..TextStyle::default()
             },
         },
+        StylePreset {
+            id: "shake",
+            name: "Shake",
+            style: TextStyle {
+                font_size: 56,
+                bold: true,
+                primary_color: Rgba {
+                    red: 255,
+                    green: 82,
+                    blue: 82,
+                    alpha: 255,
+                },
+                outline_width: 3.0,
+                effects: vec![Effect::Shake { intensity: 1.2 }],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "laugh",
+            name: "Laugh",
+            style: TextStyle {
+                font_size: 56,
+                bold: true,
+                primary_color: Rgba {
+                    red: 255,
+                    green: 210,
+                    blue: 0,
+                    alpha: 255,
+                },
+                outline_color: Rgba {
+                    red: 255,
+                    green: 140,
+                    blue: 0,
+                    alpha: 255,
+                },
+                outline_width: 3.0,
+                effects: vec![Effect::Pop],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "angry",
+            name: "Angry",
+            style: TextStyle {
+                font_size: 58,
+                bold: true,
+                primary_color: Rgba {
+                    red: 255,
+                    green: 51,
+                    blue: 51,
+                    alpha: 255,
+                },
+                outline_width: 5.0,
+                effects: vec![Effect::Shake { intensity: 1.6 }],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "pop",
+            name: "Pop",
+            style: TextStyle {
+                font_size: 56,
+                bold: true,
+                outline_width: 3.0,
+                effects: vec![Effect::Pop],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "glow",
+            name: "Glow",
+            style: TextStyle {
+                font_size: 52,
+                bold: true,
+                primary_color: Rgba {
+                    red: 0,
+                    green: 229,
+                    blue: 255,
+                    alpha: 255,
+                },
+                outline_width: 2.0,
+                effects: vec![Effect::Glow { strength: 1.8 }],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "karaoke",
+            name: "Karaoke",
+            style: TextStyle {
+                font_size: 52,
+                bold: true,
+                primary_color: Rgba {
+                    red: 255,
+                    green: 210,
+                    blue: 0,
+                    alpha: 255,
+                },
+                outline_width: 3.0,
+                effects: vec![Effect::Karaoke],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "blink",
+            name: "Blink",
+            style: TextStyle {
+                font_size: 52,
+                bold: true,
+                outline_width: 3.0,
+                effects: vec![Effect::Blink],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "fade",
+            name: "Fade",
+            style: TextStyle {
+                effects: vec![Effect::FadeIn { ms: 300 }, Effect::FadeOut { ms: 300 }],
+                ..TextStyle::default()
+            },
+        },
     ]
-}
-
-fn trim_float(value: f32) -> String {
-    let formatted = format!("{:.2}", value);
-
-    formatted.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 #[cfg(test)]
@@ -381,14 +492,6 @@ mod tests {
     }
 
     #[test]
-    fn effect_tags_match_ass_syntax() {
-        assert_eq!(Effect::FadeIn { ms: 200 }.ass_tag().as_deref(), Some("\\fad(200,0)"));
-        assert_eq!(Effect::FadeOut { ms: 350 }.ass_tag().as_deref(), Some("\\fad(0,350)"));
-        assert_eq!(Effect::Glow { strength: 1.5 }.ass_tag().as_deref(), Some("\\blur1.5"));
-        assert_eq!(Effect::Glow { strength: 2.0 }.ass_tag().as_deref(), Some("\\blur2"));
-    }
-
-    #[test]
     fn cue_style_overlays_only_set_fields() {
         let base = TextStyle {
             font_size: 48,
@@ -419,7 +522,6 @@ mod tests {
     #[test]
     fn effects_serialization_uses_type_tag() {
         let json = serde_json::to_string(&Effect::FadeIn { ms: 200 }).unwrap();
-
         assert_eq!(json, r#"{"type":"fadeIn","ms":200}"#);
         assert_eq!(
             serde_json::from_str::<Effect>(r#"{"type":"glow","strength":1.5}"#).unwrap(),
@@ -428,10 +530,31 @@ mod tests {
     }
 
     #[test]
+    fn motion_effects_serialize_with_type_tag() {
+        assert_eq!(
+            serde_json::to_string(&Effect::Shake { intensity: 1.5 }).unwrap(),
+            r#"{"type":"shake","intensity":1.5}"#,
+        );
+        assert_eq!(serde_json::to_string(&Effect::Pop).unwrap(), r#"{"type":"pop"}"#);
+        assert_eq!(
+            serde_json::from_str::<Effect>(r#"{"type":"wobble"}"#).unwrap(),
+            Effect::Wobble
+        );
+        assert_eq!(
+            serde_json::from_str::<Effect>(r#"{"type":"karaoke"}"#).unwrap(),
+            Effect::Karaoke
+        );
+        assert_eq!(
+            serde_json::from_str::<Effect>(r#"{"type":"blink"}"#).unwrap(),
+            Effect::Blink
+        );
+    }
+
+    #[test]
     fn presets_resolve_into_valid_styles() {
         let presets = builtin_presets();
 
-        assert_eq!(presets.len(), 4);
+        assert_eq!(presets.len(), 12);
         assert_eq!(presets[0].id, "default");
         assert!(TextStyle::preset("tiktok").unwrap().bold);
         assert!(TextStyle::preset("missing").is_none());
@@ -439,6 +562,18 @@ mod tests {
         for preset in &presets {
             assert!(preset.style.font_size > 0);
             assert!(preset.style.margin_v < 1080);
+            let motion = preset
+                .style
+                .effects
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        Effect::Shake { .. } | Effect::Pop | Effect::Wobble | Effect::Karaoke | Effect::Blink
+                    )
+                })
+                .count();
+            assert!(motion <= 1, "preset {} must keep the one-motion rule", preset.id);
         }
     }
 }

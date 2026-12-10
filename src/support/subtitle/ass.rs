@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::document::SubtitleDocument;
-use super::style::TextStyle;
+use super::document::{Cue, SubtitleDocument};
+use super::frame::Fps;
+use super::style::{Alignment, Effect, Rgba, TextStyle};
 
 /// Output canvas in pixels. Base styles target a 1080-height reference and
 /// scale proportionally for other layouts (9:16 shorts, 16:9 landscape).
@@ -80,18 +81,21 @@ pub fn render(document: &SubtitleDocument, base_style: &TextStyle, layout: AssLa
             None => base_style.clone(),
         };
         let style_index = used_styles.iter().position(|style| style == &resolved).unwrap_or(0);
+        let name = style_names
+            .get(style_index)
+            .cloned()
+            .unwrap_or_else(|| "S0".to_string());
 
-        script.push_str(&format!(
-            "Dialogue: 0,{start},{end},{name},,0,0,0,,{effects}{text}\n",
-            start = document.fps.ass_timestamp(cue.start_frame),
-            end = document.fps.ass_timestamp(cue.end_frame),
-            name = style_names
-                .get(style_index)
-                .cloned()
-                .unwrap_or_else(|| "S0".to_string()),
-            effects = effect_prefix(&resolved),
-            text = escape_text(&cue.text),
-        ));
+        for event in cue_events(cue, &resolved, &document.fps, layout) {
+            script.push_str(&format!(
+                "Dialogue: 0,{start},{end},{name},,0,0,0,,{tags}{text}\n",
+                start = document.fps.ass_timestamp(event.start_frame),
+                end = document.fps.ass_timestamp(event.end_frame),
+                name = name,
+                tags = event.tags,
+                text = event.text,
+            ));
+        }
     }
 
     script
@@ -102,6 +106,12 @@ fn style_line(name: &str, style: &TextStyle, scale: f64) -> String {
     let margin_v = (style.margin_v as f64 * scale).round().max(0.0) as u32;
     let outline = (style.outline_width as f64 * scale).round().max(0.0);
     let yes_no = |flag: bool| if flag { "-1" } else { "0" };
+    // SecondaryColour doubles as the karaoke \kf fill source: un-sung words
+    // render at half the primary alpha until the fill sweep passes them.
+    let secondary = Rgba {
+        alpha: style.primary_color.alpha / 2,
+        ..style.primary_color
+    };
 
     format!(
         "Style: {name},{font},{size},{primary},{secondary},{outline_color},{back_color},\
@@ -109,7 +119,7 @@ fn style_line(name: &str, style: &TextStyle, scale: f64) -> String {
         font = style.font_family,
         size = font_size,
         primary = style.primary_color.ass_color(),
-        secondary = style.primary_color.ass_color(),
+        secondary = secondary.ass_color(),
         outline_color = style.outline_color.ass_color(),
         back_color = style.back_color.ass_color(),
         bold = yes_no(style.bold),
@@ -121,32 +131,288 @@ fn style_line(name: &str, style: &TextStyle, scale: f64) -> String {
     )
 }
 
-fn effect_prefix(style: &TextStyle) -> String {
-    let mut in_ms = 0u16;
-    let mut out_ms = 0u16;
-    let mut blur: Option<f32> = None;
+// Effect timing is expressed in whole frames at the document fps so segment
+// boundaries land on frame edges at NTSC rates (see docs/effects.md). The
+// numbers are mirrored by lib/effects.ts — keep both sides in sync.
+const SHAKE_HALF_CYCLE_FRAMES: i64 = 3;
+const SHAKE_BASE_AMPLITUDE_PX: f64 = 2.0;
+const SHAKE_MAX_AMPLITUDE_PX: f64 = 4.0;
+const POP_RISE_FRAMES: i64 = 2;
+const POP_TOTAL_FRAMES: i64 = 5;
+const POP_PEAK_SCALE: f64 = 1.18;
+const WOBBLE_HALF_CYCLE_FRAMES: i64 = 5;
+const WOBBLE_ANGLE_DEG: f64 = 4.0;
+const BLINK_HALF_PERIOD_FRAMES: i64 = 15;
 
-    for effect in &style.effects {
-        match effect {
-            super::style::Effect::FadeIn { ms } => in_ms = in_ms.max(*ms),
-            super::style::Effect::FadeOut { ms } => out_ms = out_ms.max(*ms),
-            super::style::Effect::Glow { strength } => blur = Some(blur.unwrap_or(0.0).max(*strength)),
-        }
+/// One ASS Dialogue line's worth of rendering. Most effects map to a single
+/// event; shake splits the cue into chained `\pos` segments because libass
+/// ignores `\t(\pos)` transforms (verified against ffmpeg 8 / libass 0.17).
+struct CueEvent {
+    start_frame: i64,
+    end_frame: i64,
+    tags: String,
+    text: String,
+}
+
+fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout) -> Vec<CueEvent> {
+    let (in_ms, out_ms, blur) = fade_glow(&style.effects);
+    let blur_tag = blur
+        .map(|s| format!("\\blur{}", trim_float(s as f64)))
+        .unwrap_or_default();
+    let cue_frames = cue.end_frame - cue.start_frame;
+
+    if let Some(Effect::Shake { intensity }) = motion_effect(&style.effects) {
+        return shake_events(cue, style, fps, layout, *intensity, (in_ms, out_ms), &blur_tag);
     }
 
     let mut tags = String::new();
     if in_ms > 0 || out_ms > 0 {
         tags.push_str(&format!("\\fad({},{})", in_ms, out_ms));
     }
-    if let Some(strength) = blur {
-        tags.push_str(&format!("\\blur{}", trim_float(strength as f64)));
+    tags.push_str(&blur_tag);
+
+    let mut text = escape_text(&cue.text);
+    match motion_effect(&style.effects) {
+        Some(Effect::Pop) => tags.push_str(&pop_tags(fps, cue_frames)),
+        Some(Effect::Wobble) => tags.push_str(&wobble_tags(fps, cue_frames)),
+        Some(Effect::Blink) => tags.push_str(&blink_tags(fps, cue_frames)),
+        Some(Effect::Karaoke) => text = karaoke_text(&cue.text, cue_centis(cue, fps)),
+        _ => {}
     }
 
-    if tags.is_empty() {
-        String::new()
-    } else {
-        format!("{{{tags}}}")
+    vec![CueEvent {
+        start_frame: cue.start_frame,
+        end_frame: cue.end_frame,
+        tags: if tags.is_empty() {
+            String::new()
+        } else {
+            format!("{{{tags}}}")
+        },
+        text,
+    }]
+}
+
+/// First animated effect wins: the model allows one per cue (docs/effects.md).
+fn motion_effect(effects: &[Effect]) -> Option<&Effect> {
+    effects.iter().find(|effect| {
+        matches!(
+            effect,
+            Effect::Shake { .. } | Effect::Pop | Effect::Wobble | Effect::Karaoke | Effect::Blink
+        )
+    })
+}
+
+fn fade_glow(effects: &[Effect]) -> (u16, u16, Option<f32>) {
+    let mut in_ms = 0u16;
+    let mut out_ms = 0u16;
+    let mut blur: Option<f32> = None;
+
+    for effect in effects {
+        match effect {
+            Effect::FadeIn { ms } => in_ms = in_ms.max(*ms),
+            Effect::FadeOut { ms } => out_ms = out_ms.max(*ms),
+            Effect::Glow { strength } => blur = Some(blur.unwrap_or(0.0).max(*strength)),
+            _ => {}
+        }
     }
+
+    (in_ms, out_ms, blur)
+}
+
+fn shake_events(
+    cue: &Cue,
+    style: &TextStyle,
+    fps: &Fps,
+    layout: AssLayout,
+    intensity: f32,
+    (in_ms, out_ms): (u16, u16),
+    blur_tag: &str,
+) -> Vec<CueEvent> {
+    let scale = layout.height as f64 / REFERENCE_HEIGHT;
+    let amplitude = (SHAKE_BASE_AMPLITUDE_PX * f64::from(intensity)).clamp(0.0, SHAKE_MAX_AMPLITUDE_PX);
+    let (anchor_x, anchor_y) = anchor(style, layout, scale);
+    let cue_frames = cue.end_frame - cue.start_frame;
+    let cue_ms = frame_ms(fps, cue_frames);
+    let mut events = Vec::new();
+    let mut index = 0i64;
+
+    while index * SHAKE_HALF_CYCLE_FRAMES < cue_frames {
+        let start_frame = cue.start_frame + index * SHAKE_HALF_CYCLE_FRAMES;
+        let end_frame = (start_frame + SHAKE_HALF_CYCLE_FRAMES).min(cue.end_frame);
+        let sign = if index % 2 == 0 { 1.0 } else { -1.0 };
+        let dx = sign * amplitude * scale;
+        let dy = -sign * amplitude * scale;
+
+        let mut tags = format!("\\pos({},{})", trim_float(anchor_x + dx), trim_float(anchor_y + dy));
+        // \fad would restart per segment, so the linear fade is re-timed as a
+        // piecewise \t(\alpha) ramp — exact for a linear opacity curve.
+        if in_ms > 0 || out_ms > 0 {
+            let t0 = frame_ms(fps, start_frame - cue.start_frame) as f64;
+            let t1 = frame_ms(fps, end_frame - cue.start_frame) as f64;
+            let o0 = fade_opacity(t0, cue_ms as f64, in_ms, out_ms);
+            let o1 = fade_opacity(t1, cue_ms as f64, in_ms, out_ms);
+            if o0 < 1.0 || o1 < 1.0 {
+                tags.push_str(&format!(
+                    "\\alpha&H{:02X}&\\t(0,{},\\alpha&H{:02X}&)",
+                    ass_alpha(o0),
+                    t1 - t0,
+                    ass_alpha(o1),
+                ));
+            }
+        }
+        tags.push_str(blur_tag);
+
+        events.push(CueEvent {
+            start_frame,
+            end_frame,
+            tags: format!("{{{tags}}}"),
+            text: escape_text(&cue.text),
+        });
+        index += 1;
+    }
+
+    events
+}
+
+fn pop_tags(fps: &Fps, cue_frames: i64) -> String {
+    let rise = frame_ms(fps, POP_RISE_FRAMES.min(cue_frames));
+    let total = frame_ms(fps, POP_TOTAL_FRAMES.min(cue_frames));
+    format!(
+        "\\t(0,{},\\fscx{}\\fscy{})\\t({},{},\\fscx100\\fscy100)",
+        rise,
+        trim_float(POP_PEAK_SCALE * 100.0),
+        trim_float(POP_PEAK_SCALE * 100.0),
+        rise,
+        total,
+    )
+}
+
+fn wobble_tags(fps: &Fps, cue_frames: i64) -> String {
+    let mut tags = String::from("\\frz0");
+    let mut segment = 1i64;
+
+    while (segment - 1) * WOBBLE_HALF_CYCLE_FRAMES < cue_frames {
+        let angle = if segment % 2 == 1 {
+            WOBBLE_ANGLE_DEG
+        } else {
+            -WOBBLE_ANGLE_DEG
+        };
+        let t0 = frame_ms(fps, (segment - 1) * WOBBLE_HALF_CYCLE_FRAMES);
+        let t1 = frame_ms(fps, (segment * WOBBLE_HALF_CYCLE_FRAMES).min(cue_frames));
+        tags.push_str(&format!("\\t({},{},\\frz{})", t0, t1, trim_float(angle)));
+        segment += 1;
+    }
+
+    tags
+}
+
+fn blink_tags(fps: &Fps, cue_frames: i64) -> String {
+    // Visible first; \t(t,t,...) is an instant jump (verified against libass).
+    let mut tags = String::from("\\alpha&H00&");
+    let mut period = 1i64;
+
+    while period * BLINK_HALF_PERIOD_FRAMES < cue_frames {
+        let t = frame_ms(fps, period * BLINK_HALF_PERIOD_FRAMES);
+        let alpha = if period % 2 == 1 { "FF" } else { "00" };
+        tags.push_str(&format!("\\t({},{},\\alpha&H{}&)", t, t, alpha));
+        period += 1;
+    }
+
+    tags
+}
+
+/// Word-by-word `\kf` sweep; word durations are char-weighted over the cue,
+/// mirrored by `karaokeBoundaries` in lib/effects.ts.
+fn karaoke_text(text: &str, total_cs: i64) -> String {
+    let normalized = text.replace("\r\n", "\n");
+    let mut words: Vec<&str> = Vec::new();
+    for line in normalized.split('\n') {
+        words.extend(line.split_whitespace());
+    }
+    let boundaries = karaoke_boundaries(&words, total_cs);
+
+    let mut out = String::new();
+    let mut word_index = 0;
+    for (line_index, line) in normalized.split('\n').enumerate() {
+        if line_index > 0 {
+            out.push_str("\\N");
+        }
+        for (word_in_line, word) in line.split_whitespace().enumerate() {
+            if word_in_line > 0 {
+                out.push(' ');
+            }
+            let previous = if word_index == 0 { 0 } else { boundaries[word_index - 1] };
+            out.push_str(&format!(
+                "{{\\kf{}}}{}",
+                boundaries[word_index] - previous,
+                escape_text(word),
+            ));
+            word_index += 1;
+        }
+    }
+
+    out
+}
+
+fn karaoke_boundaries(words: &[&str], total_cs: i64) -> Vec<i64> {
+    let total_weight: i64 = words.iter().map(|word| word.chars().count().max(1) as i64).sum();
+    let mut boundaries = Vec::with_capacity(words.len());
+    let mut cumulative = 0i64;
+
+    for (index, word) in words.iter().enumerate() {
+        cumulative += word.chars().count().max(1) as i64;
+        let boundary = if index + 1 == words.len() {
+            total_cs
+        } else {
+            (cumulative * total_cs).div_euclid(total_weight.max(1))
+        };
+        boundaries.push(boundary);
+    }
+
+    boundaries
+}
+
+/// ASS `an` anchor point for the resolved style, in PlayRes pixels.
+fn anchor(style: &TextStyle, layout: AssLayout, scale: f64) -> (f64, f64) {
+    let x = match style.alignment {
+        Alignment::BottomLeft | Alignment::MiddleLeft | Alignment::TopLeft => 20.0,
+        Alignment::BottomRight | Alignment::MiddleRight | Alignment::TopRight => layout.width as f64 - 20.0,
+        _ => layout.width as f64 / 2.0,
+    };
+    let margin_v = (style.margin_v as f64 * scale).round();
+    let y = match style.alignment {
+        Alignment::TopLeft | Alignment::TopCenter | Alignment::TopRight => margin_v,
+        Alignment::MiddleLeft | Alignment::MiddleCenter | Alignment::MiddleRight => layout.height as f64 / 2.0,
+        _ => layout.height as f64 - margin_v,
+    };
+
+    (x, y)
+}
+
+fn frame_ms(fps: &Fps, frames: i64) -> u32 {
+    (fps.to_seconds(frames) * 1000.0).round() as u32
+}
+
+fn cue_centis(cue: &Cue, fps: &Fps) -> i64 {
+    let centis = |frame: i64| (fps.to_seconds(frame.max(0)) * 100.0).round() as i64;
+    centis(cue.end_frame) - centis(cue.start_frame)
+}
+
+/// \fad opacity at cue-relative `t_ms` (linear ramp in, hold, ramp out).
+fn fade_opacity(t_ms: f64, cue_ms: f64, in_ms: u16, out_ms: u16) -> f64 {
+    let mut opacity: f64 = 1.0;
+    if in_ms > 0 {
+        opacity = opacity.min(t_ms / f64::from(in_ms));
+    }
+    if out_ms > 0 {
+        opacity = opacity.min((cue_ms - t_ms) / f64::from(out_ms));
+    }
+
+    opacity.clamp(0.0, 1.0)
+}
+
+fn ass_alpha(opacity: f64) -> u8 {
+    ((1.0 - opacity) * 255.0).round() as u8
 }
 
 fn escape_text(text: &str) -> String {
@@ -341,5 +607,196 @@ mod tests {
         assert_eq!(trim_float(1.5), "1.5");
         assert_eq!(trim_float(0.0), "0");
         assert_eq!(trim_float(1.0 / 3.0), "0.33");
+    }
+
+    fn single_cue_document(text: &str, end_frame: i64, fps: Fps) -> SubtitleDocument {
+        let mut document = SubtitleDocument::new(fps);
+        document.add_cue(0, end_frame, text).unwrap();
+        document
+    }
+
+    fn dialogue_texts(script: &str) -> Vec<&str> {
+        script
+            .lines()
+            .filter(|line| line.starts_with("Dialogue: "))
+            .map(|line| line.splitn(10, ',').nth(9).unwrap())
+            .collect()
+    }
+
+    // Every emitted \t span must map back to a whole frame at the document fps
+    // (the NTSC-safe contract: no sub-frame durations, see docs/effects.md).
+    fn assert_frame_span(fps: &Fps, ms: u32, frames: i64) {
+        assert_eq!(frame_ms(fps, frames), ms, "{ms}ms should be exactly {frames} frames");
+        assert_eq!(
+            fps.to_frame(f64::from(ms) / 1000.0),
+            frames,
+            "{ms}ms round-trips to frame {frames}"
+        );
+    }
+
+    #[test]
+    fn shake_splits_into_chained_pos_segments() {
+        let fps = Fps::from_float(29.97).unwrap();
+        let document = single_cue_document("getar", 9, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Shake { intensity: 1.0 }],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // 9 frames = 3 segments of 3 frames (~100ms = 10 half-cycles/sec).
+        assert!(script.contains("Dialogue: 0,0:00:00.00,0:00:00.10,S0,,0,0,0,,{\\pos(962,1018)}getar"));
+        assert!(script.contains("Dialogue: 0,0:00:00.10,0:00:00.20,S0,,0,0,0,,{\\pos(958,1022)}getar"));
+        assert!(script.contains("Dialogue: 0,0:00:00.20,0:00:00.30,S0,,0,0,0,,{\\pos(962,1018)}getar"));
+        assert_eq!(dialogue_texts(&script).len(), 3);
+        assert_frame_span(&fps, 100, 3);
+    }
+
+    #[test]
+    fn shake_amplitude_scales_with_intensity_and_layout() {
+        let fps = Fps::from_float(29.97).unwrap();
+        let document = single_cue_document("getar", 3, fps);
+        let strong = TextStyle {
+            effects: vec![Effect::Shake { intensity: 2.0 }],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &strong, AssLayout::LANDSCAPE_1080P);
+        assert!(
+            script.contains("{\\pos(964,1016)}getar"),
+            "intensity 2 doubles the ±2px offset"
+        );
+
+        // intensity is clamped at ±4px and offsets scale like sizes/margins.
+        let over = TextStyle {
+            effects: vec![Effect::Shake { intensity: 9.0 }],
+            ..TextStyle::default()
+        };
+        let script = render(&document, &over, AssLayout::LANDSCAPE_1080P);
+        assert!(script.contains("{\\pos(964,1016)}getar"), "amplitude caps at 4px");
+    }
+
+    #[test]
+    fn pop_pulse_scales_over_five_frames() {
+        let fps = Fps::from_float(29.97).unwrap();
+        let document = single_cue_document("halo dunia", 60, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Pop],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        assert!(script.contains("{\\t(0,67,\\fscx118\\fscy118)\\t(67,167,\\fscx100\\fscy100)}halo dunia"));
+        assert_frame_span(&fps, 67, 2);
+        assert_frame_span(&fps, 167, 5);
+    }
+
+    #[test]
+    fn wobble_oscillates_frz_every_five_frames() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("tertawa", 12, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Wobble],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // 12 frames: ramps 0→+4→-4, last clamped to the cue end (400ms).
+        assert!(script.contains("{\\frz0\\t(0,167,\\frz4)\\t(167,333,\\frz-4)\\t(333,400,\\frz4)}tertawa"));
+        assert_frame_span(&fps, 167, 5);
+        assert_frame_span(&fps, 333, 10);
+        assert_frame_span(&fps, 400, 12);
+    }
+
+    #[test]
+    fn karaoke_sweeps_words_with_weighted_kf() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("halo dunia", 60, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Karaoke],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // 2s cue = 200cs, char weights 4+5: floor(4*200/9)=88, remainder to last.
+        assert!(
+            script.contains("{\\kf88}halo {\\kf112}dunia"),
+            "karaoke text:\\n{script}"
+        );
+        assert_eq!(88 + 112, 200, "\\kf durations sum to the cue length in cs");
+    }
+
+    #[test]
+    fn blink_toggles_alpha_every_fifteen_frames() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("kedip", 40, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Blink],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // Visible first, hidden at 15 frames (500ms), visible again at 30 (1000ms).
+        assert!(script.contains("{\\alpha&H00&\\t(500,500,\\alpha&HFF&)\\t(1000,1000,\\alpha&H00&)}kedip"));
+        assert_frame_span(&fps, 500, 15);
+    }
+
+    #[test]
+    fn shake_fade_becomes_piecewise_alpha_ramps() {
+        let fps = Fps::from_float(29.97).unwrap();
+        let document = single_cue_document("getar", 9, fps);
+        let style = TextStyle {
+            effects: vec![Effect::FadeIn { ms: 200 }, Effect::Shake { intensity: 1.0 }],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // \fad would restart per segment; the linear 200ms ramp is re-timed per
+        // segment (0→0.5→1.0 opacity ⇒ FF→80→00 ASS alpha).
+        assert!(script.contains("{\\pos(962,1018)\\alpha&HFF&\\t(0,100,\\alpha&H80&)}getar"));
+        assert!(script.contains("{\\pos(958,1022)\\alpha&H80&\\t(0,100,\\alpha&H00&)}getar"));
+        assert!(
+            script.contains("{\\pos(962,1018)}getar"),
+            "opaque segment needs no alpha tags"
+        );
+    }
+
+    #[test]
+    fn one_motion_effect_per_cue_first_wins() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("dua", 40, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Blink, Effect::Pop],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        assert!(script.contains("\\alpha&H00&\\t(500,500,\\alpha&HFF&)"));
+        assert!(!script.contains("\\fscx"), "second motion effect must not render");
+    }
+
+    #[test]
+    fn karaoke_keeps_line_breaks_and_word_spacing() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("halo\ndua tiga", 30, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Karaoke],
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // 1s cue = 100cs, weights 4+3+4 = 11: boundaries 36, 63, 100.
+        assert!(
+            script.contains("{\\kf36}halo\\N{\\kf27}dua {\\kf37}tiga"),
+            "karaoke text:\\n{script}"
+        );
     }
 }

@@ -5,13 +5,14 @@ use serde_json::{Value, json};
 
 use crate::jobs::Transcribe;
 use crate::models::Project;
-use crate::services::whisper::WhisperModel;
+use crate::services::whisper::{WhisperLanguage, WhisperModel};
 use crate::support::transcription::{self, TranscriptionState, TranscriptionStatus};
 
 #[laravel::input]
 #[validate(anyone)]
 pub struct TranscribeProject {
     model: Option<String>,
+    language: Option<String>,
 }
 
 /// Queue a transcription run for the project.
@@ -26,17 +27,34 @@ pub async fn store(
         },
         None => project.whisper_model,
     };
+    let language = match input.language {
+        Some(name) => match name.parse::<WhisperLanguage>() {
+            Ok(language) => language,
+            Err(error) => invalid!("language" => error),
+        },
+        None => project.whisper_language.unwrap_or_default(),
+    };
     let mut project = project;
-    update!(project { whisper_model: model }).await?;
+    update!(project {
+        whisper_model: model,
+        whisper_language: Some(language)
+    })
+    .await?;
     transcription::save(
         project.id,
-        &TranscriptionStatus::at(TranscriptionState::Queued, 0, model),
+        &TranscriptionStatus::at(TranscriptionState::Queued, 0, model, language),
     )
     .await?;
-    let job_id = Transcribe { project, model }.dispatch().await?;
+    let job_id = Transcribe {
+        project,
+        model,
+        language,
+    }
+    .dispatch()
+    .await?;
     Ok((
         StatusCode::ACCEPTED,
-        Json(json!({ "jobId": job_id, "model": model.as_str() })),
+        Json(json!({ "jobId": job_id, "model": model.as_str(), "language": language.as_str() })),
     ))
 }
 

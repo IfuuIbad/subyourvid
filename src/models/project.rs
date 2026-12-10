@@ -1,7 +1,7 @@
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::services::whisper::WhisperModel;
+use crate::services::whisper::{WhisperLanguage, WhisperModel};
 
 #[model]
 pub struct Project {
@@ -16,6 +16,7 @@ pub struct Project {
     pub subtitle_doc_path: Option<String>,
     #[default]
     pub whisper_model: WhisperModel,
+    pub whisper_language: Option<WhisperLanguage>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

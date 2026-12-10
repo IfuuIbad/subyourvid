@@ -28,11 +28,13 @@ describe('i18n dictionaries', () => {
         }
     });
 
-    it('have a preset.<id> key for every built-in style preset', () => {
+    it('has a label and description key for every built-in style preset in both locales', () => {
         for (const preset of builtinPresets()) {
-            const key = `preset.${preset.id}` as MessageKey;
-            expect(en[key], `en ${key}`).toBeTruthy();
-            expect(id[key], `id ${key}`).toBeTruthy();
+            for (const suffix of ['', '.desc']) {
+                const key = `preset.${preset.id}${suffix}` as MessageKey;
+                expect(en[key], `en ${key}`).toBeTruthy();
+                expect(id[key], `id ${key}`).toBeTruthy();
+            }
         }
     });
 });

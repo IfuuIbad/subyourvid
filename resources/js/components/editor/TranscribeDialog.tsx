@@ -7,15 +7,24 @@ import { useT } from '../../i18n';
 import { timecode } from '../../../../lib/time';
 import type { SubtitleDoc } from '../../../../lib/subtitle';
 import {
+    LANGUAGE_CHOICES,
     WHISPER_CHOICES,
     buildAcceptDoc,
     downloadCommand,
+    etaSeconds,
+    formatDuration,
+    isStalled,
+    languageLabelKey,
     openPhase,
+    phaseLabelKey,
     phaseOf,
     reviewRows,
-    stageKey,
+    showsPercent,
     startEnabled,
+    startBody,
     type Phase,
+    type LanguageChoice,
+    type ProgressSample,
     type ReviewRow,
     type TranscribeStatus,
     type WhisperChoice,
@@ -34,6 +43,7 @@ interface TranscribeDialogProps {
 export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDialogProps) {
     const t = useT();
     const [model, setModel] = useState<WhisperChoice>('small');
+    const [language, setLanguage] = useState<LanguageChoice>('auto');
     const [phase, setPhase] = useState<Phase>('pick');
     const [status, setStatus] = useState<TranscribeStatus | null>(null);
     const [loaded, setLoaded] = useState<SubtitleDoc | null>(null);
@@ -41,6 +51,8 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
     const [copied, setCopied] = useState(false);
     const [acceptError, setAcceptError] = useState(false);
     const [checked, setChecked] = useState(false);
+    const [samples, setSamples] = useState<ProgressSample[]>([]);
+    const lastProgressRef = useRef({ progress: -1, at: Date.now() });
     const inFlightRef = useRef(false);
 
     const start = async () => {
@@ -50,7 +62,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model }),
+                body: JSON.stringify(startBody(model, language)),
             });
             if (!response.ok) throw new Error(`transcribe start failed: ${response.status}`);
             setPhase('queued');
@@ -130,6 +142,16 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
         };
     }, [phase, projectId]);
 
+    // Record polled percents for the ETA rate and the stall clock.
+    useEffect(() => {
+        if (!status || (status.state !== 'queued' && status.state !== 'running')) return;
+        const now = Date.now();
+        if (status.progress !== lastProgressRef.current.progress) {
+            lastProgressRef.current = { progress: status.progress, at: now };
+        }
+        setSamples((current) => [...current.slice(-9), { at: now, progress: status.progress }]);
+    }, [status]);
+
     const setRow = (id: number, patch: Partial<ReviewRow>) =>
         setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
@@ -151,10 +173,15 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
         setStatus(null);
         setLoaded(null);
         setRows([]);
+        setSamples([]);
+        lastProgressRef.current = { progress: -1, at: Date.now() };
     };
 
     const included = rows.filter((row) => row.included).length;
     const missingModel = status?.model ?? model;
+    const running = phase === 'starting' || phase === 'queued' || phase === 'running';
+    const stalled = running && isStalled(lastProgressRef.current.at, Date.now());
+    const eta = etaSeconds(samples, status?.progress ?? 0);
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
@@ -195,6 +222,35 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                                 </label>
                             ))}
                         </fieldset>
+                        <fieldset className="mt-3">
+                            <legend className="text-xs font-medium text-muted">{t('transcribe.languageLabel')}</legend>
+                            <div className="mt-2 flex">
+                                {LANGUAGE_CHOICES.map((choice, index) => (
+                                    <label
+                                        key={choice.language}
+                                        className={[
+                                            'cursor-pointer border border-line px-3 py-1.5 text-xs hover:border-accent',
+                                            index > 0 && '-ml-px',
+                                            language === choice.language
+                                                ? 'relative z-10 border-accent bg-accent/10 text-accent'
+                                                : 'text-muted',
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' ')}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="whisper-language"
+                                            value={choice.language}
+                                            checked={language === choice.language}
+                                            onChange={() => setLanguage(choice.language)}
+                                            className="sr-only"
+                                        />
+                                        {t(choice.labelKey)}
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
                         <button
                             type="button"
                             onClick={start}
@@ -206,18 +262,49 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                     </>
                 )}
 
-                {(phase === 'starting' || phase === 'queued' || phase === 'running') && (
-                    <div className="mt-4 flex items-center gap-2">
-                        <span
-                            className="h-3 w-3 animate-spin rounded-full border border-muted border-t-accent"
-                            aria-hidden
-                        />
-                        <span className="text-xs text-muted">{t(stageKey(phase))}</span>
-                        {status && (
+                {running && (
+                    <div className="mt-4 space-y-2">
+                        <div className="flex items-center gap-2">
+                            <span
+                                className="h-3 w-3 animate-spin rounded-full border border-muted border-t-accent"
+                                aria-hidden
+                            />
                             <span className="text-xs text-muted">
-                                {t('transcribe.progress', { percent: status.progress })}
+                                {t(phaseLabelKey(status, phase))}
+                                {showsPercent(status) && !stalled && status
+                                    ? ` ${t('transcribe.progress', { percent: status.progress })}`
+                                    : ''}
                             </span>
-                        )}
+                            {stalled && (
+                                <span className="ml-auto text-xs text-muted">
+                                    {t('transcribe.elapsed', {
+                                        time: formatDuration((Date.now() - lastProgressRef.current.at) / 1000),
+                                    })}
+                                </span>
+                            )}
+                            {!stalled && eta !== null && (
+                                <span className="ml-auto text-xs text-muted">
+                                    {t('transcribe.eta', { time: formatDuration(eta) })}
+                                </span>
+                            )}
+                        </div>
+                        <div
+                            role="progressbar"
+                            aria-label={t('transcribe.title')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            {...(status && !stalled ? { 'aria-valuenow': status.progress } : {})}
+                            className="h-1 w-full overflow-hidden rounded-full border border-line bg-surface"
+                        >
+                            {status && !stalled ? (
+                                <div
+                                    className="h-full bg-accent transition-all duration-500"
+                                    style={{ width: `${status.progress}%` }}
+                                />
+                            ) : (
+                                <div className="h-full w-full animate-pulse bg-accent/40" />
+                            )}
+                        </div>
                     </div>
                 )}
 
@@ -225,6 +312,9 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                     <>
                         <h3 className="mt-3 text-xs font-medium">{t('transcribe.reviewTitle')}</h3>
                         <p className="mt-1 text-xs text-muted">{t('transcribe.reviewHint')}</p>
+                        <p className="mt-1 text-xs text-muted">
+                            {t('transcribe.languageLabel')}: {t(languageLabelKey(status?.language ?? language))}
+                        </p>
                         <ul className="mt-2 min-h-0 grow overflow-y-auto border-y border-line">
                             {rows.map((row, index) => (
                                 <li
@@ -282,8 +372,13 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
 
                 {phase === 'failed' && (
                     <div className="mt-4 space-y-2">
-                        <p className="text-xs text-muted">{t('transcribe.stage.error')}</p>
-                        {status?.error && <p className="text-xs text-muted">{status.error}</p>}
+                        <p className="text-sm font-medium text-ink">{t('transcribe.stage.error')}</p>
+                        <p className="text-xs text-muted">{t('error.transcribeFailed')}</p>
+                        {status?.error && (
+                            <p className="font-mono text-[10px] text-muted">
+                                {t('error.detail')}: {status.error}
+                            </p>
+                        )}
                         <button
                             type="button"
                             onClick={start}

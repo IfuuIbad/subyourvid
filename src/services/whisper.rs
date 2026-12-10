@@ -5,13 +5,16 @@
 //! clip via `POST /api/projects`, then `POST /api/projects/{id}/transcribe`
 //! `{"model":"small"}` and poll `GET /api/projects/{id}/transcribe` until `done`.
 
+use std::ffi::OsString;
 use std::path::Path;
-use std::process::Command;
 use std::str::FromStr;
 
 use laravel::console::clap;
 use laravel::prelude::*;
+use laravel::process::{OutputKind, Process, RunningProcess};
+use laravel::stream::StreamExt;
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::config::services::Whisper;
 use crate::support::subtitle::document::SubtitleDocument;
@@ -67,6 +70,39 @@ impl FromStr for WhisperModel {
     }
 }
 
+/// Language pinned for the run; `Auto` keeps whisper.cpp's own detection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum WhisperLanguage {
+    #[default]
+    Auto,
+    Id,
+    En,
+}
+
+impl WhisperLanguage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WhisperLanguage::Auto => "auto",
+            WhisperLanguage::Id => "id",
+            WhisperLanguage::En => "en",
+        }
+    }
+}
+
+impl FromStr for WhisperLanguage {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "auto" => Ok(Self::Auto),
+            "id" => Ok(Self::Id),
+            "en" => Ok(Self::En),
+            _ => Err(format!("unknown language `{name}`; expected auto, id, or en")),
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WhisperError {
     #[error("whisper.cpp failed: {0}")]
@@ -90,30 +126,55 @@ pub struct Segment {
 }
 
 /// whisper.cpp only reads 16 kHz mono wav, so pull that track out of the source first.
-pub fn extract_wav(video: &Path, wav: &Path) -> Result<(), WhisperError> {
+pub async fn extract_wav(video: &Path, wav: &Path) -> Result<(), WhisperError> {
     std::fs::create_dir_all(wav.parent().unwrap())?;
-    let output = Command::new("ffmpeg")
-        .args(["-y", "-hide_banner", "-loglevel", "error"])
-        .arg("-i")
-        .arg(video)
-        .args(["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
-        .arg(wav)
-        .output()?;
-    if !output.status.success() {
+    let args: Vec<OsString> = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        video.to_str().unwrap_or_default(),
+        "-vn",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        wav.to_str().unwrap_or_default(),
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    // forever(): long sources extract past the 60s default and the job's own
+    // timeout already bounds the run.
+    let result = Process::new(args)
+        .forever()
+        .run()
+        .await
+        .map_err(|error| WhisperError::Process(error.to_string()))?;
+    if !result.successful() {
         return Err(WhisperError::Process(format!(
             "ffmpeg could not extract audio: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            result.error_output().trim()
         )));
     }
     Ok(())
 }
 
-/// Runs whisper.cpp on the wav and returns one segment per spoken line.
-pub fn transcribe(
+/// Runs whisper.cpp on the wav and returns one segment per spoken line,
+/// forwarding every `progress = N%` percent its stderr emits to `progress` as
+/// the lines arrive. Streamed via the process API rather than `.output()` so
+/// the job can persist live percent; the sender is dropped when the run ends.
+pub async fn transcribe(
     config: &Whisper,
     model: WhisperModel,
+    language: WhisperLanguage,
     audio: &Path,
     fps: &Fps,
+    progress: UnboundedSender<f32>,
 ) -> Result<Vec<Segment>, WhisperError> {
     let model_file = Path::new(&config.models_dir).join(model.file_name());
     if !model_file.exists() {
@@ -121,22 +182,91 @@ pub fn transcribe(
     }
     // whisper.cpp only writes JSON to `<base>.json`, never stdout.
     let out_base = audio.with_extension("");
-    let output = Command::new(&config.bin)
-        .arg("-m")
-        .arg(&model_file)
-        .arg("-f")
-        .arg(audio)
-        // -ojf: full JSON whose token timings stay raw for future karaoke.
-        .args(["-oj", "-ojf"])
-        .arg("-of")
-        .arg(&out_base)
-        .output()?;
-    if !output.status.success() {
-        return Err(WhisperError::Process(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
+    let mut run = Process::new(args(config, &model_file, language, audio, &out_base))
+        .forever()
+        .start()
+        .map_err(|error| WhisperError::Process(error.to_string()))?;
+    stream_progress(&mut run, &progress).await;
+    let result = run
+        .wait()
+        .await
+        .map_err(|error| WhisperError::Process(error.to_string()))?;
+    if !result.successful() {
+        return Err(WhisperError::Process(result.error_output().trim().to_string()));
     }
     parse_cues(&std::fs::read(out_base.with_extension("json"))?, fps)
+}
+
+/// `Auto` omits `--language` entirely so whisper.cpp runs its own detection.
+fn args(
+    config: &Whisper,
+    model_file: &Path,
+    language: WhisperLanguage,
+    audio: &Path,
+    out_base: &Path,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        config.bin.as_str(),
+        "-m",
+        model_file.to_str().unwrap_or_default(),
+        "-f",
+        audio.to_str().unwrap_or_default(),
+        // -pp prints `progress = N%` on stderr (off by default); -oj: full
+        // JSON; -ojf keeps raw token timings for future karaoke.
+        "-pp",
+        "-oj",
+        "-ojf",
+        "-of",
+        out_base.to_str().unwrap_or_default(),
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    if language != WhisperLanguage::Auto {
+        args.push("--language".into());
+        args.push(language.as_str().into());
+    }
+    args
+}
+
+/// Drains stderr into `progress`, buffering across chunks since one chunk may
+/// span partial or multiple lines. whisper.cpp emits `progress = X.Y%` lines
+/// (with `\r` padding) while decoding and nothing recognizable on old builds.
+async fn stream_progress(run: &mut RunningProcess, progress: &UnboundedSender<f32>) {
+    let mut chunks = run.chunks();
+    let mut pending = String::new();
+    while let Some(output) = chunks.next().await {
+        if output.kind() != OutputKind::Stderr {
+            continue;
+        }
+        pending.push_str(&output.text());
+        while let Some(end) = pending.find('\n') {
+            let line: String = pending.drain(..=end).collect();
+            if let Some(percent) = parse_progress_line(&line) {
+                let _ = progress.send(percent);
+            }
+        }
+    }
+    if let Some(percent) = parse_progress_line(&pending) {
+        let _ = progress.send(percent);
+    }
+}
+
+/// Parses one stderr line into a 0-100 percent when it carries whisper
+/// progress; tolerant of spacing, decimals, and `\r` line padding.
+pub fn parse_progress_line(line: &str) -> Option<f32> {
+    let keyword = "progress";
+    let (at, _) = line.rmatch_indices(keyword).find(|(at, _)| {
+        line[..*at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| !before.is_alphanumeric() && before != '_')
+    })?;
+    let value = line[at + keyword.len()..].trim_start();
+    let value = value.strip_prefix('=')?.trim_start();
+    let digits: String = value.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let percent: f32 = digits.parse().ok()?;
+    (0.0..=100.0).contains(&percent).then_some(percent)
 }
 
 #[derive(Debug, Deserialize)]
@@ -342,5 +472,94 @@ mod tests {
         };
 
         assert_eq!(split_segment(&segment, &fps), vec![segment]);
+    }
+
+    fn args_for(language: WhisperLanguage) -> Vec<String> {
+        let config = Whisper {
+            bin: "whisper-cli".to_string(),
+            models_dir: "models".to_string(),
+        };
+        args(
+            &config,
+            Path::new("models/ggml-small.bin"),
+            language,
+            Path::new("audio.wav"),
+            Path::new("audio"),
+        )
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+    }
+
+    #[test]
+    fn forces_the_selected_language_flag() {
+        assert_eq!(
+            args_for(WhisperLanguage::Id)
+                .windows(2)
+                .find(|pair| pair[0] == "--language"),
+            Some(&["--language".to_string(), "id".to_string()][..])
+        );
+        assert_eq!(
+            args_for(WhisperLanguage::En)
+                .windows(2)
+                .find(|pair| pair[0] == "--language"),
+            Some(&["--language".to_string(), "en".to_string()][..])
+        );
+    }
+
+    #[test]
+    fn omits_the_language_flag_for_auto_detection() {
+        assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--language"));
+    }
+
+    #[test]
+    fn requests_progress_lines_from_the_cli() {
+        // -pp is off by default: without it whisper prints no `progress = N%` lines at all.
+        assert!(args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "-pp"));
+    }
+
+    // Trimmed copy of whisper-cli v1.7 stderr while decoding: progress lines are
+    // `\r`-padded and mix integer and decimal percents.
+    const PROGRESS_STDERR: &str = "\
+whisper_init_from_file_with_params_no_state: loading model from 'models/ggml-small.bin'\n\
+whisper_model_load: n_layers = 24\n\
+\rprogress = 0%\n\
+\rprogress = 12.5%\n\
+whisper_print_segment_callback: [00:00:01.000 --> 00:00:02.000]  Hello\n\
+\rprogress =   47%\n\
+\rprogress = 100.0%\n";
+
+    #[test]
+    fn parses_every_progress_percent_from_captured_stderr() {
+        let percents: Vec<f32> = PROGRESS_STDERR.lines().filter_map(parse_progress_line).collect();
+
+        assert_eq!(percents, vec![0.0, 12.5, 47.0, 100.0]);
+    }
+
+    #[test]
+    fn ignores_lines_that_are_not_progress() {
+        for line in [
+            "whisper_model_load: n_layers = 24",
+            "load_progress = 5%",
+            "progress",
+            "progress =",
+            "progress = %",
+            "progress = 1.2.3%",
+            "progress = 150%",
+            "",
+        ] {
+            assert_eq!(parse_progress_line(line), None, "line: {line:?}");
+        }
+    }
+
+    #[test]
+    fn falls_back_to_no_progress_for_an_older_silent_binary() {
+        // Older builds print load logs only — the UI must fall back to
+        // indeterminate instead of inventing a percent.
+        let silent = "\
+whisper_init_from_file_with_params_no_state: loading model from 'ggml-base.bin'\n\
+whisper_backend_init: WHISPER_COREML = 0\n\
+main: processing audio.wav\n";
+        assert!(silent.lines().all(|line| parse_progress_line(line).is_none()));
     }
 }

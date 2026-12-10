@@ -2,14 +2,23 @@ import { describe, expect, it } from 'vitest';
 
 import { DOCUMENT_VERSION, newDoc, toJson, type SubtitleDoc } from '../../../lib/subtitle';
 import {
+    LANGUAGE_CHOICES,
+    STALL_MS,
     WHISPER_CHOICES,
     buildAcceptDoc,
     downloadCommand,
+    etaSeconds,
+    formatDuration,
+    isStalled,
     isMissingModelError,
+    languageLabelKey,
     openPhase,
+    phaseLabelKey,
     phaseOf,
     reviewRows,
+    showsPercent,
     stageKey,
+    startBody,
     startEnabled,
     type TranscribeStatus,
 } from './transcribe';
@@ -88,6 +97,27 @@ describe('model picker choices', () => {
     });
 });
 
+describe('language picker choices', () => {
+    it('defaults to auto and lists Indonesia and English', () => {
+        expect(LANGUAGE_CHOICES[0].language).toBe('auto');
+        expect(LANGUAGE_CHOICES.map((choice) => choice.language)).toEqual(['auto', 'id', 'en']);
+        for (const choice of LANGUAGE_CHOICES) expect(choice.labelKey).toMatch(/^transcribe\.language\./);
+    });
+
+    it('builds the start request args from the picked model and language', () => {
+        expect(startBody('small', 'id')).toEqual({ model: 'small', language: 'id' });
+        expect(startBody('base', 'auto')).toEqual({ model: 'base', language: 'auto' });
+    });
+
+    it('maps the run language to a label key, falling back to auto', () => {
+        expect(languageLabelKey('auto')).toBe('transcribe.language.auto');
+        expect(languageLabelKey('id')).toBe('transcribe.language.id');
+        expect(languageLabelKey('en')).toBe('transcribe.language.en');
+        expect(languageLabelKey(undefined)).toBe('transcribe.language.auto');
+        expect(languageLabelKey('fr')).toBe('transcribe.language.auto');
+    });
+});
+
 describe('accept flow', () => {
     function fixture(): SubtitleDoc {
         const doc = newDoc(FPS);
@@ -130,5 +160,60 @@ describe('accept flow', () => {
         const loaded = fixture();
         const rows = reviewRows(loaded).map((row) => ({ ...row, included: false, text: 'junk' }));
         expect(toJson(buildAcceptDoc(loaded, rows)).cues).toEqual([]);
+    });
+});
+
+describe('live progress display', () => {
+    function phased(phase: TranscribeStatus['phase'], progress: number): TranscribeStatus {
+        return { state: 'running', progress, model: 'small', phase };
+    }
+
+    it('labels each pipeline phase and falls back to the coarse stage text', () => {
+        expect(phaseLabelKey(phased('extracting', 3), 'running')).toBe('transcribe.phase.extracting');
+        expect(phaseLabelKey(phased('transcribing', 43), 'running')).toBe('transcribe.phase.transcribing');
+        expect(phaseLabelKey(phased('parsing', 97), 'running')).toBe('transcribe.phase.parsing');
+        expect(phaseLabelKey(status('running', 25), 'running')).toBe('transcribe.stage.running');
+        expect(phaseLabelKey(null, 'queued')).toBe('transcribe.stage.queued');
+    });
+
+    it('shows the percent only while whisper reports one', () => {
+        expect(showsPercent(phased('transcribing', 43))).toBe(true);
+        expect(showsPercent(phased('extracting', 3))).toBe(false);
+        expect(showsPercent(phased('parsing', 97))).toBe(false);
+        expect(showsPercent(status('running', 25))).toBe(true);
+        expect(showsPercent(status('queued', 0))).toBe(false);
+        expect(showsPercent(null)).toBe(false);
+    });
+
+    it('flags a bar frozen for 30 seconds as stalled', () => {
+        expect(isStalled(1_000, 1_000 + STALL_MS - 1)).toBe(false);
+        expect(isStalled(1_000, 1_000 + STALL_MS)).toBe(true);
+        expect(isStalled(1_000, 1_000 + STALL_MS + 5_000)).toBe(true);
+    });
+
+    it('estimates the remaining time from the rolling progress rate', () => {
+        const samples = [
+            { at: 0, progress: 20 },
+            { at: 10_000, progress: 30 },
+            { at: 20_000, progress: 40 },
+        ];
+        expect(etaSeconds(samples, 40)).toBe(60);
+        expect(etaSeconds(samples, 100)).toBeNull();
+        expect(etaSeconds([{ at: 0, progress: 40 }], 40)).toBeNull();
+        expect(
+            etaSeconds(
+                [
+                    { at: 0, progress: 40 },
+                    { at: 10_000, progress: 40 },
+                ],
+                40,
+            ),
+        ).toBeNull();
+    });
+
+    it('formats durations for the eta and elapsed labels', () => {
+        expect(formatDuration(7)).toBe('7s');
+        expect(formatDuration(125)).toBe('2m 05s');
+        expect(formatDuration(3_720)).toBe('1h 2m');
     });
 });

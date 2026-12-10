@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { intlLocale, useT } from '../i18n';
+import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { loadProjects } from '../lib/projectApi';
 import type { Project } from '../types/editor';
@@ -13,11 +14,13 @@ function UploadDropzone() {
     const t = useT();
     const [dragging, setDragging] = useState(false);
     const [progress, setProgress] = useState<number | null>(null);
-    const [failed, setFailed] = useState(false);
+    const [failStatus, setFailStatus] = useState<number | null | undefined>(undefined);
+    const lastFileRef = useRef<File | null>(null);
 
     // XHR instead of fetch: only its upload events carry progress.
     const upload = (file: File) => {
-        setFailed(false);
+        lastFileRef.current = file;
+        setFailStatus(undefined);
         const request = new XMLHttpRequest();
         request.open('POST', '/api/projects');
         request.upload.onprogress = (event) => {
@@ -32,14 +35,14 @@ function UploadDropzone() {
             }
             if (request.status !== 201 || typeof created.id !== 'number') {
                 setProgress(null);
-                setFailed(true);
+                setFailStatus(request.status);
                 return;
             }
             router.visit(`/editor?project=${created.id}`);
         };
         request.onerror = () => {
             setProgress(null);
-            setFailed(true);
+            setFailStatus(null);
         };
         const form = new FormData();
         form.append('video', file);
@@ -77,7 +80,26 @@ function UploadDropzone() {
                 <>
                     <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
                     <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
-                    {failed && <p className="text-xs text-accent">{t('dashboard.uploadError')}</p>}
+                    {failStatus !== undefined && (
+                        <div className="mt-1 space-y-1">
+                            <p className="text-xs font-medium text-red-500">{t('dashboard.uploadError')}</p>
+                            <p className="text-xs text-muted">{t(failureKey(failStatus))}</p>
+                            {lastFileRef.current && (
+                                <button
+                                    type="button"
+                                    onClick={(event) => {
+                                        // inside the label: don't re-open the file picker
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        upload(lastFileRef.current!);
+                                    }}
+                                    className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                >
+                                    {t('dashboard.uploadRetry')}
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </>
             ) : (
                 <>
@@ -93,21 +115,28 @@ function UploadDropzone() {
 
 export default function Dashboard() {
     const t = useT();
-    const [projects, setProjects] = useState<Project[] | null>(null);
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
+    const [reloadTick, setReloadTick] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
+        setLoadState('loading');
         loadProjects()
             .then((loaded) => {
-                if (!cancelled) setProjects(loaded);
+                if (cancelled) return;
+                setProjects(loaded);
+                setLoadState('ready');
             })
             .catch(() => {
-                if (!cancelled) setProjects([]);
+                if (cancelled) return;
+                setProjects([]);
+                setLoadState('error');
             });
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [reloadTick]);
 
     return (
         <>
@@ -128,33 +157,67 @@ export default function Dashboard() {
                     <div className="flex items-baseline justify-between">
                         <h1 className="text-xl font-medium">{t('dashboard.title')}</h1>
                         <p className="text-xs text-muted">
-                            {t('dashboard.count', { count: formatNumber(projects?.length ?? 0, intlLocale()) })}
+                            {loadState === 'loading'
+                                ? t('dashboard.loading')
+                                : loadState === 'ready'
+                                  ? t('dashboard.count', { count: formatNumber(projects.length, intlLocale()) })
+                                  : ''}
                         </p>
                     </div>
 
                     <UploadDropzone />
 
-                    {projects !== null && projects.length === 0 && (
-                        <p className="rounded-md border border-dashed border-line px-6 py-10 text-center text-sm text-muted">
-                            {t('dashboard.empty')}
-                        </p>
+                    {loadState === 'loading' && (
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
+                            {[0, 1, 2].map((index) => (
+                                <div
+                                    key={index}
+                                    className="h-20 animate-pulse rounded-md border border-line bg-panel/60"
+                                />
+                            ))}
+                        </div>
                     )}
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {(projects ?? []).map((project) => (
-                            <Link
-                                key={project.id}
-                                href={`/editor?project=${project.id}`}
-                                className="group rounded-md border border-line bg-panel p-4 hover:border-accent"
+
+                    {loadState === 'error' && (
+                        <div className="space-y-2 rounded-md border border-line px-6 py-8 text-center">
+                            <p className="text-sm font-medium text-ink">{t('dashboard.loadError')}</p>
+                            <button
+                                type="button"
+                                onClick={() => setReloadTick((tick) => tick + 1)}
+                                className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
                             >
-                                <h2 className="text-sm font-medium group-hover:text-accent">{project.name}</h2>
-                                <p className="mt-2 text-xs text-muted">
-                                    {formatTimeShort(toSeconds(project.fps, project.durationFrames))} · {project.width}×
-                                    {project.height}
-                                </p>
-                                <p className="mt-1 text-xs text-muted">{formatDate(project.createdAt, intlLocale())}</p>
-                            </Link>
-                        ))}
-                    </div>
+                                {t('error.retry')}
+                            </button>
+                        </div>
+                    )}
+
+                    {loadState === 'ready' && projects.length === 0 && (
+                        <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
+                            <p className="text-sm font-medium text-ink">{t('dashboard.emptyTitle')}</p>
+                            <p className="mt-1 text-xs text-muted">{t('dashboard.emptyHint')}</p>
+                        </div>
+                    )}
+
+                    {loadState === 'ready' && projects.length > 0 && (
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {projects.map((project) => (
+                                <Link
+                                    key={project.id}
+                                    href={`/editor?project=${project.id}`}
+                                    className="group rounded-md border border-line bg-panel p-4 hover:border-accent"
+                                >
+                                    <h2 className="text-sm font-medium group-hover:text-accent">{project.name}</h2>
+                                    <p className="mt-2 text-xs text-muted">
+                                        {formatTimeShort(toSeconds(project.fps, project.durationFrames))} ·{' '}
+                                        {project.width}×{project.height}
+                                    </p>
+                                    <p className="mt-1 text-xs text-muted">
+                                        {formatDate(project.createdAt, intlLocale())}
+                                    </p>
+                                </Link>
+                            ))}
+                        </div>
+                    )}
                 </main>
             </div>
         </>

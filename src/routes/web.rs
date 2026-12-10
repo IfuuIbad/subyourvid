@@ -1,9 +1,9 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, editor, welcome};
+use crate::http::handlers::{dashboard, editor};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.get("/", async || Redirect::to("/dashboard"));
     route.get("/dashboard", dashboard::show);
     route.get("/editor", editor::show);
 

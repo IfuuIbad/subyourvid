@@ -10,8 +10,9 @@ import {
 } from 'react';
 
 import { useT } from '../../i18n';
+import { karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
 import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
-import { resolve, rgbaToCss, type CueStyle, type TextStyle } from '../../../../lib/style';
+import { resolve, rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
 import type { Cue, Project } from '../../types/editor';
 
 interface Props {
@@ -235,7 +236,8 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
 
 // Canvas mirror of the Rust ASS renderer (src/support/subtitle/ass.rs): sizes
 // scale from the 1080-height reference, per-cue overrides resolve against the
-// base style, \fad modulates alpha over cue time, glow draws via shadowBlur.
+// base style, \fad modulates alpha over cue time, glow draws via shadowBlur,
+// and lib/effects.ts reproduces the motion-effect ASS tag timelines.
 function drawOverlay(
     canvas: HTMLCanvasElement,
     frame: number,
@@ -269,14 +271,14 @@ function drawOverlay(
     const marginH = 20 * scale;
     const outline = Math.max(0, style.outlineWidth * scale);
 
-    // Mirrors ass.rs effect_prefix: per type, the strongest effect wins.
+    // Mirrors ass.rs fade_glow: per type, the strongest effect wins.
     let fadeInMs = 0;
     let fadeOutMs = 0;
     let glow = 0;
     for (const effect of style.effects) {
         if (effect.type === 'fadeIn') fadeInMs = Math.max(fadeInMs, effect.ms);
         else if (effect.type === 'fadeOut') fadeOutMs = Math.max(fadeOutMs, effect.ms);
-        else glow = Math.max(glow, effect.strength);
+        else if (effect.type === 'glow') glow = Math.max(glow, effect.strength);
     }
 
     // ASS \fad semantics: linear alpha ramp over the first/last N cue ms.
@@ -285,7 +287,12 @@ function drawOverlay(
     let alpha = 1;
     if (fadeInMs > 0) alpha = Math.min(alpha, elapsedMs / fadeInMs);
     if (fadeOutMs > 0) alpha = Math.min(alpha, (cueMs - elapsedMs) / fadeOutMs);
-    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+
+    // Motion effect timeline (shake/pop/wobble/karaoke/blink), one per cue.
+    const motion = motionEffect(style.effects);
+    const transform = transformAt(style.effects, elapsedMs, cueMs, fps);
+    if (transform.alpha === 0) return;
+    ctx.globalAlpha = Math.min(1, Math.max(0, alpha)) * transform.alpha;
 
     const align = style.alignment;
     ctx.textAlign = align.endsWith('Left') ? 'left' : align.endsWith('Right') ? 'right' : 'center';
@@ -293,45 +300,115 @@ function drawOverlay(
     const x = align.endsWith('Left') ? marginH : align.endsWith('Right') ? width - marginH : width / 2;
     const y = align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV;
 
+    ctx.save();
+    ctx.translate(transform.dx * scale, transform.dy * scale);
+    if (transform.rotation !== 0 || transform.scale !== 1) {
+        ctx.translate(x, y);
+        ctx.rotate((transform.rotation * Math.PI) / 180);
+        ctx.scale(transform.scale, transform.scale);
+        ctx.translate(-x, -y);
+    }
+
     ctx.font = `${style.italic ? 'italic ' : ''}${style.bold ? '700' : '400'} ${fontSize}px ${style.fontFamily}`;
 
-    const lines = cue.text.split('\n');
+    const lines = cue.text.replace(/\r\n/g, '\n').split('\n');
     const lineHeight = fontSize * 1.2;
     const lineY = (index: number): number => {
         if (ctx.textBaseline === 'top') return y + index * lineHeight;
         if (ctx.textBaseline === 'bottom') return y - (lines.length - 1 - index) * lineHeight;
         return y + (index - (lines.length - 1) / 2) * lineHeight;
     };
+    const karaokeLines = motion?.type === 'karaoke' ? karaokeWords(cue.text, elapsedMs, cueMs) : null;
 
     lines.forEach((line, index) => {
         const ly = lineY(index);
-        // Back color as ASS shadow at outline/2 distance.
-        if (outline > 0) {
-            ctx.shadowColor = rgbaToCss(style.backColor);
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetX = outline / 2;
-            ctx.shadowOffsetY = outline / 2;
-            ctx.fillStyle = rgbaToCss(style.primaryColor);
-            ctx.fillText(line, x, ly);
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 0;
+        if (karaokeLines) {
+            drawKaraokeLine(ctx, karaokeLines[index] ?? [], x, ly, fontSize, style, outline, glow, scale);
+        } else {
+            paintText(ctx, line, x, ly, style.primaryColor, style, outline, glow, scale);
         }
-        // shortcut: shadowBlur approximates ASS \blur at strength*10*scale; upgrade once export blur matches.
-        if (glow > 0) {
-            ctx.shadowColor = rgbaToCss(style.primaryColor);
-            ctx.shadowBlur = glow * 10 * scale;
-            ctx.fillStyle = rgbaToCss(style.primaryColor);
-            ctx.fillText(line, x, ly);
-            ctx.shadowBlur = 0;
-        }
-        if (outline > 0) {
-            ctx.lineWidth = outline * 2;
-            ctx.lineJoin = 'round';
-            ctx.strokeStyle = rgbaToCss(style.outlineColor);
-            ctx.strokeText(line, x, ly);
-        }
-        ctx.fillStyle = rgbaToCss(style.primaryColor);
-        ctx.fillText(line, x, ly);
     });
+    ctx.restore();
     ctx.globalAlpha = 1;
+}
+
+// Paints one text run the way libass composites it: back color as ASS shadow at
+// outline/2 distance, outline stroke, then the fill.
+function paintText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    fill: Rgba,
+    style: TextStyle,
+    outline: number,
+    glow: number,
+    scale: number,
+) {
+    if (outline > 0) {
+        ctx.shadowColor = rgbaToCss(style.backColor);
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetX = outline / 2;
+        ctx.shadowOffsetY = outline / 2;
+        ctx.fillStyle = rgbaToCss(fill);
+        ctx.fillText(text, x, y);
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
+    }
+    // shortcut: shadowBlur approximates ASS \blur at strength*10*scale; upgrade once export blur matches.
+    if (glow > 0) {
+        ctx.shadowColor = rgbaToCss(fill);
+        ctx.shadowBlur = glow * 10 * scale;
+        ctx.fillStyle = rgbaToCss(fill);
+        ctx.fillText(text, x, y);
+        ctx.shadowBlur = 0;
+    }
+    if (outline > 0) {
+        ctx.lineWidth = outline * 2;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = rgbaToCss(style.outlineColor);
+        ctx.strokeText(text, x, y);
+    }
+    ctx.fillStyle = rgbaToCss(fill);
+    ctx.fillText(text, x, y);
+}
+
+// Word-by-word \kf sweep: un-sung words render at half the primary alpha (the
+// ASS SecondaryColour), the fill wipes left to right within each word.
+function drawKaraokeLine(
+    ctx: CanvasRenderingContext2D,
+    words: KaraokeWord[],
+    x: number,
+    y: number,
+    fontSize: number,
+    style: TextStyle,
+    outline: number,
+    glow: number,
+    scale: number,
+) {
+    if (words.length === 0) return;
+    const dim: Rgba = { ...style.primaryColor, alpha: style.primaryColor.alpha / 2 };
+    const space = ctx.measureText(' ').width;
+    const widths = words.map((entry) => ctx.measureText(entry.word).width);
+    const total = widths.reduce((sum, width) => sum + width, 0) + space * (words.length - 1);
+    const left = ctx.textAlign === 'left' ? x : ctx.textAlign === 'right' ? x - total : x - total / 2;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    let cursor = left;
+    words.forEach((entry, index) => {
+        const width = widths[index];
+        paintText(ctx, entry.word, cursor, y, dim, style, outline, glow, scale);
+        if (entry.filled > 0) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(cursor - 1, y - fontSize * 2, width * entry.filled + 2, fontSize * 4);
+            ctx.clip();
+            ctx.fillStyle = rgbaToCss(style.primaryColor);
+            ctx.fillText(entry.word, cursor, y);
+            ctx.restore();
+        }
+        cursor += width + space;
+    });
+    ctx.restore();
 }

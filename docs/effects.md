@@ -1,0 +1,55 @@
+# Subtitle effects
+
+Per-cue visual effects (`Effect` in `src/support/subtitle/style.rs`, mirrored by
+`lib/style.ts`). Fade in/out and glow combine freely with everything; the
+animated effects (shake, pop, wobble, karaoke, blink) allow **one per cue** —
+`ass.rs` renders the first and the style panel enforces single selection.
+Richer combos come from preset color/outline pairing, not stacked effects.
+
+## Effect table
+
+| Effect  | JSON                                | Params          | ASS tags (burn-in)                                                    | Preview (`lib/effects.ts`)                       |
+|---------|-------------------------------------|-----------------|-----------------------------------------------------------------------|--------------------------------------------------|
+| Fade in | `{"type":"fadeIn","ms":200}`        | `ms`            | `\fad(ms,0)`                                                          | linear alpha ramp over the first `ms`            |
+| Fade out| `{"type":"fadeOut","ms":200}`       | `ms`            | `\fad(0,ms)`                                                          | linear alpha ramp over the last `ms`             |
+| Glow    | `{"type":"glow","strength":1.5}`    | `strength` 0–10 | `\blur<strength>`                                                     | shadowBlur ≈ `strength * 10 * scale`             |
+| Shake   | `{"type":"shake","intensity":1}`    | `intensity` 0.5–2 | chained `\pos` Dialogue segments, one per 3-frame half-cycle, offset ±(2·intensity)px (clamped ±4px), diagonal | step offsets, same amplitude and half-cycle      |
+| Pop     | `{"type":"pop"}`                    | —               | `\t(0,<2f>,\fscx118\fscy118)\t(<2f>,<5f>,\fscx100\fscy100)`           | scale 1 → 1.18 → 1                               |
+| Wobble  | `{"type":"wobble"}`                 | —               | `\frz0` + chained `\t` ramps to `±\frz4` every 5 frames               | rotation ramps between ±4°                       |
+| Karaoke | `{"type":"karaoke"}`                | —               | `{\kf<n>}` before each word, char-weighted durations                  | word fill sweep, un-sung words at half alpha      |
+| Blink   | `{"type":"blink"}`                  | —               | `\alpha&H00&` + `\t(t,t,\alpha&HFF&)` jumps every 15 frames           | alpha 0/1 steps, visible first                    |
+
+## Timing rules (NTSC-safe)
+
+All internal effect timing is whole-frame counts at the document fps
+(`frame_ms` in `src/support/subtitle/ass.rs`, `frameMs` in `lib/effects.ts`).
+Shared constants — keep both sides in sync:
+
+| Constant | Frames | ≈ ms at 29.97 |
+|----------|--------|----------------|
+| shake half-cycle | 3 | 100 (≈10 half-cycles/sec) |
+| pop rise / total | 2 / 5 | 67 / 167 |
+| wobble half-cycle | 5 | 167 |
+| blink half-period | 15 | 500 |
+
+Golden tests assert every emitted `\t` span round-trips to a whole frame at
+30000/1001 (no sub-frame durations at NTSC rates).
+
+## libass quirks (verified against ffmpeg 8 / libass 0.17.5)
+
+- `\t(\pos)` is **ignored** by libass. Shake therefore emits chained `\pos`
+  Dialogue segments (one per 3-frame half-cycle, same style) instead of
+  transform tags. Fade in/out is re-timed per segment as a linear `\t(\alpha)`
+  ramp — piecewise-linear equals the `\fad` curve exactly; `\fad` itself would
+  restart on every segment.
+- `\t(t,t,...)` with equal bounds is an instant jump — used by blink.
+- `\fscx`/`\fscy`, `\frz`, `\alpha`, `\kf` transform/animate normally.
+
+## Karaoke colours
+
+`style_line` sets `SecondaryColour` to the primary colour at half alpha.
+Un-sung words render in `SecondaryColour`; the `\kf` sweep fills
+`PrimaryColour` left→right over each word's duration. Word durations are
+char-weighted centiseconds (floor of cumulative weights; the last word takes
+the remainder so they sum to the cue length). The canvas preview mirrors both
+the colour rule and the duration math.

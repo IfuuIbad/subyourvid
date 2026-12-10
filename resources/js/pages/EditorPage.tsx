@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 
 import { CheatSheet } from '../components/CheatSheet';
+import { FirstRunHint } from '../components/FirstRunHint';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -14,6 +15,7 @@ import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
 import { useT } from '../i18n';
 import { handleEditorKey, type LayerEdge, type PlayerActions, type Tool } from '../lib/editorKeys';
+import { dismissHint, isHintDismissed } from '../lib/hint';
 import { clamp, defaultPanelSizes, readPanelSizes, savePanelSizes, type PanelSizes } from '../lib/panels';
 import {
     createDoc,
@@ -68,6 +70,7 @@ function EditorShell({ project }: { project: Project }) {
     const [baseStyle, setBaseStyle] = useState<TextStyle>(defaultTextStyle());
     const [styleScope, setStyleScope] = useState<StyleScope>('base');
     const [showTranscribe, setShowTranscribe] = useState(false);
+    const [showHint, setShowHint] = useState(false);
 
     const [doc, setDoc] = useState<EditorDoc>(() => createDoc(project.durationFrames));
     const [history, setHistory] = useState<UndoStack<EditorDoc>>(emptyStack<EditorDoc>);
@@ -273,6 +276,11 @@ function EditorShell({ project }: { project: Project }) {
 
     useEffect(() => {
         setSizes(readPanelSizes());
+    }, []);
+
+    // First-run quick-start strip; dismissed state persists per browser.
+    useEffect(() => {
+        setShowHint(!isHintDismissed());
     }, []);
 
     useEffect(() => {
@@ -554,6 +562,33 @@ function EditorShell({ project }: { project: Project }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [doc]);
 
+    // Failed save chip action: re-PUT the current draft immediately.
+    // Never clobber a doc that failed to load (same guard as the autosave).
+    const retrySave = () => {
+        if (lastSavedJsonRef.current === null) return;
+        const draft: SubtitleDoc = {
+            version: docMeta?.version ?? DOCUMENT_VERSION,
+            fps,
+            baseStyle,
+            cues: docRef.current.cues,
+            nextId: nextIdRef.current,
+        };
+        const payload = JSON.stringify(toJson(draft));
+        const seq = ++saveSeqRef.current;
+        setSaveState('saving');
+        saveSubtitleDoc(project.id, draft)
+            .then(() => {
+                if (seq === saveSeqRef.current) {
+                    lastSavedJsonRef.current = payload;
+                    pendingSaveRef.current = null;
+                    setSaveState('saved');
+                }
+            })
+            .catch(() => {
+                if (seq === saveSeqRef.current) setSaveState('error');
+            });
+    };
+
     return (
         <>
             <Head title={project.name} />
@@ -591,6 +626,15 @@ function EditorShell({ project }: { project: Project }) {
                     </div>
                 </header>
 
+                {showHint && (
+                    <FirstRunHint
+                        onDismiss={() => {
+                            dismissHint();
+                            setShowHint(false);
+                        }}
+                    />
+                )}
+
                 <div className="flex min-h-0 flex-1 overflow-hidden p-1">
                     <div className="flex shrink-0 flex-col gap-1" style={{ width: sizes.cueWidth }}>
                         <CueListPanel
@@ -602,6 +646,7 @@ function EditorShell({ project }: { project: Project }) {
                             overlapIds={overlapIds}
                             cueStyles={cueStyles}
                             saveState={saveState}
+                            onRetrySave={retrySave}
                             onSelect={selectCue}
                             onEditText={handleEditText}
                             onAdd={handleAddCue}
@@ -760,8 +805,27 @@ export default function EditorPage() {
     }, [projectId]);
 
     if (missing) return <EditorNotice message={t('editor.notFound')} />;
-    if (!project) return <EditorNotice message={t('editor.loading')} />;
+    if (!project) return <EditorSkeleton />;
     return <EditorShell key={project.id} project={project} />;
+}
+
+/** Boot placeholder while the project loads: header + three panel blocks. */
+function EditorSkeleton() {
+    const t = useT();
+    return (
+        <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink" aria-busy>
+            <div className="h-10 shrink-0 border-b border-line bg-panel" />
+            <div className="flex min-h-0 flex-1 gap-1 p-1">
+                <div className="h-full w-72 shrink-0 animate-pulse rounded-sm border border-line bg-panel/60" />
+                <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1">
+                    <p className="text-sm text-muted">{t('editor.loading')}</p>
+                    <div className="h-1/2 w-full animate-pulse rounded-sm border border-line bg-panel/60" />
+                    <div className="h-1/2 w-full animate-pulse rounded-sm border border-line bg-panel/60" />
+                </div>
+                <div className="h-full w-72 shrink-0 animate-pulse rounded-sm border border-line bg-panel/60" />
+            </div>
+        </div>
+    );
 }
 
 function EditorNotice({ message }: { message: string }) {
