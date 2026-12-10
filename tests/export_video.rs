@@ -5,16 +5,23 @@ use app::models::{ExportJob, ExportKind, ExportStatus, Project};
 use app::services::export_video;
 use app::support::subtitle::document::SubtitleDocument;
 use app::support::subtitle::frame::Fps;
-use app::support::subtitle::style::{CueStyle, Effect, Rgba, TextStyle};
+use app::support::subtitle::style::{CueStyle, Effect, Rgba, TextStyle, Transition, TransitionKind};
 use app::support::timeline::{Segment, Timeline};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use std::sync::Mutex;
+
+// All export tests write into `storage/app/projects/{id}/exports/` and the id
+// sequence restarts per isolated test DB, so parallel test threads (or a peer
+// process sharing the workspace) can clobber each other's outputs. Serialize.
+static EXPORT_GUARD: Mutex<()> = Mutex::new(());
 
 #[laravel::test]
 async fn cut_list_export_trims_concatenates_and_burns_subtitles_at_output_time(
     _app: Application,
 ) -> laravel::Result<()> {
+    let _guard = EXPORT_GUARD.lock().unwrap();
     let source = fixture_mp4("syv_cut_export.mp4", "color=c=black:size=640x360:rate=30:duration=10");
     let project = project_with_source(&source, 300).await?;
     // Cut list [0-3s, 7-10s] -> 6s output.
@@ -74,6 +81,7 @@ async fn cut_list_export_trims_concatenates_and_burns_subtitles_at_output_time(
 
 #[laravel::test]
 async fn an_untouched_project_exports_the_whole_source(_app: Application) -> laravel::Result<()> {
+    let _guard = EXPORT_GUARD.lock().unwrap();
     let source = fixture_mp4("syv_full_export.mp4", "color=c=black:size=640x360:rate=30:duration=10");
     let project = project_with_source(&source, 300).await?;
     let timeline = Timeline::default_from(300).unwrap();
@@ -144,6 +152,78 @@ async fn a_failed_encode_marks_the_job_failed_with_the_stderr_tail(_app: Applica
     let job = ExportJob::find_or_fail(job.id).await?;
     assert_eq!(job.status, ExportStatus::Failed);
     assert!(!job.error.unwrap().trim().is_empty(), "stderr tail expected");
+    Ok(())
+}
+
+#[laravel::test]
+async fn fade_and_wipe_transitions_burn_in_progressively(_app: Application) -> laravel::Result<()> {
+    let _guard = EXPORT_GUARD.lock().unwrap();
+    let source = fixture_mp4(
+        "syv_transitions.mp4",
+        "color=c=black:size=640x360:rate=30:duration=10",
+    );
+    let project = project_with_source(&source, 300).await?;
+    let timeline = Timeline::default_from(300).unwrap();
+    let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+
+    let fade_id = document.add_cue(30, 90, "momen fade").unwrap();
+    document
+        .set_style(
+            fade_id,
+            Some(CueStyle {
+                in_transition: Some(Transition {
+                    kind: TransitionKind::Fade,
+                    duration_frames: 10,
+                }),
+                ..CueStyle::default()
+            }),
+        )
+        .unwrap();
+    let wipe_id = document.add_cue(150, 210, "momen wipe").unwrap();
+    document
+        .set_style(
+            wipe_id,
+            Some(CueStyle {
+                in_transition: Some(Transition {
+                    kind: TransitionKind::WipeLeft,
+                    duration_frames: 10,
+                }),
+                ..CueStyle::default()
+            }),
+        )
+        .unwrap();
+
+    let mut job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Landscape }).await?;
+    export_video::run(&mut job, &project, &timeline, &document, &TextStyle::default()).await?;
+    let job = ExportJob::find_or_fail(job.id).await?;
+    assert_eq!(job.status, ExportStatus::Done);
+    let output = job.output_path.unwrap();
+
+    // The transition tags must reach the ASS ffmpeg actually burns.
+    let burned = std::fs::read_to_string(Path::new(&output).parent().unwrap().join("landscape.ass")).unwrap();
+    assert!(
+        burned.contains("{\\fad(333,0)}momen fade"),
+        "fade transition missing:\n{burned}"
+    );
+    assert!(burned.contains("\\clip(0,0,384,1080)"), "wipe sweep missing:\n{burned}");
+
+    // Fade: dim at the ramp start (1.05s), fully visible by 2.0s.
+    let fade_early = lower_third_sum(&output, 1.05);
+    let fade_full = lower_third_sum(&output, 2.0);
+    assert!(fade_full > 50.0, "fade cue must be fully visible at 2.0s, got {fade_full}");
+    assert!(
+        fade_early < fade_full / 2.0,
+        "fade ramp must dim the first frames: {fade_early} vs {fade_full}"
+    );
+
+    // Wipe: clipped away at the sweep start (5.1s), fully visible by 6.0s.
+    let wipe_early = lower_third_sum(&output, 5.10);
+    let wipe_full = lower_third_sum(&output, 6.0);
+    assert!(wipe_full > 50.0, "wipe cue must be fully visible at 6.0s, got {wipe_full}");
+    assert!(
+        wipe_early < wipe_full / 4.0,
+        "wipe sweep must clip the first frames: {wipe_early} vs {wipe_full}"
+    );
     Ok(())
 }
 
@@ -219,4 +299,31 @@ fn lower_third_brightest(path: &str, at_seconds: f64) -> f64 {
     assert_eq!(frame.len(), 64 * 64);
     let lower_third: Vec<u8> = frame.chunks(64).skip(42).flatten().copied().collect();
     f64::from(*lower_third.iter().max().unwrap())
+}
+
+/// Total brightness in the lower third — measures how much of a cue is visible.
+fn lower_third_sum(path: &str, at_seconds: f64) -> f64 {
+    let output = Command::new("ffmpeg")
+        .args([
+            "-i",
+            path,
+            "-ss",
+            &at_seconds.to_string(),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=64:64",
+        ])
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .expect("ffmpeg must be installed to sample frames");
+    assert!(output.status.success(), "ffmpeg frame grab failed for {path}");
+    let frame = output.stdout;
+    assert_eq!(frame.len(), 64 * 64);
+    frame
+        .chunks(64)
+        .skip(42)
+        .flatten()
+        .map(|pixel| f64::from(*pixel))
+        .sum()
 }

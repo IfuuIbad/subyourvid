@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::document::{Cue, SubtitleDocument};
 use super::frame::Fps;
-use super::style::{Alignment, Effect, Rgba, TextStyle};
+use super::style::{Alignment, Effect, Rgba, TextStyle, TransitionKind};
 
 /// Output canvas in pixels. Base styles target a 1080-height reference and
 /// scale proportionally for other layouts (9:16 shorts, 16:9 landscape).
@@ -143,6 +143,9 @@ const POP_PEAK_SCALE: f64 = 1.18;
 const WOBBLE_HALF_CYCLE_FRAMES: i64 = 5;
 const WOBBLE_ANGLE_DEG: f64 = 4.0;
 const BLINK_HALF_PERIOD_FRAMES: i64 = 15;
+// Transitions (mirrored by lib/transitions.ts — keep both sides in sync).
+const SLIDE_OFFSET_PX: f64 = 40.0;
+const ZOOM_POP_PEAK_SCALE: f64 = 1.30;
 
 /// One ASS Dialogue line's worth of rendering. Most effects map to a single
 /// event; shake splits the cue into chained `\pos` segments because libass
@@ -154,15 +157,92 @@ struct CueEvent {
     text: String,
 }
 
+/// Per-cue transition windows after fallbacks and clamping (docs/effects.md).
+struct CueTransitions {
+    in_kind: TransitionKind,
+    in_frames: i64,
+    out_kind: TransitionKind,
+    out_frames: i64,
+}
+
+impl CueTransitions {
+    fn resolve(style: &TextStyle, cue_frames: i64, word_count: usize) -> Self {
+        let karaoke = style.effects.iter().any(|effect| matches!(effect, Effect::Karaoke));
+        // Typewriter drives its own word reveal: without words to reveal, or
+        // with the karaoke effect already driving the words, it falls to fade.
+        let adjust = |kind: TransitionKind| {
+            if kind == TransitionKind::Typewriter && (karaoke || word_count == 0) {
+                TransitionKind::Fade
+            } else {
+                kind
+            }
+        };
+        let in_kind = adjust(style.in_transition.kind);
+        let out_kind = adjust(style.out_transition.kind);
+        let clamp = |frames: u16| i64::from(frames).clamp(0, cue_frames);
+        let in_frames = clamp(style.in_transition.duration_frames);
+        let mut out_frames = clamp(style.out_transition.duration_frames);
+        // Keep two animated windows disjoint so a short cue keeps its entrance.
+        if Self::window_kind(in_kind) && Self::window_kind(out_kind) && in_frames + out_frames > cue_frames {
+            out_frames = (cue_frames - in_frames).max(0);
+        }
+
+        CueTransitions {
+            in_kind,
+            in_frames,
+            out_kind,
+            out_frames,
+        }
+    }
+
+    fn out_start(&self, cue_frames: i64) -> i64 {
+        cue_frames - self.out_frames
+    }
+
+    /// Entrance/exit kinds that render frame-by-frame segments.
+    fn needs_segments(&self) -> bool {
+        [self.in_kind, self.out_kind].iter().any(|kind| {
+            matches!(
+                kind,
+                TransitionKind::SlideUp | TransitionKind::SlideDown | TransitionKind::WipeLeft | TransitionKind::Typewriter
+            )
+        })
+    }
+
+    /// Kinds whose state changes inside the cue need frame edges at the window.
+    fn window_kind(kind: TransitionKind) -> bool {
+        matches!(
+            kind,
+            TransitionKind::SlideUp
+                | TransitionKind::SlideDown
+                | TransitionKind::WipeLeft
+                | TransitionKind::ZoomPop
+                | TransitionKind::Typewriter
+        )
+    }
+}
+
 fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout) -> Vec<CueEvent> {
-    let (in_ms, out_ms, blur) = fade_glow(&style.effects);
+    let (mut in_ms, mut out_ms, blur) = fade_glow(&style.effects);
     let blur_tag = blur
         .map(|s| format!("\\blur{}", trim_float(s as f64)))
         .unwrap_or_default();
     let cue_frames = cue.end_frame - cue.start_frame;
+    let trans = CueTransitions::resolve(style, cue_frames, word_count(&cue.text));
+
+    // Fade and zoom-pop transitions reuse the \fad / alpha-ramp machinery.
+    if matches!(trans.in_kind, TransitionKind::Fade | TransitionKind::ZoomPop) {
+        in_ms = in_ms.max(transition_ms(fps, trans.in_frames));
+    }
+    if matches!(trans.out_kind, TransitionKind::Fade | TransitionKind::ZoomPop) {
+        out_ms = out_ms.max(transition_ms(fps, trans.out_frames));
+    }
 
     if let Some(Effect::Shake { intensity }) = motion_effect(&style.effects) {
-        return shake_events(cue, style, fps, layout, *intensity, (in_ms, out_ms), &blur_tag);
+        return segmented_events(cue, style, fps, layout, &trans, Some(*intensity), (in_ms, out_ms), &blur_tag);
+    }
+    if trans.needs_segments() {
+        return segmented_events(cue, style, fps, layout, &trans, None, (in_ms, out_ms), &blur_tag);
     }
 
     let mut tags = String::new();
@@ -170,10 +250,28 @@ fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout) -> Vec
         tags.push_str(&format!("\\fad({},{})", in_ms, out_ms));
     }
     tags.push_str(&blur_tag);
+    let zoom = trans.in_kind == TransitionKind::ZoomPop || trans.out_kind == TransitionKind::ZoomPop;
+    if trans.in_kind == TransitionKind::ZoomPop {
+        let peak = trim_float(ZOOM_POP_PEAK_SCALE * 100.0);
+        tags.push_str(&format!(
+            "\\fscx{peak}\\fscy{peak}\\t(0,{},\\fscx100\\fscy100)",
+            transition_ms(fps, trans.in_frames),
+        ));
+    }
+    if trans.out_kind == TransitionKind::ZoomPop {
+        let peak = trim_float(ZOOM_POP_PEAK_SCALE * 100.0);
+        let t0 = frame_ms(fps, cue_frames - trans.out_frames);
+        tags.push_str(&format!(
+            "\\t({},{},\\fscx{peak}\\fscy{peak})",
+            t0,
+            t0 + u32::from(transition_ms(fps, trans.out_frames)),
+        ));
+    }
 
     let mut text = escape_text(&cue.text);
     match motion_effect(&style.effects) {
-        Some(Effect::Pop) => tags.push_str(&pop_tags(fps, cue_frames)),
+        // Zoom-pop owns the scale tags; a Pop pulse would fight over \fscx.
+        Some(Effect::Pop) if !zoom => tags.push_str(&pop_tags(fps, cue_frames)),
         Some(Effect::Wobble) => tags.push_str(&wobble_tags(fps, cue_frames)),
         Some(Effect::Blink) => tags.push_str(&blink_tags(fps, cue_frames)),
         Some(Effect::Karaoke) => text = karaoke_text(&cue.text, cue_centis(cue, fps)),
@@ -219,38 +317,113 @@ fn fade_glow(effects: &[Effect]) -> (u16, u16, Option<f32>) {
     (in_ms, out_ms, blur)
 }
 
-fn shake_events(
+#[allow(clippy::too_many_arguments)]
+fn segmented_events(
     cue: &Cue,
     style: &TextStyle,
     fps: &Fps,
     layout: AssLayout,
-    intensity: f32,
+    trans: &CueTransitions,
+    shake: Option<f32>,
     (in_ms, out_ms): (u16, u16),
     blur_tag: &str,
 ) -> Vec<CueEvent> {
     let scale = layout.height as f64 / REFERENCE_HEIGHT;
-    let amplitude = (SHAKE_BASE_AMPLITUDE_PX * f64::from(intensity)).clamp(0.0, SHAKE_MAX_AMPLITUDE_PX);
-    let (anchor_x, anchor_y) = anchor(style, layout, scale);
+    let width = f64::from(layout.width);
     let cue_frames = cue.end_frame - cue.start_frame;
     let cue_ms = frame_ms(fps, cue_frames);
-    let mut events = Vec::new();
-    let mut index = 0i64;
+    let (anchor_x, anchor_y) = anchor(style, layout, scale);
+    let amplitude = shake.map(|intensity| {
+        (SHAKE_BASE_AMPLITUDE_PX * f64::from(intensity)).clamp(0.0, SHAKE_MAX_AMPLITUDE_PX)
+    });
+    let out_start = trans.out_start(cue_frames);
+    let typewriter = trans.in_kind == TransitionKind::Typewriter || trans.out_kind == TransitionKind::Typewriter;
 
-    while index * SHAKE_HALF_CYCLE_FRAMES < cue_frames {
-        let start_frame = cue.start_frame + index * SHAKE_HALF_CYCLE_FRAMES;
-        let end_frame = (start_frame + SHAKE_HALF_CYCLE_FRAMES).min(cue.end_frame);
-        let sign = if index % 2 == 0 { 1.0 } else { -1.0 };
-        let dx = sign * amplitude * scale;
-        let dy = -sign * amplitude * scale;
+    // Segment boundaries: shake half-cycles plus one edge per frame inside any
+    // animated transition window, so every \t span lands on frame edges.
+    let mut bounds = vec![0, cue_frames];
+    if amplitude.is_some() {
+        let mut half = 1i64;
+        while half * SHAKE_HALF_CYCLE_FRAMES < cue_frames {
+            bounds.push(half * SHAKE_HALF_CYCLE_FRAMES);
+            half += 1;
+        }
+    }
+    if CueTransitions::window_kind(trans.in_kind) {
+        bounds.extend(1..=trans.in_frames.min(cue_frames));
+    }
+    if CueTransitions::window_kind(trans.out_kind) {
+        bounds.extend(out_start..cue_frames);
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+
+    let mut events = Vec::new();
+    for pair in bounds.windows(2) {
+        let (f0, f1) = (pair[0], pair[1]);
+        let p_in = progress(trans.in_frames, f0);
+        let p_out = progress(trans.out_frames, f0 - out_start);
+
+        // Position: shake jitter + slide offsets, both stepped per segment
+        // (libass ignores \t(\pos); the chained \pos pattern is proven by shake).
+        let mut dx = 0.0;
+        let mut dy = 0.0;
+        if let Some(amplitude) = amplitude {
+            let sign = if (f0 / SHAKE_HALF_CYCLE_FRAMES) % 2 == 0 { 1.0 } else { -1.0 };
+            dx += sign * amplitude * scale;
+            dy += -sign * amplitude * scale;
+        }
+        dy += slide_offset(trans.in_kind, true, p_in, scale);
+        dy += slide_offset(trans.out_kind, false, p_out, scale);
 
         let mut tags = format!("\\pos({},{})", trim_float(anchor_x + dx), trim_float(anchor_y + dy));
-        // \fad would restart per segment, so the linear fade is re-timed as a
-        // piecewise \t(\alpha) ramp — exact for a linear opacity curve.
-        if in_ms > 0 || out_ms > 0 {
-            let t0 = frame_ms(fps, start_frame - cue.start_frame) as f64;
-            let t1 = frame_ms(fps, end_frame - cue.start_frame) as f64;
-            let o0 = fade_opacity(t0, cue_ms as f64, in_ms, out_ms);
-            let o1 = fade_opacity(t1, cue_ms as f64, in_ms, out_ms);
+
+        if trans.in_kind == TransitionKind::WipeLeft || trans.out_kind == TransitionKind::WipeLeft {
+            let x1 = if trans.out_kind == TransitionKind::WipeLeft {
+                (width * p_out).round() as i64
+            } else {
+                0
+            };
+            let x2 = if trans.in_kind == TransitionKind::WipeLeft {
+                (width * p_in).round() as i64
+            } else {
+                i64::from(layout.width)
+            };
+            // Fully-open clips are omitted so hold segments stay tag-free.
+            if x1 > 0 || x2 < i64::from(layout.width) {
+                tags.push_str(&format!("\\clip({},{},{},{})", x1, 0, x2, layout.height));
+            }
+        }
+
+        if trans.in_kind == TransitionKind::ZoomPop || trans.out_kind == TransitionKind::ZoomPop {
+            let s0 = zoom_scale(trans, p_in, p_out);
+            let s1 = zoom_scale(trans, progress(trans.in_frames, f1), progress(trans.out_frames, f1 - out_start));
+            if (s0 - s1).abs() > 0.01 {
+                tags.push_str(&format!(
+                    "\\fscx{}\\fscy{}\\t(0,{},\\fscx{}\\fscy{})",
+                    trim_float(s0),
+                    trim_float(s0),
+                    frame_ms(fps, f1 - f0),
+                    trim_float(s1),
+                    trim_float(s1),
+                ));
+            } else if (s0 - 100.0).abs() > 0.01 {
+                tags.push_str(&format!("\\fscx{}\\fscy{}", trim_float(s0), trim_float(s0)));
+            }
+        }
+
+        let t0 = frame_ms(fps, f0);
+        let o0 = fade_opacity(f64::from(t0), f64::from(cue_ms), in_ms, out_ms);
+        let text;
+        if typewriter {
+            // Word visibility doubles as the fade carrier: per-word \alpha is
+            // static per segment, so opacity steps on frame edges.
+            text = typewriter_text(&cue.text, trans, f0, out_start, o0);
+        } else {
+            // \fad would restart per segment, so the linear fade is re-timed as a
+            // piecewise \t(\alpha) ramp — exact for a linear opacity curve.
+            let t1 = frame_ms(fps, f1);
+            let o1 = fade_opacity(f64::from(t1), f64::from(cue_ms), in_ms, out_ms);
             if o0 < 1.0 || o1 < 1.0 {
                 tags.push_str(&format!(
                     "\\alpha&H{:02X}&\\t(0,{},\\alpha&H{:02X}&)",
@@ -259,19 +432,136 @@ fn shake_events(
                     ass_alpha(o1),
                 ));
             }
+            text = escape_text(&cue.text);
         }
         tags.push_str(blur_tag);
 
         events.push(CueEvent {
-            start_frame,
-            end_frame,
+            start_frame: cue.start_frame + f0,
+            end_frame: cue.start_frame + f1,
             tags: format!("{{{tags}}}"),
-            text: escape_text(&cue.text),
+            text,
         });
-        index += 1;
     }
 
     events
+}
+
+fn transition_ms(fps: &Fps, frames: i64) -> u16 {
+    frame_ms(fps, frames).min(u32::from(u16::MAX)) as u16
+}
+
+/// Elapsed fraction of a `frames`-long window at cue-relative `frame`.
+fn progress(frames: i64, frame: i64) -> f64 {
+    if frames <= 0 {
+        1.0
+    } else {
+        (frame as f64 / frames as f64).clamp(0.0, 1.0)
+    }
+}
+
+fn ease_out(p: f64) -> f64 {
+    p * (2.0 - p)
+}
+
+fn ease_in(p: f64) -> f64 {
+    p * p
+}
+
+/// Slide offset in 1080-reference px: entrances decelerate in from ±40px,
+/// exits accelerate away to the opposite side.
+fn slide_offset(kind: TransitionKind, entrance: bool, progress: f64, scale: f64) -> f64 {
+    let sign = match kind {
+        TransitionKind::SlideUp => 1.0,
+        TransitionKind::SlideDown => -1.0,
+        _ => return 0.0,
+    };
+    let magnitude = SLIDE_OFFSET_PX * scale;
+    if entrance {
+        sign * magnitude * (1.0 - ease_out(progress))
+    } else {
+        -sign * magnitude * ease_in(progress)
+    }
+}
+
+/// Zoom-pop scale at the given window progresses: 130→100 in, 100→130 out.
+fn zoom_scale(trans: &CueTransitions, p_in: f64, p_out: f64) -> f64 {
+    let peak = (ZOOM_POP_PEAK_SCALE - 1.0) * 100.0;
+    let mut scale = 100.0;
+    if trans.in_kind == TransitionKind::ZoomPop {
+        scale += peak * (1.0 - p_in);
+    }
+    if trans.out_kind == TransitionKind::ZoomPop {
+        scale += peak * p_out;
+    }
+    scale
+}
+
+/// Word `index` of `count` appears at `ceil(index * window / count)` frames
+/// into the entrance window (word 0 lands on frame 0).
+fn typewriter_reveal_frame(index: usize, count: usize, window: i64) -> i64 {
+    ceil_div(index as i64 * window, count as i64)
+}
+
+/// ... and hides at `ceil((count - index) * window / count)` frames into the
+/// exit window — erased last word first, like backspacing.
+fn typewriter_hide_frame(index: usize, count: usize, window: i64) -> i64 {
+    ceil_div((count - index) as i64 * window, count as i64)
+}
+
+fn ceil_div(value: i64, divisor: i64) -> i64 {
+    if divisor <= 0 {
+        0
+    } else {
+        (value + divisor - 1) / divisor
+    }
+}
+
+/// Per-word reveal/hide via syllable-scoped `\alpha`; hidden words keep their
+/// layout space (mirrored by `typewriterWords` in lib/transitions.ts).
+fn typewriter_text(text: &str, trans: &CueTransitions, frame: i64, out_start: i64, opacity: f64) -> String {
+    let count = word_count(text);
+    let base = ass_alpha(opacity);
+    let alpha_for = |index: usize| -> u8 {
+        let revealed = trans.in_kind != TransitionKind::Typewriter
+            || frame >= typewriter_reveal_frame(index, count, trans.in_frames);
+        let retained = trans.out_kind != TransitionKind::Typewriter
+            || frame < out_start + typewriter_hide_frame(index, count, trans.out_frames);
+        if revealed && retained {
+            base
+        } else {
+            0xFF
+        }
+    };
+
+    let normalized = text.replace("\r\n", "\n");
+    let mut out = String::new();
+    let mut word_index = 0;
+    for (line_index, line) in normalized.split('\n').enumerate() {
+        if line_index > 0 {
+            out.push_str("\\N");
+        }
+        for (word_in_line, word) in line.split_whitespace().enumerate() {
+            if word_in_line > 0 {
+                out.push(' ');
+            }
+            out.push_str(&format!(
+                "{{\\alpha&H{:02X}&}}{}",
+                alpha_for(word_index),
+                escape_text(word),
+            ));
+            word_index += 1;
+        }
+    }
+
+    out
+}
+
+fn word_count(text: &str) -> usize {
+    text.replace("\r\n", "\n")
+        .split('\n')
+        .flat_map(|line| line.split_whitespace())
+        .count()
 }
 
 fn pop_tags(fps: &Fps, cue_frames: i64) -> String {
@@ -433,7 +723,7 @@ mod tests {
     use super::*;
     use crate::support::subtitle::document::SubtitleDocument;
     use crate::support::subtitle::frame::Fps;
-    use crate::support::subtitle::style::{Alignment, CueStyle, Effect, Rgba, TextStyle};
+    use crate::support::subtitle::style::{Alignment, CueStyle, Effect, Rgba, TextStyle, Transition, TransitionKind};
 
     fn sample_document() -> SubtitleDocument {
         let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
@@ -790,7 +1080,6 @@ mod tests {
             effects: vec![Effect::Karaoke],
             ..TextStyle::default()
         };
-
         let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
 
         // 1s cue = 100cs, weights 4+3+4 = 11: boundaries 36, 63, 100.
@@ -798,5 +1087,204 @@ mod tests {
             script.contains("{\\kf36}halo\\N{\\kf27}dua {\\kf37}tiga"),
             "karaoke text:\\n{script}"
         );
+    }
+
+    fn transition_style(in_kind: TransitionKind, out_kind: TransitionKind, frames: u16) -> TextStyle {
+        TextStyle {
+            in_transition: Transition {
+                kind: in_kind,
+                duration_frames: frames,
+            },
+            out_transition: Transition {
+                kind: out_kind,
+                duration_frames: frames,
+            },
+            ..TextStyle::default()
+        }
+    }
+
+    #[test]
+    fn fade_transition_reuses_fad_at_whole_frame_durations() {
+        // 5 frames is 167ms at both 30 and 30000/1001 (frame-exact both ways).
+        for fps in [Fps::integer(30).unwrap(), Fps::from_float(29.97).unwrap()] {
+            let document = single_cue_document("halo dunia", 60, fps);
+            let style = transition_style(TransitionKind::Fade, TransitionKind::Fade, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            assert!(script.contains(",,0,0,0,,{\\fad(167,167)}halo dunia"), "{fps:?}\n{script}");
+            assert_frame_span(&fps, 167, 5);
+        }
+    }
+
+    #[test]
+    fn slide_up_in_rises_from_forty_pixels_with_ease_out() {
+        for fps in [Fps::integer(30).unwrap(), Fps::from_float(29.97).unwrap()] {
+            let document = single_cue_document("halo dunia", 60, fps);
+            let style = transition_style(TransitionKind::SlideUp, TransitionKind::None, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            // Ease-out quadratic: 40px offset at frame 0 shrinking to 0 at frame 5.
+            assert!(
+                script.contains("0:00:00.00,0:00:00.03,S0,,0,0,0,,{\\pos(960,1060)}halo dunia"),
+                "{fps:?}\n{script}"
+            );
+            assert!(script.contains("{\\pos(960,1045.6)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1034.4)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1026.4)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1021.6)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("0:00:00.17,0:00:02.00,S0,,0,0,0,,{\\pos(960,1020)}halo dunia"));
+            assert_eq!(dialogue_texts(&script).len(), 6);
+            for frames in 1..=5 {
+                assert_frame_span(&fps, frame_ms(&fps, frames), frames);
+            }
+        }
+    }
+
+    #[test]
+    fn slide_down_out_exits_downward_with_ease_in() {
+        // Same frame math at both rates; only the start timestamp differs (55f).
+        let cases = [
+            (Fps::integer(30).unwrap(), "0:00:01.83"),
+            (Fps::from_float(29.97).unwrap(), "0:00:01.84"),
+        ];
+        for (fps, out_start_tc) in cases {
+            let document = single_cue_document("halo dunia", 60, fps);
+            let style = transition_style(TransitionKind::None, TransitionKind::SlideDown, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            // The out window is the last 5 frames (55-60): offset accelerates
+            // from 0 toward +40px but only reaches +25.6px inside visible frames.
+            assert!(
+                script.contains(&format!(
+                    "{out_start_tc},0:00:01.87,S0,,0,0,0,,{{\\pos(960,1020)}}halo dunia"
+                )),
+                "{fps:?}\n{script}"
+            );
+            assert!(script.contains("{\\pos(960,1021.6)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1026.4)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1034.4)}halo dunia"), "{fps:?}\n{script}");
+            assert!(
+                script.contains("0:00:01.97,0:00:02.00,S0,,0,0,0,,{\\pos(960,1045.6)}halo dunia"),
+                "{fps:?}\n{script}"
+            );
+            assert_eq!(dialogue_texts(&script).len(), 6);
+        }
+    }
+
+    #[test]
+    fn wipe_left_in_sweeps_a_clip_rect_across_the_canvas() {
+        for fps in [Fps::integer(30).unwrap(), Fps::from_float(29.97).unwrap()] {
+            let document = single_cue_document("halo dunia", 60, fps);
+            let style = transition_style(TransitionKind::WipeLeft, TransitionKind::None, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            // Full-height rect sweep over the play width, one frame per step.
+            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,0,1080)}halo dunia"), "{fps:?}\n{script}");
+            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,384,1080)}halo dunia"), "{fps:?}");
+            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,768,1080)}halo dunia"), "{fps:?}");
+            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,1152,1080)}halo dunia"), "{fps:?}");
+            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,1536,1080)}halo dunia"), "{fps:?}");
+            assert!(script.contains("0:00:00.17,0:00:02.00,S0,,0,0,0,,{\\pos(960,1020)}halo dunia"));
+            assert_eq!(dialogue_texts(&script).len(), 6);
+        }
+    }
+
+    #[test]
+    fn zoom_pop_scales_130_to_100_with_fade_on_both_sides() {
+        let cases = [
+            (Fps::integer(30).unwrap(), 1833, 2000),
+            (Fps::from_float(29.97).unwrap(), 1835, 2002),
+        ];
+        for (fps, out_start_ms, cue_end_ms) in cases {
+            let document = single_cue_document("halo dunia", 60, fps);
+            let style = transition_style(TransitionKind::ZoomPop, TransitionKind::ZoomPop, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            // Single event: \fad carries the fade, \t ramps the scale 130→100
+            // and back to 130 across the last 5 frames.
+            assert!(
+                script.contains(&format!(
+                    ",,0,0,0,,{{\\fad(167,167)\\fscx130\\fscy130\\t(0,167,\\fscx100\\fscy100)\\t({out_start_ms},{cue_end_ms},\\fscx130\\fscy130)}}halo dunia"
+                )),
+                "{fps:?}\n{script}"
+            );
+            assert_frame_span(&fps, 167, 5);
+            assert_eq!(frame_ms(&fps, 55), out_start_ms);
+            assert_eq!(frame_ms(&fps, 60), cue_end_ms);
+        }
+    }
+
+    #[test]
+    fn typewriter_reveals_and_erases_words_on_frame_edges() {
+        // Frame math is rate-independent; only the 58f timestamp rounds apart.
+        let cases = [
+            (Fps::integer(30).unwrap(), "0:00:01.93"),
+            (Fps::from_float(29.97).unwrap(), "0:00:01.94"),
+        ];
+        for (fps, frame_58_tc) in cases {
+            let document = single_cue_document("halo dunia satu", 60, fps);
+            let style = transition_style(TransitionKind::Typewriter, TransitionKind::Typewriter, 5);
+            let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+            // Words appear at ceil(i*5/3) = 0/2/4 frames; erase is the mirror
+            // (last word first) at out frames 55+2 / 55+4 / 55+5.
+            assert!(
+                script.contains("0:00:00.00,0:00:00.03,S0,,0,0,0,,{\\pos(960,1020)}{\\alpha&H00&}halo {\\alpha&HFF&}dunia {\\alpha&HFF&}satu"),
+                "{fps:?}\n{script}"
+            );
+            assert!(
+                script.contains("0:00:00.07,0:00:00.10,S0,,0,0,0,,{\\pos(960,1020)}{\\alpha&H00&}halo {\\alpha&H00&}dunia {\\alpha&HFF&}satu"),
+                "{fps:?}\n{script}"
+            );
+            assert!(
+                script.contains("0:00:00.13,0:00:00.17,S0,,0,0,0,,{\\pos(960,1020)}{\\alpha&H00&}halo {\\alpha&H00&}dunia {\\alpha&H00&}satu"),
+                "{fps:?}\n{script}"
+            );
+            assert!(
+                script.contains(&format!(
+                    "0:00:01.90,{frame_58_tc},S0,,0,0,0,,{{\\pos(960,1020)}}{{\\alpha&H00&}}halo {{\\alpha&H00&}}dunia {{\\alpha&HFF&}}satu"
+                )),
+                "{fps:?}\n{script}"
+            );
+            assert!(
+                script.contains("0:00:01.97,0:00:02.00,S0,,0,0,0,,{\\pos(960,1020)}{\\alpha&H00&}halo {\\alpha&HFF&}dunia {\\alpha&HFF&}satu"),
+                "{fps:?}\n{script}"
+            );
+            // 5 in-window + 5 out-window frames split the cue into 11 segments.
+            assert_eq!(dialogue_texts(&script).len(), 11);
+        }
+    }
+
+    #[test]
+    fn typewriter_falls_back_to_fade_when_karaoke_drives_the_words() {
+        let fps = Fps::integer(30).unwrap();
+        let document = single_cue_document("halo dunia", 60, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Karaoke],
+            ..transition_style(TransitionKind::Typewriter, TransitionKind::None, 5)
+        };
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        assert!(
+            script.contains("{\\fad(167,0)}{\\kf88}halo {\\kf112}dunia"),
+            "\n{script}"
+        );
+        assert!(!script.contains("\\alpha&HFF&"), "typewriter must fall back to fade:\n{script}");
+    }
+
+    #[test]
+    fn shake_and_slide_offsets_compose_per_segment() {
+        let fps = Fps::from_float(29.97).unwrap();
+        let document = single_cue_document("getar", 9, fps);
+        let style = TextStyle {
+            effects: vec![Effect::Shake { intensity: 1.0 }],
+            ..transition_style(TransitionKind::SlideUp, TransitionKind::None, 5)
+        };
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // Shake ±2px jitter adds onto the slide ramp inside every segment.
+        assert!(script.contains("{\\pos(962,1058)}getar"), "\n{script}");
+        assert!(script.contains("{\\pos(962,1043.6)}getar"), "\n{script}");
+        assert!(script.contains("{\\pos(958,1028.4)}getar"), "\n{script}");
     }
 }

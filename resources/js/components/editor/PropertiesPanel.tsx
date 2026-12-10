@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 
+import { TemplatesSection } from './TemplatesSection';
 import { useT, type MessageKey } from '../../i18n';
 import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
 import type { Fps } from '../../../../lib/time';
@@ -16,6 +17,8 @@ import {
     type Rgba,
     type StylePreset,
     type TextStyle,
+    type Transition,
+    type TransitionKind,
 } from '../../../../lib/style';
 
 export type StyleScope = 'base' | 'cue';
@@ -67,6 +70,16 @@ const effectDefaults: Record<Effect['type'], Effect> = {
 
 // Animated effects: exactly one per cue (matches the Rust renderer).
 const motionTypes: ReadonlyArray<Effect['type']> = ['shake', 'pop', 'wobble', 'karaoke', 'blink'];
+
+const transitionKinds: readonly TransitionKind[] = [
+    'none',
+    'fade',
+    'slideUp',
+    'slideDown',
+    'wipeLeft',
+    'zoomPop',
+    'typewriter',
+];
 
 const inputClass = 'mt-1 w-full rounded-sm border border-line bg-surface px-2 py-1 text-sm text-ink';
 const chipInputClass = 'w-16 rounded-sm border border-line bg-surface px-1 py-0.5 text-xs text-ink';
@@ -266,6 +279,16 @@ export function PropertiesPanel({
         const rest = resolved.effects.filter((entry) => !motionTypes.includes(entry.type));
         patch({ effects: has ? rest : [...rest, effectDefaults[type]] });
     };
+    const setTransition = (side: 'in' | 'out', kind: TransitionKind) => {
+        const current = side === 'in' ? resolved.inTransition : resolved.outTransition;
+        const value: Transition = { kind, durationFrames: current.durationFrames };
+        patch(side === 'in' ? { inTransition: value } : { outTransition: value });
+    };
+    const setTransitionFrames = (side: 'in' | 'out', durationFrames: number) => {
+        const current = side === 'in' ? resolved.inTransition : resolved.outTransition;
+        const value: Transition = { kind: current.kind, durationFrames };
+        patch(side === 'in' ? { inTransition: value } : { outTransition: value });
+    };
 
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
@@ -438,6 +461,21 @@ export function PropertiesPanel({
                     </div>
                 </div>
 
+                <TemplatesSection
+                    scope={scope}
+                    resolved={resolved}
+                    onApply={(bundle) => {
+                        const next = applyPreset(
+                            scope,
+                            { id: 'template', name: 'template', style: bundle },
+                            baseStyle,
+                            cueStyle,
+                        );
+                        if (cueMode) onCueChange(next.cue);
+                        else onBaseChange(next.base);
+                    }}
+                />
+
                 <div>
                     <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.colors')}</h3>
                     <div className="mt-2 space-y-2">
@@ -475,6 +513,66 @@ export function PropertiesPanel({
                                 {index < 3 ? index + 7 : index < 6 ? index - 2 : index - 8}
                             </button>
                         ))}
+                    </div>
+                </div>
+
+                <div>
+                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                        {t('properties.transitions')}
+                    </h3>
+                    <div className="mt-2 space-y-2">
+                        {(['in', 'out'] as const).map((side) => {
+                            const current = side === 'in' ? resolved.inTransition : resolved.outTransition;
+                            const label = t(side === 'in' ? 'properties.transition.in' : 'properties.transition.out');
+                            return (
+                                <div key={side} className="flex items-center justify-between gap-2">
+                                    <label className="flex items-center gap-1 text-xs text-muted">
+                                        {label}
+                                        <select
+                                            aria-label={label}
+                                            data-transition={side}
+                                            value={current.kind}
+                                            onChange={(event) =>
+                                                setTransition(side, event.target.value as TransitionKind)
+                                            }
+                                            className={`${chipInputClass} w-24`}
+                                        >
+                                            {transitionKinds.map((kind) => (
+                                                <option key={kind} value={kind}>
+                                                    {t(`properties.transition.${kind}` as MessageKey)}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    {current.kind !== 'none' && (
+                                        <label className="flex items-center gap-1 text-[10px] text-muted">
+                                            {t('properties.transition.frames')}
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={60}
+                                                aria-label={`${label} ${t('properties.transition.frames')}`}
+                                                value={current.durationFrames}
+                                                onChange={(event) =>
+                                                    setTransitionFrames(
+                                                        side,
+                                                        clamp(
+                                                            numberOr(
+                                                                Number(event.target.value),
+                                                                current.durationFrames,
+                                                            ),
+                                                            1,
+                                                            60,
+                                                        ),
+                                                    )
+                                                }
+                                                className={chipInputClass}
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { builtinPresets } from '../../../lib/style';
+import { builtinTemplatePacks } from '../lib/templates';
 import { en } from './en';
 import { id } from './id';
 import { getLocale, setLocale, t, type MessageKey } from './index';
@@ -32,6 +33,16 @@ describe('i18n dictionaries', () => {
         for (const preset of builtinPresets()) {
             for (const suffix of ['', '.desc']) {
                 const key = `preset.${preset.id}${suffix}` as MessageKey;
+                expect(en[key], `en ${key}`).toBeTruthy();
+                expect(id[key], `id ${key}`).toBeTruthy();
+            }
+        }
+    });
+
+    it('has a label and description key for every built-in template pack in both locales', () => {
+        for (const { id: packId } of builtinTemplatePacks()) {
+            for (const suffix of ['', '.desc']) {
+                const key = `template.pack.${packId}${suffix}` as MessageKey;
                 expect(en[key], `en ${key}`).toBeTruthy();
                 expect(id[key], `id ${key}`).toBeTruthy();
             }

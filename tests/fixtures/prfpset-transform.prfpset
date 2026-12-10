@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE PremiereData>
+<PremiereData Version="3" Compatible="1">
+    <Effect>
+        <MatchName>AE.ADBE Geometry2</MatchName>
+        <EffectDescriptor>
+            <ClassID>1228046519</ClassID>
+            <EffectName>Transform</EffectName>
+            <EffectMatchName>AE.ADBE Geometry2</EffectMatchName>
+            <Parameter>
+                <ParameterName>Position</ParameterName>
+                <ParameterMatchName>AE.ADBE Position-0001</ParameterMatchName>
+                <ParameterValueType>3</ParameterValueType>
+                <Keyframe>
+                    <KeyTime>0</KeyTime>
+                    <KeyValue>960</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+                <Keyframe>
+                    <KeyTime>50803200000</KeyTime>
+                    <KeyValue>960</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+            </Parameter>
+            <Parameter>
+                <ParameterName>Position</ParameterName>
+                <ParameterMatchName>AE.ADBE Position-0002</ParameterMatchName>
+                <ParameterValueType>3</ParameterValueType>
+                <Keyframe>
+                    <KeyTime>0</KeyTime>
+                    <KeyValue>1160</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+                <Keyframe>
+                    <KeyTime>50803200000</KeyTime>
+                    <KeyValue>960</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+            </Parameter>
+            <Parameter>
+                <ParameterName>Scale</ParameterName>
+                <ParameterMatchName>AE.ADBE Scale-0001</ParameterMatchName>
+                <ParameterValueType>3</ParameterValueType>
+                <Keyframe>
+                    <KeyTime>0</KeyTime>
+                    <KeyValue>100</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+            </Parameter>
+            <Parameter>
+                <ParameterName>Rotation</ParameterName>
+                <ParameterMatchName>AE.ADBE Rotate Z-0001</ParameterMatchName>
+                <ParameterValueType>3</ParameterValueType>
+                <Keyframe>
+                    <KeyTime>0</KeyTime>
+                    <KeyValue>0</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+                <Keyframe>
+                    <KeyTime>457228800000</KeyTime>
+                    <KeyValue>15</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+            </Parameter>
+            <Parameter>
+                <ParameterName>Opacity</ParameterName>
+                <ParameterMatchName>AE.ADBE Opacity-0001</ParameterMatchName>
+                <ParameterValueType>3</ParameterValueType>
+                <Keyframe>
+                    <KeyTime>406425600000</KeyTime>
+                    <KeyValue>100</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+                <Keyframe>
+                    <KeyTime>457228800000</KeyTime>
+                    <KeyValue>0</KeyValue>
+                    <InterpMode>1</InterpMode>
+                </Keyframe>
+            </Parameter>
+        </EffectDescriptor>
+    </Effect>
+</PremiereData>

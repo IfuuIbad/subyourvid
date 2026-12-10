@@ -10,7 +10,8 @@ import {
 } from 'react';
 
 import { useT } from '../../i18n';
-import { karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
+import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
+import { transitionAt } from '../../../../lib/transitions';
 import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
 import { resolve, rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
 import type { Cue, Project } from '../../types/editor';
@@ -271,7 +272,8 @@ function drawOverlay(
     const marginH = 20 * scale;
     const outline = Math.max(0, style.outlineWidth * scale);
 
-    // Mirrors ass.rs fade_glow: per type, the strongest effect wins.
+    // Mirrors ass.rs fade_glow: per type, the strongest effect wins. Fade and
+    // zoom-pop transitions contribute their frame duration the same way.
     let fadeInMs = 0;
     let fadeOutMs = 0;
     let glow = 0;
@@ -279,6 +281,12 @@ function drawOverlay(
         if (effect.type === 'fadeIn') fadeInMs = Math.max(fadeInMs, effect.ms);
         else if (effect.type === 'fadeOut') fadeOutMs = Math.max(fadeOutMs, effect.ms);
         else if (effect.type === 'glow') glow = Math.max(glow, effect.strength);
+    }
+    if (style.inTransition.kind === 'fade' || style.inTransition.kind === 'zoomPop') {
+        fadeInMs = Math.max(fadeInMs, frameMs(fps, style.inTransition.durationFrames));
+    }
+    if (style.outTransition.kind === 'fade' || style.outTransition.kind === 'zoomPop') {
+        fadeOutMs = Math.max(fadeOutMs, frameMs(fps, style.outTransition.durationFrames));
     }
 
     // ASS \fad semantics: linear alpha ramp over the first/last N cue ms.
@@ -292,6 +300,11 @@ function drawOverlay(
     const motion = motionEffect(style.effects);
     const transform = transformAt(style.effects, elapsedMs, cueMs, fps);
     if (transform.alpha === 0) return;
+
+    // Cue transitions (slide/wipe/zoom/typewriter), frame-quantized like ass.rs.
+    const cueFrames = toFrame(fps, cue.end) - toFrame(fps, cue.start);
+    const cueFrame = frame - toFrame(fps, cue.start);
+    const trans = transitionAt(style.inTransition, style.outTransition, cueFrame, cueFrames, style.effects, cue.text);
     ctx.globalAlpha = Math.min(1, Math.max(0, alpha)) * transform.alpha;
 
     const align = style.alignment;
@@ -301,11 +314,18 @@ function drawOverlay(
     const y = align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV;
 
     ctx.save();
-    ctx.translate(transform.dx * scale, transform.dy * scale);
-    if (transform.rotation !== 0 || transform.scale !== 1) {
+    if (trans.clip) {
+        // Wipe band: full-height rect sweep (mirrors the ASS \clip rect).
+        ctx.beginPath();
+        ctx.rect(trans.clip.x1 * width, 0, (trans.clip.x2 - trans.clip.x1) * width, height);
+        ctx.clip();
+    }
+    ctx.translate((transform.dx + trans.dx) * scale, (transform.dy + trans.dy) * scale);
+    const totalScale = transform.scale * trans.scale;
+    if (transform.rotation !== 0 || totalScale !== 1) {
         ctx.translate(x, y);
         ctx.rotate((transform.rotation * Math.PI) / 180);
-        ctx.scale(transform.scale, transform.scale);
+        ctx.scale(totalScale, totalScale);
         ctx.translate(-x, -y);
     }
 
@@ -319,11 +339,18 @@ function drawOverlay(
         return y + (index - (lines.length - 1) / 2) * lineHeight;
     };
     const karaokeLines = motion?.type === 'karaoke' ? karaokeWords(cue.text, elapsedMs, cueMs) : null;
+    const typedWords = trans.hiddenWords;
+    let wordOffset = 0;
 
     lines.forEach((line, index) => {
         const ly = lineY(index);
         if (karaokeLines) {
             drawKaraokeLine(ctx, karaokeLines[index] ?? [], x, ly, fontSize, style, outline, glow, scale);
+        } else if (typedWords) {
+            const words = line.split(/\s+/).filter(Boolean);
+            const visible = words.map((_, word) => typedWords[wordOffset + word] ?? true);
+            wordOffset += words.length;
+            drawTypedLine(ctx, words, visible, x, ly, style, outline, glow, scale);
         } else {
             paintText(ctx, line, x, ly, style.primaryColor, style, outline, glow, scale);
         }
@@ -409,6 +436,35 @@ function drawKaraokeLine(
             ctx.restore();
         }
         cursor += width + space;
+    });
+    ctx.restore();
+}
+
+// Typewriter reveal/hide: hidden words paint nothing but keep their layout
+// space, matching the ASS `{\alpha&HFF&}` syllables.
+function drawTypedLine(
+    ctx: CanvasRenderingContext2D,
+    words: string[],
+    visible: boolean[],
+    x: number,
+    y: number,
+    style: TextStyle,
+    outline: number,
+    glow: number,
+    scale: number,
+) {
+    if (words.length === 0) return;
+    const space = ctx.measureText(' ').width;
+    const widths = words.map((word) => ctx.measureText(word).width);
+    const total = widths.reduce((sum, width) => sum + width, 0) + space * (words.length - 1);
+    const left = ctx.textAlign === 'left' ? x : ctx.textAlign === 'right' ? x - total : x - total / 2;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    let cursor = left;
+    words.forEach((word, index) => {
+        if (visible[index]) paintText(ctx, word, cursor, y, style.primaryColor, style, outline, glow, scale);
+        cursor += widths[index] + space;
     });
     ctx.restore();
 }

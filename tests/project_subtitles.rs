@@ -72,6 +72,8 @@ async fn put_styled_document_roundtrips_cue_and_base_styles(app: Application) ->
             "alignment": "TopCenter",
             "marginV": 80,
             "effects": [{ "type": "glow", "strength": 1.5 }],
+            "inTransition": { "kind": "none", "durationFrames": 5 },
+            "outTransition": { "kind": "none", "durationFrames": 5 },
         },
         "cues": [
             {

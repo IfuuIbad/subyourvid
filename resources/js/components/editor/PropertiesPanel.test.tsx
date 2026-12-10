@@ -32,6 +32,28 @@ describe('<PropertiesPanel> preset picker', () => {
     });
 });
 
+describe('<PropertiesPanel> transition pickers', () => {
+    it('renders in/out selects with every kind and a frames stepper per active side', () => {
+        const html = panelHtml('cue', { inTransition: { kind: 'slideUp', durationFrames: 6 } });
+        expect(html).toContain(en['properties.transitions']);
+        expect(html).toContain('data-transition="in"');
+        expect(html).toContain('data-transition="out"');
+        for (const label of ['None', 'Fade', 'Slide up', 'Slide down', 'Wipe left', 'Zoom pop', 'Typewriter']) {
+            expect(html, label).toContain(`>${label}</option>`);
+        }
+        // The stepper shows only for the active side (in = 6 frames).
+        expect(html).toContain('value="6"');
+        expect(html).toContain('aria-label="In Frames"');
+        expect(html).not.toContain('aria-label="Out Frames"');
+    });
+
+    it('hides both steppers when no transition is set', () => {
+        const html = panelHtml();
+        expect(html).not.toContain('aria-label="In Frames"');
+        expect(html).not.toContain('aria-label="Out Frames"');
+    });
+});
+
 describe('applyPreset behavior', () => {
     const shake = builtinPresets().find((preset) => preset.id === 'shake');
     const angry = builtinPresets().find((preset) => preset.id === 'angry');

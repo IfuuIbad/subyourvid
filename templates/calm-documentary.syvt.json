@@ -1,0 +1,50 @@
+{
+    "name": "Calm Documentary",
+    "description": "Quiet serif captions with slow fades",
+    "locale": "en",
+    "appliesTo": "base",
+    "baseStyle": {
+        "fontFamily": "Instrument Serif",
+        "fontSize": 36,
+        "bold": false,
+        "italic": true,
+        "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 235 },
+        "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 200 },
+        "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 120 },
+        "outlineWidth": 1.5,
+        "alignment": "BottomCenter",
+        "marginV": 48,
+        "effects": [
+            { "type": "fadeIn", "ms": 400 },
+            { "type": "fadeOut", "ms": 400 }
+        ],
+        "inTransition": { "kind": "fade", "durationFrames": 8 },
+        "outTransition": { "kind": "fade", "durationFrames": 8 }
+    },
+    "presets": [
+        {
+            "id": "calm-note",
+            "style": {
+                "fontFamily": "Instrument Serif",
+                "fontSize": 36,
+                "bold": false,
+                "italic": true,
+                "primaryColor": { "red": 255, "green": 255, "blue": 255, "alpha": 235 },
+                "outlineColor": { "red": 0, "green": 0, "blue": 0, "alpha": 200 },
+                "backColor": { "red": 0, "green": 0, "blue": 0, "alpha": 120 },
+                "outlineWidth": 1.5,
+                "alignment": "BottomCenter",
+                "marginV": 48,
+                "effects": [
+                    { "type": "fadeIn", "ms": 400 },
+                    { "type": "fadeOut", "ms": 400 }
+                ],
+                "inTransition": { "kind": "fade", "durationFrames": 8 },
+                "outTransition": { "kind": "fade", "durationFrames": 8 }
+            },
+            "effect": null,
+            "inTransition": { "kind": "fade", "durationFrames": 8 },
+            "outTransition": { "kind": "fade", "durationFrames": 8 }
+        }
+    ]
+}
