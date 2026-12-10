@@ -43,6 +43,15 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            # tests/export_video.rs generates fixtures via ffmpeg (NotFound panic without it).
+            # apt is used instead of a cached setup action: one install, ~10s on ubuntu-latest,
+            # and ffmpeg is the only extra dependency this job needs.
+            - name: Install ffmpeg
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y ffmpeg
+                  ffmpeg -version
+
             - name: Test
               run: cargo test
 
@@ -67,8 +76,12 @@ jobs:
               run: npm run check
 
             # No frontend test script yet; runs when one is added.
+            # LARAVEL_BYPASS_ENV_CHECK=1: laravel-vite-plugin blocks CI from booting its dev
+            # server; vitest never starts HMR, so bypassing the guard is safe for tests.
             - name: Test
               run: npm run test --if-present
+              env:
+                  LARAVEL_BYPASS_ENV_CHECK: 1
 
             - name: Build assets
               run: npm run build
