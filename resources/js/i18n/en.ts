@@ -58,8 +58,11 @@ export const en = {
     // Panels
     'cues.title': 'Cues',
     'cues.styled': 'Styled',
+    'cues.clearOverride': 'Reset to theme',
     'cues.empty': 'No cues yet',
     'cues.add': 'Add cue at playhead',
+    'cues.insertBefore': '+ Before',
+    'cues.insertAfter': '+ After',
     'cues.duplicate': 'Duplicate',
     'cues.delete': 'Delete',
     'cues.split': 'Split at playhead',
@@ -99,9 +102,18 @@ export const en = {
     'properties.segment.outputRange': 'Output range',
     'properties.style': 'Style',
     'properties.scope': 'Apply to',
-    'properties.scope.base': 'Project (base)',
-    'properties.scope.cue': 'This cue only',
-    'properties.scope.clear': 'Clear cue overrides',
+    'properties.scope.base': 'All subtitles',
+    'properties.scope.cue': 'This item only',
+    'properties.scope.clear': 'Reset to theme',
+    'properties.scope.hint':
+        'Defaults to "This item only" when a cue is selected, "All subtitles" when none is selected.',
+    // Apply-all double confirmation
+    'confirm.themeAll.title': 'Replace the theme for ALL subtitles?',
+    'confirm.themeAll.affected': '{count} subtitles will change',
+    'confirm.themeAll.warning': 'This will overwrite the style of items you have already customized',
+    'confirm.themeAll.overrides': '{count} customized items will be overwritten',
+    'confirm.themeAll.cancel': 'Cancel',
+    'confirm.themeAll.confirm': 'Replace anyway',
     'properties.preset': 'Preset',
     'properties.presetApply': 'Apply preset…',
     'properties.presetApplyCue': 'Apply preset to cue…',
@@ -185,6 +197,8 @@ export const en = {
     // Cheat sheet
     'cheatsheet.title': 'Keyboard shortcuts',
     'cheatsheet.close': 'Close (Esc)',
+    'cheatsheet.dragNote':
+        'Cue drag snaps to frames and nearby cue edges. Hold Shift while dragging for free drag (frame steps only).',
 
     // Export dialog
     'export.title': 'Export',
@@ -244,6 +258,8 @@ export const en = {
     'shortcut.cue.move-out': 'Move cue or segment end to playhead',
     'shortcut.cue.next': 'Select next cue',
     'shortcut.cue.prev': 'Select previous cue',
+    'shortcut.cue.insert-before': 'Insert a new cue before the selected one',
+    'shortcut.cue.insert-after': 'Insert a new cue after the selected one',
     'shortcut.playback.toggle': 'Play / pause preview',
     'shortcut.playback.shuttle-back': 'Shuttle backward (repeat to speed up)',
     'shortcut.playback.shuttle-pause': 'Pause shuttle',
@@ -291,9 +307,16 @@ export const en = {
     'transcribe.retry': 'Retry',
     'transcribe.close': 'Close',
     'transcribe.missingModel': 'The {model} model is not downloaded yet.',
-    'transcribe.missingModelHint': 'Run this command in the project folder, then retry:',
+    'transcribe.missingModelHint': 'Download the model to continue:',
     'transcribe.copyCommand': 'Copy command',
     'transcribe.copied': 'Copied',
+    'transcribe.model.installed': 'Installed',
+    'transcribe.model.download': 'Download',
+    'transcribe.model.downloading': 'Downloading',
+    'transcribe.model.downloadedOf': '{downloaded} / {total}',
+    'transcribe.model.cancelDownload': 'Cancel download',
+    'transcribe.model.downloadFailed': 'Model download failed.',
+    'transcribe.model.terminalFallback': 'or run in terminal',
 
     // Template packs (docs/templates.md)
     'template.title': 'Templates',
@@ -323,4 +346,18 @@ export const en = {
     'template.dialog.close': 'Close',
     'template.error.unsupported': 'Unsupported format — use .syvt.json or .prfpset. See docs/templates.md.',
     'template.error.invalid': 'This template file could not be read.',
+
+    // Subtitle source import (.srt/.ass/.prproj)
+    'import.cues.title': 'Import subtitles',
+    'import.cues.count': '{count} cues',
+    'import.cues.lines': 'First lines',
+    'import.cues.replace': 'Applying replaces every existing cue (undoable)',
+    'import.cues.apply': 'Replace cues',
+    'import.warn.skipped': 'Skipped {count} invalid entries',
+    'import.warn.alignment': 'Alignment tags not mapped, default style used: {list}',
+    'import.error.empty': 'No subtitle cues found in this file.',
+    'import.error.prproj.gzip': 'Not a gzip-compressed Premiere project — .prproj files are gzip XML.',
+    'import.error.prproj.root': 'Not a Premiere project XML: found <{found}>, expected <PremiereData>.',
+    'import.error.prproj.captions':
+        'No caption/text clips found ({items} clip items) — expected text clips with <TextChars> and <InPoint>/<OutPoint> timing.',
 };

@@ -105,6 +105,24 @@ mod tests {
         assert!(vtt.starts_with("WEBVTT\n\n"));
     }
 
+    /// Golden pair with the import parsers: tests/fixtures/golden.srt and
+    /// golden.ass are what the app exports, and subtitleImport.test.ts proves
+    /// they re-import into the same cues. Keep the files byte-identical.
+    #[test]
+    fn to_srt_matches_the_golden_fixture_file() {
+        assert_eq!(to_srt(&golden_document()), include_str!("../../tests/fixtures/golden.srt"));
+    }
+
+    #[test]
+    fn ass_render_matches_the_golden_fixture_file() {
+        let ass = crate::support::subtitle::ass::render(
+            &golden_document(),
+            &crate::support::subtitle::style::TextStyle::default(),
+            crate::support::subtitle::ass::AssLayout::LANDSCAPE_1080P,
+        );
+        assert_eq!(ass, include_str!("../../tests/fixtures/golden.ass"));
+    }
+
     #[test]
     fn srt_blocks_match_the_basic_regex_structure() {
         let srt = to_srt(&golden_document());

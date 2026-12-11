@@ -3,6 +3,13 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { useT, type MessageKey } from '../../i18n';
 import { type TextStyle, type Transition } from '../../../../lib/style';
 import {
+    classifySubtitleImport,
+    importSubtitles,
+    type ImportParams,
+    type ImportWarning,
+    type ImportedCue,
+} from '../../lib/subtitleImport';
+import {
     builtinTemplatePacks,
     exportCurrentSetup,
     importTemplate,
@@ -141,6 +148,99 @@ export function ImportPreviewDialog({ preview, error, onApply, onClose }: Dialog
     );
 }
 
+export interface SubtitlePreview {
+    cues: ImportedCue[];
+    warnings: ImportWarning[];
+}
+
+export interface SubtitleImportError {
+    key: MessageKey;
+    params?: ImportParams;
+}
+
+interface SubtitleDialogProps {
+    preview: SubtitlePreview | null;
+    error: SubtitleImportError | null;
+    onApply: () => void;
+    onClose: () => void;
+}
+
+/** Preview-before-apply dialog for imported subtitle files (also the error surface). */
+export function SubtitleImportDialog({ preview, error, onApply, onClose }: SubtitleDialogProps) {
+    const t = useT();
+    if (!preview && !error) return null;
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
+            <div
+                role="dialog"
+                aria-label={t('import.cues.title')}
+                className="flex max-h-full w-full max-w-md flex-col overflow-y-auto rounded-md border border-line bg-panel p-6 text-ink shadow-lg"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-medium">{t('import.cues.title')}</h2>
+                    <button
+                        type="button"
+                        data-import-cues-close
+                        onClick={onClose}
+                        className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                    >
+                        {t('template.dialog.close')}
+                    </button>
+                </div>
+                {error ? (
+                    <p data-import-cues-error className="mt-3 text-xs text-red-500">
+                        {t(error.key, error.params)}
+                    </p>
+                ) : (
+                    preview && (
+                        <div className="mt-3 space-y-2 text-xs">
+                            <div data-import-cues-count className="text-sm text-ink">
+                                {t('import.cues.count', { count: preview.cues.length })}
+                            </div>
+                            <div>
+                                <div className="text-muted">{t('import.cues.lines')}</div>
+                                <ul data-import-cues-preview className="mt-0.5 space-y-0.5">
+                                    {preview.cues.slice(0, 3).map((cue, index) => (
+                                        <li key={index} className="truncate border border-line px-1.5 py-0.5">
+                                            {cue.text.split('\n')[0]}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                            {preview.warnings.map((warning) => (
+                                <div key={warning.key} data-import-cues-warning className="text-muted">
+                                    {t(warning.key, warning.params)}
+                                </div>
+                            ))}
+                            <div data-import-cues-replace className="text-muted">
+                                {t('import.cues.replace')}
+                            </div>
+                            <div className="flex gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    data-import-cues-apply
+                                    onClick={onApply}
+                                    className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                >
+                                    {t('import.cues.apply')}
+                                </button>
+                                <button
+                                    type="button"
+                                    data-import-cues-cancel
+                                    onClick={onClose}
+                                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                                >
+                                    {t('template.dialog.cancel')}
+                                </button>
+                            </div>
+                        </div>
+                    )
+                )}
+            </div>
+        </div>
+    );
+}
+
 interface CardProps {
     id: string;
     name: string;
@@ -188,19 +288,35 @@ interface Props {
     /** Resolved look (cue overrides included) for the export snapshot. */
     resolved: TextStyle;
     onApply: (bundle: TextStyle) => void;
+    /** Replaces the document cues with an imported .srt/.ass/.prproj track. */
+    onImportCues: (cues: ImportedCue[]) => void;
 }
 
-export function TemplatesSection({ scope, resolved, onApply }: Props) {
+export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Props) {
     const t = useT();
     const inputRef = useRef<HTMLInputElement>(null);
     const [userPacks, setUserPacks] = useState<TemplatePack[]>(() => readUserPacks());
     const [preview, setPreview] = useState<ImportPreview | null>(null);
     const [error, setError] = useState<MessageKey | null>(null);
+    const [subtitlePreview, setSubtitlePreview] = useState<SubtitlePreview | null>(null);
+    const [subtitleError, setSubtitleError] = useState<SubtitleImportError | null>(null);
 
     const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         event.target.value = '';
         if (!file) return;
+        const kind = classifySubtitleImport(file.name);
+        if (kind) {
+            const result = await importSubtitles(kind, new Uint8Array(await file.arrayBuffer()));
+            if (result.ok) {
+                setSubtitlePreview({ cues: result.cues, warnings: result.warnings });
+                setSubtitleError(null);
+            } else {
+                setSubtitlePreview(null);
+                setSubtitleError({ key: result.error, params: result.params });
+            }
+            return;
+        }
         const result = importTemplate(file.name, await file.text());
         if (result.ok) {
             setPreview({ pack: result.pack, unmapped: result.unmapped });
@@ -223,7 +339,12 @@ export function TemplatesSection({ scope, resolved, onApply }: Props) {
 
     return (
         <div>
-            <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('template.title')}</h3>
+            <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
+                {t('template.title')}
+                <span data-scope-echo className="font-normal tracking-normal text-accent normal-case">
+                    {scope === 'cue' ? t('properties.scope.cue') : t('properties.scope.base')}
+                </span>
+            </h3>
             <div className="mt-2 flex gap-1">
                 <button
                     type="button"
@@ -244,7 +365,7 @@ export function TemplatesSection({ scope, resolved, onApply }: Props) {
                 <input
                     ref={inputRef}
                     type="file"
-                    accept=".syvt.json,.prfpset"
+                    accept=".syvt.json,.prfpset,.srt,.ass,.ssa,.prproj"
                     data-template-import
                     aria-label={t('template.import')}
                     onChange={(event) => void onFile(event)}
@@ -285,6 +406,19 @@ export function TemplatesSection({ scope, resolved, onApply }: Props) {
                 onClose={() => {
                     setPreview(null);
                     setError(null);
+                }}
+            />
+            <SubtitleImportDialog
+                preview={subtitlePreview}
+                error={subtitleError}
+                onApply={() => {
+                    if (!subtitlePreview) return;
+                    onImportCues(subtitlePreview.cues);
+                    setSubtitlePreview(null);
+                }}
+                onClose={() => {
+                    setSubtitlePreview(null);
+                    setSubtitleError(null);
                 }}
             />
         </div>

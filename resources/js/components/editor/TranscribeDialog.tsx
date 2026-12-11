@@ -1,29 +1,38 @@
-// Auto-subtitle flow: pick a whisper model, run the transcription job with live
-// progress, review the generated cues, then accept them into the timeline.
+// Auto-subtitle flow: pick a whisper model (downloading it in-app when
+// missing), run the transcription job with live progress, review the generated
+// cues, then accept them into the timeline.
 
 import { useEffect, useRef, useState } from 'react';
 
 import { useT } from '../../i18n';
+import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { timecode } from '../../../../lib/time';
 import type { SubtitleDoc } from '../../../../lib/subtitle';
 import {
     LANGUAGE_CHOICES,
     WHISPER_CHOICES,
     buildAcceptDoc,
+    canRetryDownload,
     downloadCommand,
+    downloadPhase,
+    downloadPercent,
     etaSeconds,
     formatDuration,
+    formatMegabytes,
+    formatSpeed,
     isStalled,
     languageLabelKey,
     openPhase,
     phaseLabelKey,
     phaseOf,
     reviewRows,
+    shouldAutoTranscribe,
     showsPercent,
     startEnabled,
     startBody,
     type Phase,
     type LanguageChoice,
+    type ModelStatus,
     type ProgressSample,
     type ReviewRow,
     type TranscribeStatus,
@@ -32,6 +41,8 @@ import {
 import { loadSubtitleDoc, saveSubtitleDoc } from '../../lib/subtitleApi';
 
 const POLL_MS = 1000;
+// Survives a reload mid-download so the auto-continue intent is not lost.
+const DOWNLOAD_INTENT_KEY = 'subyourvid.downloadIntent';
 
 interface TranscribeDialogProps {
     projectId: number;
@@ -48,27 +59,86 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
     const [status, setStatus] = useState<TranscribeStatus | null>(null);
     const [loaded, setLoaded] = useState<SubtitleDoc | null>(null);
     const [rows, setRows] = useState<ReviewRow[]>([]);
-    const [copied, setCopied] = useState(false);
     const [acceptError, setAcceptError] = useState(false);
     const [checked, setChecked] = useState(false);
     const [samples, setSamples] = useState<ProgressSample[]>([]);
+    const [models, setModels] = useState<ModelStatus[]>([]);
+    // The model whose download carries the "start transcription after" intent.
+    const [pendingModel, setPendingModel] = useState<string | null>(() =>
+        typeof window === 'undefined' ? null : window.sessionStorage.getItem(DOWNLOAD_INTENT_KEY),
+    );
     const lastProgressRef = useRef({ progress: -1, at: Date.now() });
     const inFlightRef = useRef(false);
 
-    const start = async () => {
+    const start = async (overrideModel?: string) => {
         setPhase('starting');
         setStatus(null);
         try {
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(startBody(model, language)),
+                body: JSON.stringify(startBody(overrideModel ?? model, language)),
             });
             if (!response.ok) throw new Error(`transcribe start failed: ${response.status}`);
             setPhase('queued');
         } catch {
             setPhase('failed');
         }
+    };
+
+    const refreshModels = async () => {
+        try {
+            const response = await fetch('/api/models');
+            if (!response.ok) return;
+            const next: ModelStatus[] = await response.json();
+            setModels(next);
+        } catch {
+            // server unreachable: keep the last snapshot
+        }
+    };
+
+    // Downloading also auto-starts the transcription the user came for.
+    const beginDownload = (name: string) => {
+        window.sessionStorage.setItem(DOWNLOAD_INTENT_KEY, name);
+        setPendingModel(name);
+        void (async () => {
+            try {
+                const response = await fetch(`/api/models/${name}/download`, { method: 'POST' });
+                if (!response.ok) throw new Error(`download failed: ${response.status}`);
+                await refreshModels();
+            } catch {
+                // surface the failed request as a retryable row error
+                setModels((current) =>
+                    current.map((entry) =>
+                        entry.name === name
+                            ? {
+                                  ...entry,
+                                  downloading: false,
+                                  progress: {
+                                      state: 'error',
+                                      bytesDownloaded: 0,
+                                      bytesTotal: 0,
+                                      bytesPerSecond: 0,
+                                      error: 'request failed',
+                                  },
+                              }
+                            : entry,
+                    ),
+                );
+            }
+        })();
+    };
+
+    const cancelDownload = (name: string) => {
+        window.sessionStorage.removeItem(DOWNLOAD_INTENT_KEY);
+        if (pendingModel === name) setPendingModel(null);
+        void (async () => {
+            try {
+                await fetch(`/api/models/${name}/download`, { method: 'DELETE' });
+            } finally {
+                await refreshModels();
+            }
+        })();
     };
 
     // Re-attach on open: a refresh leaves the job running server-side.
@@ -93,6 +163,35 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
             cancelled = true;
         };
     }, [projectId]);
+
+    // Load the model badges once; downloads are re-polled below.
+    useEffect(() => {
+        void refreshModels();
+    }, []);
+
+    const anyDownloading = models.some((entry) => entry.downloading || downloadPhase(entry.progress) === 'downloading');
+    useEffect(() => {
+        if (!anyDownloading && pendingModel === null) return;
+        const timer = window.setInterval(() => void refreshModels(), POLL_MS);
+        return () => window.clearInterval(timer);
+    }, [anyDownloading, pendingModel]);
+
+    // A finished download continues straight into the transcription run.
+    useEffect(() => {
+        const name = pendingModel;
+        if (name === null) return;
+        const entry = models.find((candidate) => candidate.name === name);
+        if (!entry) return;
+        const state = entry.progress?.state;
+        if (entry.installed || shouldAutoTranscribe(downloadPhase(entry.progress), name, entry.name)) {
+            window.sessionStorage.removeItem(DOWNLOAD_INTENT_KEY);
+            setPendingModel(null);
+            void start(name);
+        } else if (state === 'error' || state === 'cancelled') {
+            window.sessionStorage.removeItem(DOWNLOAD_INTENT_KEY);
+            setPendingModel(null);
+        }
+    }, [models, pendingModel]);
 
     // Load the generated document once the run reaches review.
     useEffect(() => {
@@ -177,6 +276,15 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
         lastProgressRef.current = { progress: -1, at: Date.now() };
     };
 
+    const startPressed = () => {
+        const entry = models.find((candidate) => candidate.name === model);
+        if (entry && !entry.installed) {
+            beginDownload(model);
+            return;
+        }
+        void start();
+    };
+
     const included = rows.filter((row) => row.included).length;
     const missingModel = status?.model ?? model;
     const running = phase === 'starting' || phase === 'queued' || phase === 'running';
@@ -192,11 +300,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
             >
                 <div className="flex items-center justify-between">
                     <h2 className="text-sm font-medium">{t('transcribe.title')}</h2>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                    >
+                    <button type="button" onClick={onClose} className={btnGhost}>
                         {t('transcribe.close')}
                     </button>
                 </div>
@@ -205,22 +309,110 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                     <>
                         <fieldset className="mt-4 space-y-2">
                             <legend className="text-xs font-medium text-muted">{t('transcribe.modelLabel')}</legend>
-                            {WHISPER_CHOICES.map((choice) => (
-                                <label
-                                    key={choice.model}
-                                    className="flex cursor-pointer items-center gap-2 rounded-sm border border-line px-3 py-2 hover:border-accent"
-                                >
-                                    <input
-                                        type="radio"
-                                        name="whisper-model"
-                                        value={choice.model}
-                                        checked={model === choice.model}
-                                        onChange={() => setModel(choice.model)}
-                                    />
-                                    <span className="text-sm">whisper {choice.model}</span>
-                                    <span className="ml-auto text-xs text-muted">{t(choice.hintKey)}</span>
-                                </label>
-                            ))}
+                            {WHISPER_CHOICES.map((choice) => {
+                                const entry = models.find((candidate) => candidate.name === choice.model);
+                                const rowPhase = downloadPhase(entry?.progress);
+                                const progress = entry?.progress ?? null;
+                                const installed = entry?.installed || rowPhase === 'done';
+                                const percent = downloadPercent(progress);
+                                return (
+                                    <div key={choice.model} className="space-y-1">
+                                        <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-line px-3 py-2 hover:border-accent">
+                                            <input
+                                                type="radio"
+                                                name="whisper-model"
+                                                value={choice.model}
+                                                checked={model === choice.model}
+                                                onChange={() => setModel(choice.model)}
+                                            />
+                                            <span className="text-sm">whisper {choice.model}</span>
+                                            <span className="ml-auto text-xs text-muted">{t(choice.hintKey)}</span>
+                                            {installed ? (
+                                                <span className="rounded-sm border border-accent px-1.5 py-0.5 text-[10px] text-accent">
+                                                    {t('transcribe.model.installed')}
+                                                </span>
+                                            ) : rowPhase !== 'downloading' ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setModel(choice.model);
+                                                        beginDownload(choice.model);
+                                                    }}
+                                                    className={btnSecondary}
+                                                >
+                                                    {t('transcribe.model.download')}
+                                                </button>
+                                            ) : null}
+                                        </label>
+                                        {rowPhase === 'downloading' && progress && (
+                                            <div className="space-y-1 pl-6">
+                                                <div className="flex items-center gap-2 text-xs text-muted">
+                                                    <span>{t('transcribe.progress', { percent })}</span>
+                                                    <span className="font-mono">
+                                                        {t('transcribe.model.downloadedOf', {
+                                                            downloaded: formatMegabytes(progress.bytesDownloaded),
+                                                            total: formatMegabytes(progress.bytesTotal),
+                                                        })}
+                                                    </span>
+                                                    <span>{formatSpeed(progress.bytesPerSecond)}</span>
+                                                    {progress.etaSeconds != null && (
+                                                        <span>
+                                                            {t('transcribe.eta', {
+                                                                time: formatDuration(progress.etaSeconds),
+                                                            })}
+                                                        </span>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => cancelDownload(choice.model)}
+                                                        className={`ml-auto ${btnGhost}`}
+                                                    >
+                                                        {t('transcribe.model.cancelDownload')}
+                                                    </button>
+                                                </div>
+                                                <div
+                                                    role="progressbar"
+                                                    aria-label={t('transcribe.model.downloading')}
+                                                    aria-valuemin={0}
+                                                    aria-valuemax={100}
+                                                    aria-valuenow={percent}
+                                                    className="h-1 w-full overflow-hidden rounded-full border border-line bg-surface"
+                                                >
+                                                    <div
+                                                        className="h-full bg-accent transition-all duration-500"
+                                                        style={{ width: `${percent}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+                                        {rowPhase === 'error' && (
+                                            <div className="space-y-1 pl-6">
+                                                <p className="text-xs text-accent">
+                                                    {t('transcribe.model.downloadFailed')}
+                                                    {progress?.error ? ` — ${progress.error}` : ''}
+                                                </p>
+                                                <div className="flex items-center gap-2">
+                                                    {canRetryDownload(rowPhase) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => beginDownload(choice.model)}
+                                                            className={btnSecondary}
+                                                        >
+                                                            {t('transcribe.retry')}
+                                                        </button>
+                                                    )}
+                                                    <details className="text-[10px] text-muted">
+                                                        <summary>{t('transcribe.model.terminalFallback')}</summary>
+                                                        <code className="mt-1 block rounded-sm border border-line bg-surface px-2 py-1">
+                                                            {downloadCommand(choice.model)}
+                                                        </code>
+                                                    </details>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </fieldset>
                         <fieldset className="mt-3">
                             <legend className="text-xs font-medium text-muted">{t('transcribe.languageLabel')}</legend>
@@ -253,9 +445,9 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                         </fieldset>
                         <button
                             type="button"
-                            onClick={start}
+                            onClick={startPressed}
                             disabled={!startEnabled(phase, checked)}
-                            className="mt-4 self-start rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10 disabled:opacity-50"
+                            className={`mt-4 self-start ${btnPrimary}`}
                         >
                             {t('transcribe.start')}
                         </button>
@@ -344,25 +536,13 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                             <span className="text-xs text-muted">
                                 {t('transcribe.includedCount', { included, total: rows.length })}
                             </span>
-                            <button
-                                type="button"
-                                onClick={startOver}
-                                className="ml-auto rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                            >
+                            <button type="button" onClick={startOver} className={`ml-auto ${btnGhost}`}>
                                 {t('transcribe.startOver')}
                             </button>
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                            >
+                            <button type="button" onClick={onClose} className={btnSecondary}>
                                 {t('transcribe.cancel')}
                             </button>
-                            <button
-                                type="button"
-                                onClick={accept}
-                                className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                            >
+                            <button type="button" onClick={accept} className={btnPrimary}>
                                 {t('transcribe.acceptAll')}
                             </button>
                         </div>
@@ -379,11 +559,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                                 {t('error.detail')}: {status.error}
                             </p>
                         )}
-                        <button
-                            type="button"
-                            onClick={start}
-                            className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                        >
+                        <button type="button" onClick={startPressed} className={btnPrimary}>
                             {t('transcribe.retry')}
                         </button>
                     </div>
@@ -393,29 +569,22 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                     <div className="mt-4 space-y-2">
                         <p className="text-xs text-muted">{t('transcribe.missingModel', { model: missingModel })}</p>
                         <p className="text-xs text-muted">{t('transcribe.missingModelHint')}</p>
-                        <div className="flex items-center gap-2">
-                            <code className="grow rounded-sm border border-line bg-surface px-2 py-1 text-xs">
-                                {downloadCommand(missingModel)}
-                            </code>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    void navigator.clipboard
-                                        ?.writeText(downloadCommand(missingModel))
-                                        .then(() => setCopied(true));
-                                }}
-                                className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                            >
-                                {copied ? t('transcribe.copied') : t('transcribe.copyCommand')}
-                            </button>
-                        </div>
                         <button
                             type="button"
-                            onClick={start}
-                            className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                            onClick={() => {
+                                beginDownload(missingModel);
+                                setPhase('pick');
+                            }}
+                            className={btnPrimary}
                         >
-                            {t('transcribe.retry')}
+                            {t('transcribe.model.download')}
                         </button>
+                        <details className="text-[10px] text-muted">
+                            <summary>{t('transcribe.model.terminalFallback')}</summary>
+                            <code className="mt-1 block rounded-sm border border-line bg-surface px-2 py-1">
+                                {downloadCommand(missingModel)}
+                            </code>
+                        </details>
                     </div>
                 )}
             </div>

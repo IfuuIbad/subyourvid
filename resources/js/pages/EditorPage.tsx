@@ -9,15 +9,18 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { CueListPanel, type SaveState } from '../components/editor/CueListPanel';
 import { ExportDialog } from '../components/editor/ExportDialog';
 import { PreviewPanel, type PlayerHandle } from '../components/editor/PreviewPanel';
-import { PropertiesPanel, type StyleScope } from '../components/editor/PropertiesPanel';
+import { PropertiesPanel } from '../components/editor/PropertiesPanel';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
 import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
 import { useT } from '../i18n';
+import { btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
+import { insertCueTiming, type InsertSide } from '../lib/cueOps';
 import { handleEditorKey, type LayerEdge, type PlayerActions, type Tool } from '../lib/editorKeys';
 import { dismissHint, isHintDismissed } from '../lib/hint';
 import { clamp, defaultPanelSizes, readPanelSizes, savePanelSizes, type PanelSizes } from '../lib/panels';
 import {
+    applyThemeAll,
     createDoc,
     moveSegment,
     outputRangeOf,
@@ -45,9 +48,11 @@ import {
 import { defaultTextStyle, type CueStyle, type TextStyle } from '../../../lib/style';
 import { outputToSource, totalFrames } from '../../../lib/timeline';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
+import { cuesToFrames, type ImportedCue } from '../lib/subtitleImport';
 import { loadTimeline, saveTimeline } from '../lib/timelineApi';
 import { formatFps } from '../lib/format';
 import { loadProject } from '../lib/projectApi';
+import { defaultScopeFor, nextScope, overridePositions, type StyleScope } from '../lib/styleScope';
 import { timecode, toFrame, toSeconds, type Fps } from '../../../lib/time';
 import { emptyStack, push, redo, undo, type UndoStack } from '../../../lib/undo';
 import type { Cue, Project, Selection } from '../types/editor';
@@ -67,8 +72,9 @@ function EditorShell({ project }: { project: Project }) {
     const [snap, setSnap] = useState(true);
     const [frameGrid, setFrameGrid] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
-    const [baseStyle, setBaseStyle] = useState<TextStyle>(defaultTextStyle());
-    const [styleScope, setStyleScope] = useState<StyleScope>('base');
+    // Default scope rule: a cue is selected -> 'Item ini saja', nothing -> 'Semua subtitle'.
+    const [styleScope, setStyleScope] = useState<StyleScope>(() => defaultScopeFor(true));
+    const [pendingTheme, setPendingTheme] = useState<TextStyle | null>(null);
     const [showTranscribe, setShowTranscribe] = useState(false);
     const [showHint, setShowHint] = useState(false);
 
@@ -91,6 +97,7 @@ function EditorShell({ project }: { project: Project }) {
     const saveTimelineSeqRef = useRef(0);
     const lastTextEditAtRef = useRef(0);
     const [saveState, setSaveState] = useState<SaveState>('idle');
+    const [autoEditId, setAutoEditId] = useState<number | null>(null);
     const [docMeta, setDocMeta] = useState<{ version: number; fps: Fps } | null>(null);
 
     const { fps } = project;
@@ -114,6 +121,16 @@ function EditorShell({ project }: { project: Project }) {
     );
 
     const selectedCueId = selection?.kind === 'cue' ? selection.id : null;
+
+    // Scope default follows selection presence; an explicit pick survives cue-to-cue moves.
+    const hadCueSelectionRef = useRef(selectedCueId !== null);
+    useEffect(() => {
+        const hasCueSelection = selectedCueId !== null;
+        setStyleScope((current) => nextScope(current, hadCueSelectionRef.current, hasCueSelection));
+        hadCueSelectionRef.current = hasCueSelection;
+    }, [selectedCueId]);
+
+    const overriddenPositions = useMemo(() => overridePositions(doc.cues), [doc]);
 
     const segmentReadout = useMemo(() => {
         if (selection?.kind !== 'segment') return undefined;
@@ -236,6 +253,21 @@ function EditorShell({ project }: { project: Project }) {
         if (id !== undefined) setSelection({ kind: 'cue', id });
     };
 
+    // Insert-before/after: adjacent timing, base style (no override), then
+    // select + focus the new text field so typing starts immediately.
+    const handleInsertCue = (side: InsertSide) => {
+        const playhead = playheadFrameNow();
+        const targetId = selectedCueId;
+        const id = applyCueOp('insert cue', (draft) => {
+            const { startFrame, endFrame } = insertCueTiming(draft.cues, side, targetId, playhead);
+            return addCue(draft, startFrame, endFrame, '');
+        });
+        if (id !== undefined) {
+            setSelection({ kind: 'cue', id });
+            setAutoEditId(id);
+        }
+    };
+
     const handleDuplicateCue = (id: number) => {
         const copy = applyCueOp('duplicate cue', (draft) => {
             const source = cueById(draft, id);
@@ -250,6 +282,30 @@ function EditorShell({ project }: { project: Project }) {
     const handleDeleteCue = (id: number) => {
         const removed = applyCueOp('delete cue', (draft) => removeCue(draft, id));
         if (removed && selection?.kind === 'cue' && selection.id === id) setSelection(null);
+    };
+
+    const handleClearCueStyle = (id: number) =>
+        applyCueOp('clear cue style', (draft) => setStyle(draft, id, undefined));
+
+    // Theme applies: 'Item ini saja' merges into the selected cue's override;
+    // 'Semua subtitle' wipes per-cue work, so it goes through the confirm dialog.
+    const handleApplyTheme = (theme: TextStyle) => {
+        if (styleScope === 'cue' && selectedCueId !== null) {
+            const id = selectedCueId;
+            applyCueOp('apply style to cue', (draft) => {
+                const cue = cueById(draft, id);
+                if (!cue) throw new Error(`cue ${id} not found`);
+                setStyle(draft, id, { ...cue.style, ...theme });
+            });
+            return;
+        }
+        setPendingTheme(theme);
+    };
+
+    const confirmThemeAll = () => {
+        if (!pendingTheme) return;
+        applyOp('apply theme to all', applyThemeAll(docRef.current, pendingTheme));
+        setPendingTheme(null);
     };
 
     const handleSplitCue = (id: number) => {
@@ -272,7 +328,32 @@ function EditorShell({ project }: { project: Project }) {
         setShowTranscribe(false);
     };
 
-    const handleFrame = useCallback((_frame: number, seconds: number) => setCurrentTime(seconds), []);
+    // Subtitle files (.srt/.ass/.prproj) replace the document cues wholesale:
+    // a subtitle file is a whole track, so append-at-playhead would only build
+    // overlapping cues. One undo entry like the transcript accept.
+    const handleImportCues = (imported: ImportedCue[]) => {
+        applyCueOp('import subtitles', (draft) => {
+            draft.cues = cuesToFrames(imported, fps).map((cue, index) => ({ id: index + 1, ...cue }));
+            draft.nextId = imported.length + 1;
+        });
+    };
+
+    const handleFrame = useCallback(
+        // Playhead state is always frame-quantized so preview and timeline agree.
+        (frame: number) => setCurrentTime(toSeconds(fps, frame)),
+        [fps],
+    );
+
+    // Timeline scrub: seek the preview to the same integer frame the playhead
+    // line shows, so the displayed frame matches the line exactly.
+    const handleSeek = useCallback(
+        (seconds: number) => {
+            const frame = Math.min(Math.max(0, toFrame(fps, seconds)), Math.max(0, project.durationFrames - 1));
+            playerRef.current?.seekToFrame(frame);
+            setCurrentTime(toSeconds(fps, frame));
+        },
+        [fps, project.durationFrames],
+    );
 
     useEffect(() => {
         setSizes(readPanelSizes());
@@ -289,17 +370,18 @@ function EditorShell({ project }: { project: Project }) {
     }, [sizes]);
 
     useEffect(() => {
-        if (!showCheatSheet && !showExport && !showPalette) return;
+        if (!showCheatSheet && !showExport && !showPalette && pendingTheme === null) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setShowCheatSheet(false);
                 setShowExport(false);
                 setShowPalette(false);
+                setPendingTheme(null);
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [showCheatSheet, showExport, showPalette]);
+    }, [showCheatSheet, showExport, showPalette, pendingTheme]);
 
     const playheadFrameNow = () => toFrame(fps, currentTimeRef.current);
 
@@ -438,6 +520,7 @@ function EditorShell({ project }: { project: Project }) {
                 setTool,
                 selectNextCue: () => selectCueByOffset(1),
                 selectPrevCue: () => selectCueByOffset(-1),
+                insertCue: handleInsertCue,
                 splitSelected: handleSplitSelected,
                 deleteSelected: handleDeleteSelected,
                 trimSelected: handleTrimSelected,
@@ -457,8 +540,7 @@ function EditorShell({ project }: { project: Project }) {
                 const loadedBase = loaded.baseStyle ?? defaultTextStyle();
                 lastSavedJsonRef.current = JSON.stringify(toJson({ ...loaded, baseStyle: loadedBase }));
                 setDocMeta({ version: loaded.version, fps: loaded.fps });
-                setBaseStyle(loadedBase);
-                setDoc((current) => ({ ...current, cues: loaded.cues }));
+                setDoc((current) => ({ ...current, cues: loaded.cues, baseStyle: loadedBase }));
                 setSaveState('idle');
             })
             .catch(() => {
@@ -476,7 +558,7 @@ function EditorShell({ project }: { project: Project }) {
         const draft: SubtitleDoc = {
             version: docMeta?.version ?? DOCUMENT_VERSION,
             fps,
-            baseStyle,
+            baseStyle: doc.baseStyle,
             cues: doc.cues,
             nextId: nextIdRef.current,
         };
@@ -503,7 +585,7 @@ function EditorShell({ project }: { project: Project }) {
         }, 800);
         return () => window.clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [doc, docMeta, fps, baseStyle]);
+    }, [doc, docMeta, fps]);
 
     // A reload/close inside the debounce window must not lose edits: flush the
     // pending draft on pagehide (the PUT is keepalive, so it survives unload).
@@ -569,7 +651,7 @@ function EditorShell({ project }: { project: Project }) {
         const draft: SubtitleDoc = {
             version: docMeta?.version ?? DOCUMENT_VERSION,
             fps,
-            baseStyle,
+            baseStyle: docRef.current.baseStyle,
             cues: docRef.current.cues,
             nextId: nextIdRef.current,
         };
@@ -607,18 +689,10 @@ function EditorShell({ project }: { project: Project }) {
                     </div>
                     <div className="flex items-center gap-2">
                         {flash && <span className="text-xs text-accent">{flash}</span>}
-                        <button
-                            type="button"
-                            onClick={() => setShowTranscribe(true)}
-                            className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                        >
+                        <button type="button" onClick={() => setShowTranscribe(true)} className={btnSecondary}>
                             {t('editor.autoSubtitle')}
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => setShowCheatSheet(true)}
-                            className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                        >
+                        <button type="button" onClick={() => setShowCheatSheet(true)} className={btnGhost}>
                             {t('editor.shortcuts')}
                         </button>
                         <LanguageToggle />
@@ -650,6 +724,10 @@ function EditorShell({ project }: { project: Project }) {
                             onSelect={selectCue}
                             onEditText={handleEditText}
                             onAdd={handleAddCue}
+                            onClearStyle={handleClearCueStyle}
+                            onInsertBefore={() => handleInsertCue('before')}
+                            onInsertAfter={() => handleInsertCue('after')}
+                            autoEditId={autoEditId}
                             onDuplicate={handleDuplicateCue}
                             onDelete={handleDeleteCue}
                             onSplit={handleSplitCue}
@@ -680,7 +758,7 @@ function EditorShell({ project }: { project: Project }) {
                             cues={displayCues}
                             onFrame={handleFrame}
                             videoRef={videoRef}
-                            baseStyle={baseStyle}
+                            baseStyle={doc.baseStyle}
                             cueStyles={cueStyles}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
@@ -710,11 +788,12 @@ function EditorShell({ project }: { project: Project }) {
                             frameGrid={frameGrid}
                             onFrameGrid={setFrameGrid}
                             onSelect={setSelection}
-                            onSeek={setCurrentTime}
+                            onSeek={handleSeek}
                             onTrim={handleTrim}
                             onReorder={handleReorder}
                             onDragEnd={handleDragEnd}
                             onCueTimes={handleSetTiming}
+                            cueStyles={cueStyles}
                             className="min-h-0 flex-1"
                         />
                     </div>
@@ -732,14 +811,16 @@ function EditorShell({ project }: { project: Project }) {
                     <PropertiesPanel
                         scope={styleScope}
                         onScopeChange={setStyleScope}
-                        baseStyle={baseStyle}
-                        onBaseChange={setBaseStyle}
+                        baseStyle={doc.baseStyle}
+                        onBaseChange={(baseStyle) => applyOp('set base style', { ...docRef.current, baseStyle })}
                         cueStyle={selectedCueId === null ? undefined : cueStyles[selectedCueId]}
                         onCueChange={(next) => {
                             if (selectedCueId !== null) {
                                 applyCueOp('set cue style', (draft) => setStyle(draft, selectedCueId, next));
                             }
                         }}
+                        onApplyTheme={handleApplyTheme}
+                        onImportCues={handleImportCues}
                         segmentReadout={segmentReadout}
                         style={{ width: sizes.propertiesWidth }}
                         className="shrink-0"
@@ -764,13 +845,55 @@ function EditorShell({ project }: { project: Project }) {
                     >
                         <h2 className="text-sm font-medium">{t('palette.title')}</h2>
                         <p className="mt-2 text-xs text-muted">{t('palette.stub')}</p>
-                        <button
-                            type="button"
-                            onClick={() => setShowPalette(false)}
-                            className="mt-4 rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                        >
+                        <button type="button" onClick={() => setShowPalette(false)} className={`mt-4 ${btnSecondary}`}>
                             {t('cheatsheet.close')}
                         </button>
+                    </div>
+                </div>
+            )}
+            {pendingTheme && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
+                    <div
+                        role="dialog"
+                        aria-label={t('confirm.themeAll.title')}
+                        data-confirm-apply-all
+                        className="w-full max-w-sm rounded-md border border-red-500/60 bg-panel p-6 text-ink shadow-lg"
+                    >
+                        <h2 className="text-sm font-semibold text-red-500">{t('confirm.themeAll.title')}</h2>
+                        <p data-confirm-affected className="mt-2 text-xs text-muted">
+                            {t('confirm.themeAll.affected', { count: doc.cues.length })}
+                        </p>
+                        <p className="mt-2 rounded-sm border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-xs text-red-500">
+                            {t('confirm.themeAll.warning')}
+                        </p>
+                        <p data-confirm-overrides className="mt-2 text-xs text-muted">
+                            {t('confirm.themeAll.overrides', { count: overriddenPositions.length })}
+                            {overriddenPositions.length > 0 && (
+                                <span className="ml-1 text-ink">
+                                    #{overriddenPositions.slice(0, 8).join(', #')}
+                                    {overriddenPositions.length > 8 ? ' …' : ''}
+                                </span>
+                            )}
+                        </p>
+                        <div className="mt-4 flex gap-2">
+                            <button
+                                type="button"
+                                autoFocus
+                                data-confirm-cancel
+                                onClick={() => setPendingTheme(null)}
+                                className={btnPrimary}
+                            >
+                                {t('confirm.themeAll.cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                data-confirm-apply
+                                onClick={confirmThemeAll}
+                                className="rounded-sm border border-red-500/60 px-3 py-1.5 text-xs text-red-500 hover:bg-red-500/10"
+                            >
+                                {t('confirm.themeAll.confirm')}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

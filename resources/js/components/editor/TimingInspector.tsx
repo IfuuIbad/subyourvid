@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from 'react';
 
 import { intlLocale, useT } from '../../i18n';
 import { type Cue, duration } from '../../../../lib/subtitle';
+import { btnGhost } from '../../lib/buttons';
 import { formatNumber } from '../../lib/format';
 import { timecode, type Fps } from '../../../../lib/time';
 
@@ -50,7 +51,7 @@ export function TimingInspector({ cue, fps, playheadFrame, onSetTiming, classNam
                             type="button"
                             disabled={playheadFrame >= cue.endFrame}
                             onClick={() => onSetTiming(cue.id, playheadFrame, cue.endFrame)}
-                            className={toolClass}
+                            className={btnGhost}
                         >
                             {t('inspector.setIn')}
                         </button>
@@ -58,7 +59,7 @@ export function TimingInspector({ cue, fps, playheadFrame, onSetTiming, classNam
                             type="button"
                             disabled={playheadFrame <= cue.startFrame}
                             onClick={() => onSetTiming(cue.id, cue.startFrame, playheadFrame)}
-                            className={toolClass}
+                            className={btnGhost}
                         >
                             {t('inspector.setOut')}
                         </button>
@@ -125,6 +126,3 @@ function FrameField({ label, value, min = 0, max = Number.MAX_SAFE_INTEGER, time
         </div>
     );
 }
-
-const toolClass =
-    'rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted';

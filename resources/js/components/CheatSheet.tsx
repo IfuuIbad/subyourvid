@@ -62,6 +62,7 @@ export function CheatSheet({ open, onClose }: Props) {
                         </div>
                     ))}
                 </div>
+                <p className="mt-4 text-xs text-muted">{t('cheatsheet.dragNote')}</p>
             </div>
         </div>
     );

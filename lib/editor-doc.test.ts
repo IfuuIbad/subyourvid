@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     createDoc,
+    applyThemeAll,
     moveSegment,
     outputRangeOf,
     removeSegment,
@@ -10,6 +11,7 @@ import {
     trimSegment,
     type EditorDoc,
 } from './editor-doc';
+import { defaultTextStyle, type TextStyle } from './style';
 import { type Cue } from './subtitle';
 import { emptyStack, push, redo, undo, type UndoStack } from './undo';
 
@@ -51,6 +53,7 @@ describe('editor doc segment ops', () => {
                 nextId: 3,
             },
             cues: [cue(1, 0, 50, 'before'), cue(2, 80, 120, 'straddle'), cue(3, 150, 260, 'after')],
+            baseStyle: defaultTextStyle(),
         };
         const next = removeSegment(doc, 1);
         expect(next.timeline.segments).toEqual([{ id: 2, sourceIn: 100, sourceOut: 300 }]);
@@ -72,6 +75,7 @@ describe('editor doc segment ops', () => {
                 nextId: 4,
             },
             cues: [cue(1, 50, 80, 'stays at 50')],
+            baseStyle: defaultTextStyle(),
         };
         const next = moveSegment(doc, 3, 0);
         expect(next.timeline.segments.map((s) => s.id)).toEqual([3, 1, 2]);
@@ -88,6 +92,7 @@ describe('editor doc segment ops', () => {
                 nextId: 3,
             },
             cues: [cue(1, 50, 80, 'before'), cue(2, 260, 290, 'straddle tail'), cue(3, 285, 295, 'dies')],
+            baseStyle: defaultTextStyle(),
         };
         // Segment 2 spans output [100, 300); trimming sourceOut 300 -> 280 cuts output [280, 300).
         const next = trimSegment(doc, 2, 'out', 280);
@@ -109,6 +114,7 @@ describe('editor doc segment ops', () => {
                 nextId: 3,
             },
             cues: [cue(1, 50, 80, 'before'), cue(2, 90, 120, 'straddle head'), cue(3, 150, 190, 'shifts')],
+            baseStyle: defaultTextStyle(),
         };
         // Segment 2 spans output [100, 300); trimming sourceIn 100 -> 120 cuts output [100, 120).
         const next = trimSegment(doc, 2, 'in', 120);
@@ -130,6 +136,7 @@ describe('editor doc segment ops', () => {
                 nextId: 3,
             },
             cues: [cue(1, 50, 80, 'before'), cue(2, 90, 120, 'straddle head'), cue(3, 150, 190, 'shifts')],
+            baseStyle: defaultTextStyle(),
         };
         // Grow the in edge into the source gap: sourceIn 150 -> 130 inserts output [100, 120).
         const next = trimSegment(doc, 2, 'in', 130);
@@ -228,5 +235,31 @@ describe('editing flow with undo (trim -> split -> delete -> reorder, undo all b
         }
         expect(doc.timeline.segments.map((s) => s.id)).toEqual([tailId, 1]);
         expect(redo(stack, doc)).toBeNull();
+    });
+});
+
+describe('apply theme to all (batch)', () => {
+    it('replaces the theme and clears every override in one undoable step', () => {
+        const doc = createDoc(
+            300,
+            [
+                { ...cue(1, 0, 50, 'a'), style: { italic: true } },
+                cue(2, 100, 150, 'b'),
+                { ...cue(3, 200, 250, 'c'), style: { fontSize: 20 } },
+            ],
+            { ...defaultTextStyle(), fontSize: 33 },
+        );
+        const theme: TextStyle = { ...defaultTextStyle(), bold: true };
+        let stack: UndoStack<EditorDoc> = emptyStack();
+        const next = applyThemeAll(doc, theme);
+        stack = push(stack, { label: 'apply theme to all', before: doc, after: next });
+
+        expect(next.baseStyle).toEqual(theme);
+        expect(next.cues.map((entry) => entry.style)).toEqual([undefined, undefined, undefined]);
+
+        // One snapshot entry restores the whole batch: theme and cue overrides.
+        const result = undo(stack, next);
+        expect(result).not.toBeNull();
+        expect(result!.state).toEqual(doc);
     });
 });

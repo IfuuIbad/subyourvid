@@ -37,6 +37,15 @@ pub enum WhisperModel {
 }
 
 impl WhisperModel {
+    /// Every published model, in ascending size order.
+    pub const ALL: [WhisperModel; 5] = [
+        WhisperModel::Tiny,
+        WhisperModel::Base,
+        WhisperModel::Small,
+        WhisperModel::Medium,
+        WhisperModel::LargeV3,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             WhisperModel::Tiny => "tiny",
@@ -478,6 +487,7 @@ mod tests {
         let config = Whisper {
             bin: "whisper-cli".to_string(),
             models_dir: "models".to_string(),
+            model_base_url: "https://example.invalid".to_string(),
         };
         args(
             &config,

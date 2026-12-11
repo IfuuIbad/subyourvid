@@ -3,11 +3,14 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    project_export_jobs, project_exports, project_subtitles, project_timelines, project_transcriptions, project_videos,
-    projects,
+    model_downloads, models, project_export_jobs, project_exports, project_subtitles, project_timelines,
+    project_transcriptions, project_videos, projects,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route.get("/models", models::index);
+    route.post("/models/{model}/download", model_downloads::store);
+    route.delete("/models/{model}/download", model_downloads::destroy);
     route
         .post("/projects", projects::store)
         .middleware((LimitUploads::megabytes(2048), Timeout::after(10.minutes())));

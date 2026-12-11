@@ -80,9 +80,66 @@ export function startEnabled(phase: Phase, checked: boolean): boolean {
     return checked && phase === 'pick';
 }
 
-/** No download endpoint exists yet (only the `model:download` console command). */
+/** Terminal fallback for the rare case where the in-app download cannot run. */
 export function downloadCommand(model: string): string {
     return `cargo run -- model:download ${model}`;
+}
+
+/** One model's server state from `GET /api/models` (snake_case -> camelCase JSON). */
+export interface DownloadProgress {
+    state: 'downloading' | 'installed' | 'error' | 'cancelled';
+    bytesDownloaded: number;
+    bytesTotal: number;
+    bytesPerSecond: number;
+    etaSeconds?: number | null;
+    error?: string;
+}
+
+export interface ModelStatus {
+    name: string;
+    installed: boolean;
+    downloading: boolean;
+    progress: DownloadProgress | null;
+}
+
+/** Row state: idle shows the download button, done fires the auto-continue. */
+export type DownloadPhase = 'idle' | 'downloading' | 'done' | 'error';
+
+/** idle -> downloading -> done (auto-transcribe); error keeps a retry. */
+export function downloadPhase(progress: DownloadProgress | null | undefined): DownloadPhase {
+    switch (progress?.state) {
+        case 'downloading':
+            return 'downloading';
+        case 'installed':
+            return 'done';
+        case 'error':
+            return 'error';
+        default:
+            return 'idle';
+    }
+}
+
+/** Transcription starts only for the model the user asked to download. */
+export function shouldAutoTranscribe(phase: DownloadPhase, requested: string | null, model: string): boolean {
+    return phase === 'done' && requested === model;
+}
+
+export function canRetryDownload(phase: DownloadPhase): boolean {
+    return phase === 'error';
+}
+
+export function downloadPercent(progress: DownloadProgress | null | undefined): number {
+    if (!progress || progress.bytesTotal <= 0) return 0;
+    return Math.min(100, Math.round((progress.bytesDownloaded / progress.bytesTotal) * 100));
+}
+
+export function formatMegabytes(bytes: number): string {
+    const mb = Math.max(0, bytes) / 1_000_000;
+    return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb.toFixed(1)} MB`;
+}
+
+export function formatSpeed(bytesPerSecond: number): string {
+    return `${formatMegabytes(bytesPerSecond)}/s`;
 }
 
 export function stageKey(phase: Phase): MessageKey {

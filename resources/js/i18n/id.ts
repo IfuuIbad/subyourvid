@@ -60,8 +60,11 @@ export const id: typeof en = {
     // Panels
     'cues.title': 'Takarir',
     'cues.styled': 'Gaya khusus',
+    'cues.clearOverride': 'Kembalikan ke tema',
     'cues.empty': 'Belum ada takarir',
     'cues.add': 'Tambah takarir di playhead',
+    'cues.insertBefore': '+ Sebelum',
+    'cues.insertAfter': '+ Sesudah',
     'cues.duplicate': 'Duplikat',
     'cues.delete': 'Hapus',
     'cues.split': 'Pisah di playhead',
@@ -101,9 +104,18 @@ export const id: typeof en = {
     'properties.segment.outputRange': 'Rentang keluaran',
     'properties.style': 'Gaya',
     'properties.scope': 'Terapkan ke',
-    'properties.scope.base': 'Proyek (dasar)',
-    'properties.scope.cue': 'Hanya takarir ini',
-    'properties.scope.clear': 'Hapus gaya takarir',
+    'properties.scope.base': 'Semua subtitle',
+    'properties.scope.cue': 'Item ini saja',
+    'properties.scope.clear': 'Kembalikan ke tema',
+    'properties.scope.hint':
+        'Default "Item ini saja" saat takarir dipilih, "Semua subtitle" saat tidak ada yang dipilih.',
+    // Konfirmasi ganda terapkan-ke-semua
+    'confirm.themeAll.title': 'Ganti tema SEMUA subtitle?',
+    'confirm.themeAll.affected': '{count} subtitle akan berubah',
+    'confirm.themeAll.warning': 'Akan mengganti style item yang sudah dikustomisasi',
+    'confirm.themeAll.overrides': '{count} item dikustomisasi akan tertimpa',
+    'confirm.themeAll.cancel': 'Batal',
+    'confirm.themeAll.confirm': 'Tetap ganti',
     'properties.preset': 'Preset',
     'properties.presetApply': 'Terapkan preset…',
     'properties.presetApplyCue': 'Terapkan preset ke takarir…',
@@ -187,6 +199,8 @@ export const id: typeof en = {
     // Cheat sheet
     'cheatsheet.title': 'Pintasan papan ketik',
     'cheatsheet.close': 'Tutup (Esc)',
+    'cheatsheet.dragNote':
+        'Geser takarir menempel ke frame dan tepi takarir terdekat. Tahan Shift saat menarik untuk mode bebas (langkah frame saja).',
 
     // Dialog ekspor
     'export.title': 'Ekspor',
@@ -246,6 +260,8 @@ export const id: typeof en = {
     'shortcut.cue.move-out': 'Pindahkan akhir takarir atau segmen ke playhead',
     'shortcut.cue.next': 'Pilih takarir berikutnya',
     'shortcut.cue.prev': 'Pilih takarir sebelumnya',
+    'shortcut.cue.insert-before': 'Sisipkan takarir baru sebelum yang terpilih',
+    'shortcut.cue.insert-after': 'Sisipkan takarir baru setelah yang terpilih',
     'shortcut.playback.toggle': 'Putar / jeda pratinjau',
     'shortcut.playback.shuttle-back': 'Geser mundur (ulangi untuk mempercepat)',
     'shortcut.playback.shuttle-pause': 'Jeda geser',
@@ -293,9 +309,16 @@ export const id: typeof en = {
     'transcribe.retry': 'Coba lagi',
     'transcribe.close': 'Tutup',
     'transcribe.missingModel': 'Model {model} belum diunduh.',
-    'transcribe.missingModelHint': 'Jalankan perintah ini di folder proyek, lalu coba lagi:',
+    'transcribe.missingModelHint': 'Unduh model untuk melanjutkan:',
     'transcribe.copyCommand': 'Salin perintah',
     'transcribe.copied': 'Tersalin',
+    'transcribe.model.installed': 'Terpasang',
+    'transcribe.model.download': 'Unduh',
+    'transcribe.model.downloading': 'Mengunduh',
+    'transcribe.model.downloadedOf': '{downloaded} / {total}',
+    'transcribe.model.cancelDownload': 'Batalkan unduhan',
+    'transcribe.model.downloadFailed': 'Unduhan model gagal.',
+    'transcribe.model.terminalFallback': 'atau jalankan di terminal',
 
     // Template packs (docs/templates.md)
     'template.title': 'Template',
@@ -325,4 +348,18 @@ export const id: typeof en = {
     'template.dialog.close': 'Tutup',
     'template.error.unsupported': 'Format tidak didukung — gunakan .syvt.json atau .prfpset. Lihat docs/templates.md.',
     'template.error.invalid': 'Berkas template ini tidak dapat dibaca.',
+
+    // Subtitle source import (.srt/.ass/.prproj)
+    'import.cues.title': 'Impor subtitle',
+    'import.cues.count': '{count} cue',
+    'import.cues.lines': 'Baris pertama',
+    'import.cues.replace': 'Menerapkan mengganti semua cue yang ada (bisa dibatalkan)',
+    'import.cues.apply': 'Ganti cue',
+    'import.warn.skipped': '{count} entri tidak valid dilewati',
+    'import.warn.alignment': 'Tag alignment tidak dipetakan, gaya default dipakai: {list}',
+    'import.error.empty': 'Tidak ada cue subtitle di berkas ini.',
+    'import.error.prproj.gzip': 'Bukan proyek Premiere terkompresi gzip — file .prproj adalah XML gzip.',
+    'import.error.prproj.root': 'Bukan XML proyek Premiere: ditemukan <{found}>, diharapkan <PremiereData>.',
+    'import.error.prproj.captions':
+        'Klip teks/kaption tidak ditemukan ({items} klip) — diharapkan klip teks dengan <TextChars> dan waktu <InPoint>/<OutPoint>.',
 };

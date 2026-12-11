@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { useT } from '../../i18n';
+import { btnToggle } from '../../lib/buttons';
+import { dragFrame } from '../../lib/cueOps';
 import { formatTime, formatTimeShort } from '../../lib/format';
 import type { Tool } from '../../lib/editorKeys';
-import { snapSourceFrame } from '../../../../lib/editor-doc';
 import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
+import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
 import type { Edge, Segment } from '../../../../lib/timeline';
 import type { Cue, Selection } from '../../types/editor';
 
@@ -30,6 +32,8 @@ interface Props {
     onDragEnd: () => void;
     /** Commit a cue's [startFrame, endFrame) after a timeline drag. */
     onCueTimes: (id: number, startFrame: number, endFrame: number) => void;
+    /** Per-cue style overrides; a cue with one shows an override dot on its bar. */
+    cueStyles: Record<number, CueStyle>;
     className?: string;
     style?: CSSProperties;
 }
@@ -100,6 +104,7 @@ export function TimelinePanel(props: Props) {
         onReorder,
         onDragEnd,
         onCueTimes,
+        cueStyles,
         className,
         style,
     } = props;
@@ -110,6 +115,25 @@ export function TimelinePanel(props: Props) {
     latest.current = props;
     const [drag, setDrag] = useState<DragState | null>(null);
     const [cuePreview, setCuePreview] = useState<CuePreview | null>(null);
+    const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
+
+    // Scrub seeks are throttled to one per animation frame: the latest pointer
+    // position wins, so the preview and the playhead line move frame-exactly.
+    const seekRafRef = useRef(0);
+    const pendingSeekFrameRef = useRef<number | null>(null);
+    const queueSeek = (frame: number) => {
+        pendingSeekFrameRef.current = frame;
+        if (seekRafRef.current !== 0) return;
+        seekRafRef.current = requestAnimationFrame(() => {
+            seekRafRef.current = 0;
+            const target = pendingSeekFrameRef.current;
+            if (target !== null) {
+                pendingSeekFrameRef.current = null;
+                onSeek(toSeconds(latest.current.fps, target));
+            }
+        });
+    };
+    useEffect(() => () => cancelAnimationFrame(seekRafRef.current), []);
 
     const effectiveZoom = zoom > 0 ? zoom : 16;
     const duration = toSeconds(fps, Math.max(1, durationFrames));
@@ -166,31 +190,39 @@ export function TimelinePanel(props: Props) {
     useEffect(() => {
         if (!drag) return;
         const onMove = (event: PointerEvent) => {
+            if (drag.mode === 'cue-move' || drag.mode === 'cue-trim' || drag.mode === 'trim') {
+                setDragPointer({ x: event.clientX, y: event.clientY });
+            }
             if (drag.mode === 'seek') {
-                onSeek(toSeconds(latest.current.fps, frameAtClientX(event.clientX)));
+                queueSeek(frameAtClientX(event.clientX));
             } else if (drag.mode === 'pan') {
                 const scroller = scrollRef.current;
                 if (scroller) scroller.scrollLeft = drag.startScroll - (event.clientX - drag.startX);
             } else if (drag.mode === 'trim') {
                 const deltaFrames = Math.round((event.clientX - drag.startClientX) / drag.pxPerFrame);
-                const snapped = snapFrame(drag.startSource + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                const snapped = dragFrame(
+                    drag.startSource + deltaFrames,
+                    drag.neighborEdges,
+                    snapOptions(event.shiftKey, drag.pxPerFrame),
+                );
                 onTrim(drag.id, drag.edge, snapped);
             } else if (drag.mode === 'reorder') {
                 setDrag({ ...drag, dropIndex: dropIndexAt(event.clientX, drag.id) });
             } else {
                 const deltaFrames = Math.round((event.clientX - drag.startClientX) / drag.pxPerFrame);
                 const length = drag.endFrame - drag.startFrame;
+                const options = snapOptions(event.shiftKey, drag.pxPerFrame);
                 let startFrame = drag.startFrame;
                 let endFrame = drag.endFrame;
                 if (drag.mode === 'cue-move') {
-                    startFrame = snapFrame(drag.startFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    startFrame = dragFrame(drag.startFrame + deltaFrames, drag.neighborEdges, options);
                     startFrame = Math.max(0, startFrame);
                     endFrame = startFrame + length;
                 } else if (drag.edge === 'in') {
-                    startFrame = snapFrame(drag.startFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    startFrame = dragFrame(drag.startFrame + deltaFrames, drag.neighborEdges, options);
                     startFrame = Math.min(Math.max(0, startFrame), drag.endFrame - 1);
                 } else {
-                    endFrame = snapFrame(drag.endFrame + deltaFrames, drag.neighborEdges, drag.pxPerFrame);
+                    endFrame = dragFrame(drag.endFrame + deltaFrames, drag.neighborEdges, options);
                     endFrame = Math.max(drag.startFrame + 1, endFrame);
                 }
                 setCuePreview({ id: drag.id, startFrame, endFrame });
@@ -210,6 +242,7 @@ export function TimelinePanel(props: Props) {
                     return null;
                 });
             }
+            setDragPointer(null);
             setDrag(null);
         };
         window.addEventListener('pointermove', onMove);
@@ -222,15 +255,30 @@ export function TimelinePanel(props: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [drag]);
 
-    // Snap toggle: on = neighbor edges + frame grid, off = frame grid only
-    // (cue times are integer frames by model). Snap off passes no edges and a
-    // zero threshold so only the frame rounding in snapSourceFrame remains.
-    const snapFrame = (raw: number, edges: number[], dragPxPerFrame: number): number =>
-        snapSourceFrame(raw, snap ? edges : [], snap ? SNAP_PX / dragPxPerFrame : 0);
+    // Snap toggle on = neighbor edges + frame grid; Shift held = free drag
+    // (frame-grid rounding only). Cue times are integer frames by model.
+    const snapOptions = (free: boolean, dragPxPerFrame: number) => ({
+        snap: latest.current.snap,
+        free,
+        pxPerFrame: dragPxPerFrame,
+        snapPx: SNAP_PX,
+    });
+
+    // Capture the pointer and kill default selection/scrolling so cue drags
+    // never select text or nudge panels while moving.
+    const beginDrag = (event: ReactPointerEvent) => {
+        event.preventDefault();
+        try {
+            (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+        } catch {
+            // synthetic pointers have no capture target; window listeners still track the drag
+        }
+    };
 
     const startTrim = (event: ReactPointerEvent, segment: Segment, edge: Edge) => {
         if (tool !== 'select') return;
         event.stopPropagation();
+        beginDrag(event);
         const list = latest.current.segments;
         const index = list.findIndex((candidate) => candidate.id === segment.id);
         const neighborEdges = [list[index - 1], list[index + 1]]
@@ -251,6 +299,7 @@ export function TimelinePanel(props: Props) {
     const startReorder = (event: ReactPointerEvent, segment: Segment) => {
         if (tool !== 'select') return;
         event.stopPropagation();
+        beginDrag(event);
         onSelect({ kind: 'segment', id: segment.id });
         setDrag({
             mode: 'reorder',
@@ -262,6 +311,7 @@ export function TimelinePanel(props: Props) {
     const startCueDrag = (event: ReactPointerEvent, cue: Cue, edge: 'in' | 'out' | null) => {
         if (tool !== 'select') return;
         event.stopPropagation();
+        beginDrag(event);
         const startFrame = toFrame(latest.current.fps, cue.start);
         const endFrame = toFrame(latest.current.fps, cue.end);
         const neighborEdges = latest.current.cues
@@ -278,6 +328,7 @@ export function TimelinePanel(props: Props) {
 
     const startSeek = (event: ReactPointerEvent) => {
         if (tool !== 'select') return;
+        beginDrag(event);
         onSeek(toSeconds(fps, frameAtClientX(event.clientX)));
         setDrag({ mode: 'seek' });
     };
@@ -343,7 +394,11 @@ export function TimelinePanel(props: Props) {
                     className={`relative min-w-0 flex-1 overflow-x-auto overflow-y-hidden ${areaCursor}`}
                     onPointerDown={startAreaDrag}
                 >
-                    <div ref={contentRef} className="relative h-full" style={{ width: duration * pxPerSecond }}>
+                    <div
+                        ref={contentRef}
+                        className="relative h-full select-none"
+                        style={{ width: duration * pxPerSecond }}
+                    >
                         <div
                             className="relative h-6 border-b border-line"
                             style={minorTicksStyle}
@@ -414,9 +469,7 @@ export function TimelinePanel(props: Props) {
                                         type="button"
                                         onPointerDown={(event) => startCueDrag(event, cue, null)}
                                         title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
-                                        className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${
-                                            tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''
-                                        } ${
+                                        className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${!preview && tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''} ${
                                             selection?.kind === 'cue' && selection.id === cue.id
                                                 ? 'border-accent bg-accent/15 text-ink'
                                                 : 'border-line bg-surface text-muted hover:border-accent'
@@ -427,17 +480,37 @@ export function TimelinePanel(props: Props) {
                                         }}
                                     >
                                         <span className="pointer-events-none px-2">{cue.text}</span>
-                                        <div
+                                        {!isCueStyleEmpty(cueStyles[cue.id]) && (
+                                            <span
+                                                data-cue-override-dot={cue.id}
+                                                title={t('cues.styled')}
+                                                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-accent"
+                                            />
+                                        )}
+                                        <CueHandle
+                                            side="in"
                                             onPointerDown={(event) => startCueDrag(event, cue, 'in')}
-                                            className="absolute inset-y-0 left-0 w-2 cursor-ew-resize hover:bg-accent/40"
                                         />
-                                        <div
+                                        <CueHandle
+                                            side="out"
                                             onPointerDown={(event) => startCueDrag(event, cue, 'out')}
-                                            className="absolute inset-y-0 right-0 w-2 cursor-ew-resize hover:bg-accent/40"
                                         />
                                     </button>
                                 );
                             })}
+                            {/* Frame-snap feedback: highlight the snapped in/out lines while a cue moves. */}
+                            {cuePreview && (
+                                <>
+                                    <div
+                                        className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
+                                        style={{ left: cuePreview.startFrame * pxPerFrame }}
+                                    />
+                                    <div
+                                        className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
+                                        style={{ left: cuePreview.endFrame * pxPerFrame }}
+                                    />
+                                </>
+                            )}
                         </div>
 
                         <div
@@ -465,29 +538,31 @@ export function TimelinePanel(props: Props) {
                             className="w-24"
                         />
                     </label>
-                    <button
-                        type="button"
-                        aria-pressed={snap}
-                        onClick={() => onSnap(!snap)}
-                        className={`rounded-sm border px-2 py-0.5 text-[10px] tracking-wide uppercase ${
-                            snap ? 'border-accent bg-accent/15 text-ink' : 'border-line text-muted hover:text-ink'
-                        }`}
-                    >
+                    <button type="button" aria-pressed={snap} onClick={() => onSnap(!snap)} className={btnToggle(snap)}>
                         {t('timeline.snap')}
                     </button>
                     <button
                         type="button"
                         aria-pressed={frameGrid}
                         onClick={() => onFrameGrid(!frameGrid)}
-                        className={`rounded-sm border px-2 py-0.5 text-[10px] tracking-wide uppercase ${
-                            frameGrid ? 'border-accent bg-accent/15 text-ink' : 'border-line text-muted hover:text-ink'
-                        }`}
+                        className={btnToggle(frameGrid)}
                     >
                         {t('timeline.frameGrid')}
                     </button>
                 </div>
                 <span className="ml-auto text-xs tabular-nums text-muted">{formatTimeShort(duration)}</span>
             </footer>
+
+            {/* Live drag readout: frame-timecode under the cursor while moving a cue. */}
+            {dragPointer && cuePreview && (
+                <div
+                    className="pointer-events-none fixed z-50 rounded-md border border-line bg-panel px-2 py-1 text-[11px] font-medium tabular-nums text-ink shadow-lg"
+                    style={{ left: dragPointer.x + 14, top: dragPointer.y + 18 }}
+                >
+                    {timecode(fps, cuePreview.startFrame)} – {timecode(fps, cuePreview.endFrame)} ·{' '}
+                    {cuePreview.startFrame}–{cuePreview.endFrame} f
+                </div>
+            )}
         </section>
     );
 
@@ -502,4 +577,18 @@ export function TimelinePanel(props: Props) {
         }
         return boundary;
     }
+}
+
+/** Dedicated cue trim handle: 12px hit area with a grip mark on each cue edge. */
+function CueHandle({ side, onPointerDown }: { side: 'in' | 'out'; onPointerDown: (event: ReactPointerEvent) => void }) {
+    return (
+        <div
+            onPointerDown={onPointerDown}
+            className={`absolute inset-y-0 flex w-3 cursor-ew-resize touch-none items-center justify-center hover:bg-accent/40 ${
+                side === 'in' ? 'left-0' : 'right-0'
+            }`}
+        >
+            <span className="pointer-events-none h-5 w-0.5 rounded-full bg-accent/60" />
+        </div>
+    );
 }

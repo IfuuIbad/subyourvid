@@ -15,4 +15,11 @@ pub struct Whisper {
     /// Directory holding `ggml-<model>.bin` files.
     #[env("WHISPER_MODELS_DIR", default = "storage/app/models")]
     pub models_dir: String,
+    /// Base URL the upstream `models/download-ggml-model.sh` (v1.9.6) pulls
+    /// models from; `ggml-org/whisper.cpp` returns 401 to anonymous clients.
+    #[env(
+        "WHISPER_MODEL_BASE_URL",
+        default = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+    )]
+    pub model_base_url: String,
 }

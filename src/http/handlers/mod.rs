@@ -1,5 +1,7 @@
 pub mod dashboard;
 pub mod editor;
+pub mod model_downloads;
+pub mod models;
 pub mod project_export_jobs;
 pub mod project_exports;
 pub mod project_subtitles;

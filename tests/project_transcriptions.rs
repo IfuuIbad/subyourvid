@@ -325,6 +325,7 @@ async fn whisper_progress_percents_stream_in_order_from_stderr(_app: Application
     let config = Whisper {
         bin: "whisper-cli".to_string(),
         models_dir: "storage/testing/whisper-models".to_string(),
+        model_base_url: "https://example.invalid".to_string(),
     };
     let work_dir = "storage/testing/whisper-progress";
     stage_models_and_output(work_dir)?;

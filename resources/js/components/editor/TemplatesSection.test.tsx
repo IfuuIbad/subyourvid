@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { ImportPreviewDialog, TemplatesSection } from './TemplatesSection';
+import { ImportPreviewDialog, SubtitleImportDialog, TemplatesSection } from './TemplatesSection';
 import { en } from '../../i18n/en';
 import { defaultTextStyle } from '../../../../lib/style';
 import { builtinTemplatePacks, parsePrfpset, type TemplatePack } from '../../lib/templates';
@@ -10,7 +10,9 @@ import { builtinTemplatePacks, parsePrfpset, type TemplatePack } from '../../lib
 const noop = () => {};
 
 function sectionHtml(): string {
-    return renderToString(<TemplatesSection scope="base" resolved={defaultTextStyle()} onApply={noop} />);
+    return renderToString(
+        <TemplatesSection scope="base" resolved={defaultTextStyle()} onApply={noop} onImportCues={noop} />,
+    );
 }
 
 describe('<TemplatesSection> grid', () => {
@@ -30,7 +32,7 @@ describe('<TemplatesSection> grid', () => {
     it('renders the import file picker and export button', () => {
         const html = sectionHtml();
         expect(html).toContain('data-template-import=');
-        expect(html).toContain('accept=".syvt.json,.prfpset"');
+        expect(html).toContain('accept=".syvt.json,.prfpset,.srt,.ass,.ssa,.prproj"');
         expect(html).toContain('data-template-export=');
     });
 });
@@ -66,6 +68,54 @@ describe('<ImportPreviewDialog>', () => {
 
     it('renders nothing without a preview or error', () => {
         const html = renderToString(<ImportPreviewDialog preview={null} error={null} onApply={noop} onClose={noop} />);
+        expect(html).toBe('');
+    });
+});
+
+describe('<SubtitleImportDialog>', () => {
+    const cues = [
+        { startMs: 0, endMs: 1000, text: 'Satu' },
+        { startMs: 1000, endMs: 2000, text: 'Dua baris\ntiga' },
+    ];
+
+    it('shows cue count, first lines, and the replace warning before applying', () => {
+        const html = renderToString(
+            <SubtitleImportDialog
+                preview={{ cues, warnings: [{ key: 'import.warn.skipped', params: { count: 1 } }] }}
+                error={null}
+                onApply={noop}
+                onClose={noop}
+            />,
+        );
+        expect(html).toContain(en['import.cues.count'].replace('{count}', '2'));
+        expect(html).toContain('data-import-cues-preview');
+        expect(html).toContain('Satu');
+        expect(html).toContain('Dua baris');
+        expect(html).not.toContain('tiga'); // preview shows each cue's first line only
+        expect(html).toContain(en['import.warn.skipped'].replace('{count}', '1'));
+        expect(html).toContain(en['import.cues.replace']);
+        expect(html).toContain('data-import-cues-apply');
+        expect(html).toContain('data-import-cues-cancel');
+    });
+
+    it('shows the bilingual error naming what was found/expected, and no apply button', () => {
+        const html = renderToString(
+            <SubtitleImportDialog
+                preview={null}
+                error={{ key: 'import.error.prproj.root', params: { found: 'html' } }}
+                onApply={noop}
+                onClose={noop}
+            />,
+        );
+        expect(html).toContain(
+            en['import.error.prproj.root'].replace('{found}', 'html').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+        );
+        expect(html).toContain('data-import-cues-error');
+        expect(html).not.toContain('data-import-cues-apply');
+    });
+
+    it('renders nothing without a preview or error', () => {
+        const html = renderToString(<SubtitleImportDialog preview={null} error={null} onApply={noop} onClose={noop} />);
         expect(html).toBe('');
     });
 });
