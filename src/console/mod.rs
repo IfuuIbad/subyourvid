@@ -1,3 +1,5 @@
+#[cfg(feature = "diarization")]
+mod diarize;
 mod inspire;
 mod model_download;
 

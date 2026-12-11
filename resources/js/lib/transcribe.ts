@@ -23,9 +23,31 @@ export const LANGUAGE_CHOICES = [
 
 export type LanguageChoice = (typeof LANGUAGE_CHOICES)[number]['language'];
 
-/** The POST body for a transcribe run: chosen model + pinned language. */
-export function startBody(model: string, language: LanguageChoice): { model: string; language: LanguageChoice } {
-    return { model, language };
+/** Noise-control knobs sent with every transcribe run (server persists per project). */
+export interface NoiseSettings {
+    vadEnabled: boolean;
+    vadThreshold: number;
+    noSpeechThreshold: number;
+    denoise: boolean;
+}
+
+/** VAD on by default (anti-hallucination); denoise stays opt-in. */
+export function defaultNoise(): NoiseSettings {
+    return { vadEnabled: true, vadThreshold: 0.5, noSpeechThreshold: 0.6, denoise: false };
+}
+
+/** Slider values stay on the 0..1 grid the API enforces. */
+export function clampThreshold(value: number): number {
+    return Math.min(1, Math.max(0, value));
+}
+
+/** The POST body for a transcribe run: chosen model + pinned language + noise knobs. */
+export function startBody(
+    model: string,
+    language: LanguageChoice,
+    noise: NoiseSettings,
+): { model: string; language: LanguageChoice } & NoiseSettings {
+    return { model, language, ...noise };
 }
 
 /** Review step label for the run's language; unknown values fall back to auto. */

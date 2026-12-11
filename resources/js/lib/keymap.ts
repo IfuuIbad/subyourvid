@@ -32,6 +32,8 @@ export const keymap: Shortcut[] = [
     { id: 'cue.prev', keys: ['Alt', 'ArrowUp'], group: 'cues' },
     { id: 'cue.insert-before', keys: ['Alt', 'Enter'], group: 'cues' },
     { id: 'cue.insert-after', keys: ['Ctrl', 'Shift', 'Enter'], group: 'cues' },
+    { id: 'cue.speaker-cycle', keys: ['Alt', 'S'], group: 'cues' },
+    { id: 'speaker.menu', keys: ['P'], group: 'cues' },
     { id: 'playback.toggle', keys: ['Space'], group: 'playback' },
     { id: 'playback.shuttle-back', keys: ['J'], group: 'playback' },
     { id: 'playback.shuttle-pause', keys: ['K'], group: 'playback' },

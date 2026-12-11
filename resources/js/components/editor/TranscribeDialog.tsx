@@ -13,6 +13,8 @@ import {
     WHISPER_CHOICES,
     buildAcceptDoc,
     canRetryDownload,
+    clampThreshold,
+    defaultNoise,
     downloadCommand,
     downloadPhase,
     downloadPercent,
@@ -30,9 +32,10 @@ import {
     showsPercent,
     startEnabled,
     startBody,
-    type Phase,
     type LanguageChoice,
     type ModelStatus,
+    type NoiseSettings,
+    type Phase,
     type ProgressSample,
     type ReviewRow,
     type TranscribeStatus,
@@ -55,6 +58,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
     const t = useT();
     const [model, setModel] = useState<WhisperChoice>('small');
     const [language, setLanguage] = useState<LanguageChoice>('auto');
+    const [noise, setNoise] = useState<NoiseSettings>(defaultNoise);
     const [phase, setPhase] = useState<Phase>('pick');
     const [status, setStatus] = useState<TranscribeStatus | null>(null);
     const [loaded, setLoaded] = useState<SubtitleDoc | null>(null);
@@ -77,7 +81,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(startBody(overrideModel ?? model, language)),
+                body: JSON.stringify(startBody(overrideModel ?? model, language, noise)),
             });
             if (!response.ok) throw new Error(`transcribe start failed: ${response.status}`);
             setPhase('queued');
@@ -443,6 +447,100 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                                 ))}
                             </div>
                         </fieldset>
+                        <details className="mt-3 rounded-sm border border-line px-3 py-2">
+                            <summary className="cursor-pointer text-xs font-medium text-muted">
+                                {t('transcribe.advanced')}
+                            </summary>
+                            <div className="mt-3 space-y-3">
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={noise.vadEnabled}
+                                        onChange={(event) => setNoise({ ...noise, vadEnabled: event.target.checked })}
+                                    />
+                                    <span>
+                                        <span className="block text-xs">{t('transcribe.noise.vad')}</span>
+                                        <span
+                                            className="block text-[10px] text-muted"
+                                            title={t('transcribe.noise.vadHint')}
+                                        >
+                                            {t('transcribe.noise.vadHint')}
+                                        </span>
+                                    </span>
+                                </label>
+                                <label className={`block ${noise.vadEnabled ? '' : 'opacity-50'}`}>
+                                    <span className="flex items-baseline justify-between text-xs">
+                                        <span>{t('transcribe.noise.vadThreshold')}</span>
+                                        <span className="font-mono text-[10px] text-muted">
+                                            {noise.vadThreshold.toFixed(2)}
+                                        </span>
+                                    </span>
+                                    <input
+                                        type="range"
+                                        min={0}
+                                        max={1}
+                                        step={0.05}
+                                        value={noise.vadThreshold}
+                                        disabled={!noise.vadEnabled}
+                                        onChange={(event) =>
+                                            setNoise({
+                                                ...noise,
+                                                vadThreshold: clampThreshold(Number(event.target.value)),
+                                            })
+                                        }
+                                        aria-label={t('transcribe.noise.vadThreshold')}
+                                        title={t('transcribe.noise.vadThresholdHint')}
+                                        className="mt-1 w-full accent-accent"
+                                    />
+                                    <span className="block text-[10px] text-muted">
+                                        {t('transcribe.noise.vadThresholdHint')}
+                                    </span>
+                                </label>
+                                <label className="block">
+                                    <span className="flex items-baseline justify-between text-xs">
+                                        <span>{t('transcribe.noise.noSpeechThreshold')}</span>
+                                        <span className="font-mono text-[10px] text-muted">
+                                            {noise.noSpeechThreshold.toFixed(2)}
+                                        </span>
+                                    </span>
+                                    <input
+                                        type="range"
+                                        min={0}
+                                        max={1}
+                                        step={0.05}
+                                        value={noise.noSpeechThreshold}
+                                        onChange={(event) =>
+                                            setNoise({
+                                                ...noise,
+                                                noSpeechThreshold: clampThreshold(Number(event.target.value)),
+                                            })
+                                        }
+                                        aria-label={t('transcribe.noise.noSpeechThreshold')}
+                                        title={t('transcribe.noise.noSpeechThresholdHint')}
+                                        className="mt-1 w-full accent-accent"
+                                    />
+                                    <span className="block text-[10px] text-muted">
+                                        {t('transcribe.noise.noSpeechThresholdHint')}
+                                    </span>
+                                </label>
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={noise.denoise}
+                                        onChange={(event) => setNoise({ ...noise, denoise: event.target.checked })}
+                                    />
+                                    <span>
+                                        <span className="block text-xs">{t('transcribe.noise.denoise')}</span>
+                                        <span
+                                            className="block text-[10px] text-muted"
+                                            title={t('transcribe.noise.denoiseHint')}
+                                        >
+                                            {t('transcribe.noise.denoiseHint')}
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                        </details>
                         <button
                             type="button"
                             onClick={startPressed}

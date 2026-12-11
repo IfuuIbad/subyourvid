@@ -1,7 +1,7 @@
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::services::whisper::{WhisperLanguage, WhisperModel};
+use crate::services::whisper::{NoiseSettings, WhisperLanguage, WhisperModel};
 
 #[model]
 pub struct Project {
@@ -17,8 +17,28 @@ pub struct Project {
     #[default]
     pub whisper_model: WhisperModel,
     pub whisper_language: Option<WhisperLanguage>,
+    #[default]
+    pub vad_enabled: bool,
+    #[default]
+    pub vad_threshold: f64,
+    #[default]
+    pub no_speech_threshold: f64,
+    #[default]
+    pub denoise: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl Project {
+    /// Noise-control knobs carried into the next transcription run.
+    pub fn noise_settings(&self) -> NoiseSettings {
+        NoiseSettings {
+            vad_enabled: self.vad_enabled,
+            vad_threshold: self.vad_threshold,
+            no_speech_threshold: self.no_speech_threshold,
+            denoise: self.denoise,
+        }
+    }
 }
 
 #[factory(Project)]

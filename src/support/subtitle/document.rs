@@ -1,9 +1,28 @@
 use serde::{Deserialize, Serialize};
 
 use super::frame::Fps;
-use super::style::{CueStyle, TextStyle};
+use super::style::{CuePlacement, CueStyle, TextStyle};
 
 pub const DOCUMENT_VERSION: u32 = 1;
+
+/// Bounds on the document-level speaker roster (default: Pembicara A/B).
+pub const MIN_SPEAKERS: usize = 2;
+pub const MAX_SPEAKERS: usize = 8;
+
+/// One speaker row: timeline label/color plus a per-speaker theme bundle that
+/// writes through to the speaker's cues (per-cue overrides win). Mirrors
+/// lib/speakers.ts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Speaker {
+    pub id: u64,
+    pub name: String,
+    /// Timeline row/bar color as `#rrggbb` or `#rrggbbaa`.
+    #[serde(default)]
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<CueStyle>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +35,16 @@ pub struct Cue {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<CueStyle>,
+    /// Owning speaker row; absent = unassigned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<u64>,
+    /// Auto-detected speaker label awaiting user confirmation; a manual
+    /// assignment clears it (mirrors lib/subtitle.ts `speakerSuggested`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_suggested: Option<bool>,
+    /// Screen placement; absent = the theme's own alignment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<CuePlacement>,
 }
 
 impl Cue {
@@ -44,6 +73,12 @@ pub enum SubtitleError {
     InvalidFps { numerator: u32, denominator: u32 },
     #[error("cues not sorted by (startFrame, id) at index {0}")]
     UnsortedCues(usize),
+    #[error("speakers must be {MIN_SPEAKERS}..={MAX_SPEAKERS}, got {0}")]
+    InvalidSpeakerCount(usize),
+    #[error("duplicate speaker id {0}")]
+    DuplicateSpeaker(u64),
+    #[error("cue {cue} references unknown speaker {speaker}")]
+    UnknownSpeaker { cue: u64, speaker: u64 },
 }
 
 /// Single source of truth for subtitle content: every timing is an integer
@@ -56,6 +91,9 @@ pub struct SubtitleDocument {
     /// Base style for cues without a per-cue override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_style: Option<TextStyle>,
+    /// 2..8 speaker rows; absent = the legacy single cue track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speakers: Option<Vec<Speaker>>,
     pub cues: Vec<Cue>,
     #[serde(skip)]
     next_id: u64,
@@ -66,6 +104,7 @@ impl PartialEq for SubtitleDocument {
         self.version == other.version
             && self.fps == other.fps
             && self.base_style == other.base_style
+            && self.speakers == other.speakers
             && self.cues == other.cues
     }
 }
@@ -76,6 +115,7 @@ impl SubtitleDocument {
             version: DOCUMENT_VERSION,
             fps,
             base_style: None,
+            speakers: None,
             cues: Vec::new(),
             next_id: 1,
         }
@@ -98,6 +138,27 @@ impl SubtitleDocument {
                 return Err(SubtitleError::UnsortedCues(index));
             }
         }
+        if let Some(speakers) = &self.speakers {
+            if !(MIN_SPEAKERS..=MAX_SPEAKERS).contains(&speakers.len()) {
+                return Err(SubtitleError::InvalidSpeakerCount(speakers.len()));
+            }
+            for (index, speaker) in speakers.iter().enumerate() {
+                if speakers[..index].iter().any(|other| other.id == speaker.id) {
+                    return Err(SubtitleError::DuplicateSpeaker(speaker.id));
+                }
+            }
+            for cue in &self.cues {
+                let unknown = cue
+                    .speaker_id
+                    .filter(|id| !speakers.iter().any(|speaker| speaker.id == *id));
+                if let Some(speaker_id) = unknown {
+                    return Err(SubtitleError::UnknownSpeaker {
+                        cue: cue.id,
+                        speaker: speaker_id,
+                    });
+                }
+            }
+        }
 
         Ok(())
     }
@@ -112,6 +173,9 @@ impl SubtitleDocument {
             end_frame,
             text: text.into(),
             style: None,
+            speaker_id: None,
+            speaker_suggested: None,
+            placement: None,
         });
 
         Ok(id)
@@ -202,6 +266,9 @@ impl SubtitleDocument {
             end_frame: original.end_frame,
             text: right_text,
             style: original.style,
+            speaker_id: original.speaker_id,
+            speaker_suggested: original.speaker_suggested,
+            placement: original.placement,
         });
 
         Ok((id, right_id))
@@ -824,5 +891,74 @@ mod tests {
                 denominator: 0
             })
         );
+    }
+
+    fn speaker(id: u64, name: &str) -> Speaker {
+        Speaker {
+            id,
+            name: name.to_string(),
+            color: "#60a5fa".to_string(),
+            theme: None,
+        }
+    }
+
+    #[test]
+    fn validate_enforces_speaker_roster_bounds_uniqueness_and_refs() {
+        let mut doc = document();
+        doc.add_cue(0, 30, "a").unwrap();
+        let second = doc.add_cue(30, 60, "b").unwrap();
+
+        doc.speakers = Some(vec![speaker(1, "satu")]);
+        assert_eq!(doc.validate(), Err(SubtitleError::InvalidSpeakerCount(1)));
+
+        doc.speakers = Some((1..=9).map(|id| speaker(id, "x")).collect());
+        assert_eq!(doc.validate(), Err(SubtitleError::InvalidSpeakerCount(9)));
+
+        doc.speakers = Some(vec![speaker(1, "a"), speaker(1, "b")]);
+        assert_eq!(doc.validate(), Err(SubtitleError::DuplicateSpeaker(1)));
+
+        doc.speakers = Some(vec![speaker(1, "a"), speaker(2, "b")]);
+        doc.cues[0].speaker_id = Some(1);
+        assert_eq!(doc.validate(), Ok(()));
+
+        doc.cues[1].speaker_id = Some(5);
+        assert_eq!(
+            doc.validate(),
+            Err(SubtitleError::UnknownSpeaker {
+                cue: second,
+                speaker: 5
+            })
+        );
+    }
+
+    #[test]
+    fn speakers_placement_and_speaker_ids_roundtrip_the_wire_shape() {
+        let mut doc = document();
+        let id = doc.add_cue(0, 30, "halo").unwrap();
+        doc.speakers = Some(vec![
+            Speaker {
+                id: 1,
+                name: "Pembicara A".to_string(),
+                color: "#60a5fa".to_string(),
+                theme: Some(CueStyle {
+                    font_size: Some(64),
+                    ..CueStyle::default()
+                }),
+            },
+            speaker(2, "Pembicara B"),
+        ]);
+        doc.cues[0].speaker_id = Some(1);
+        doc.cues[0].placement = Some(CuePlacement::LeftSmall);
+
+        let json = serde_json::to_string(&doc).unwrap();
+
+        assert!(json.contains(r#""speakerId":1"#));
+        assert!(json.contains(r#""placement":"leftSmall""#));
+        assert!(json.contains(r#""theme":{"fontSize":64}"#));
+        assert!(!json.contains(r#""placement":null"#));
+
+        let restored: SubtitleDocument = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, doc);
+        assert_eq!(restored.cue(id).unwrap().placement, Some(CuePlacement::LeftSmall));
     }
 }

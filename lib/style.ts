@@ -20,6 +20,10 @@ export type Alignment =
     | 'TopCenter'
     | 'TopRight';
 
+// Rust CuePlacement serializes lowercase-camel. Absent placement keeps the
+// theme's own alignment (documents saved before placements render unchanged).
+export type CuePlacement = 'center' | 'top' | 'bottom' | 'leftSmall' | 'rightSmall';
+
 export type Effect =
     | { type: 'fadeIn'; ms: number }
     | { type: 'fadeOut'; ms: number }

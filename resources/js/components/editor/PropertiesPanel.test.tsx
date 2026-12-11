@@ -4,11 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { PropertiesPanel } from './PropertiesPanel';
 import { en } from '../../i18n/en';
 import { type MessageKey } from '../../i18n';
-import { builtinPresets, defaultTextStyle, type CueStyle } from '../../../../lib/style';
+import { builtinPresets, defaultTextStyle, type CuePlacement, type CueStyle } from '../../../../lib/style';
+import { defaultSpeakers } from '../../../../lib/speakers';
 
 const noop = () => {};
 
-function panelHtml(scope: 'base' | 'cue' = 'base', cueStyle?: CueStyle): string {
+function panelHtml(
+    scope: 'base' | 'cue' = 'base',
+    cueStyle?: CueStyle,
+    selectedCue?: { speakerId?: number; placement?: CuePlacement },
+): string {
     return renderToString(
         <PropertiesPanel
             scope={scope}
@@ -19,6 +24,10 @@ function panelHtml(scope: 'base' | 'cue' = 'base', cueStyle?: CueStyle): string 
             onCueChange={noop}
             onApplyTheme={noop}
             onImportCues={noop}
+            speakers={defaultSpeakers()}
+            selectedCue={selectedCue}
+            onCueSpeaker={noop}
+            onCuePlacement={noop}
         />,
     );
 }
@@ -80,5 +89,24 @@ describe('<PropertiesPanel> transition pickers', () => {
         const html = panelHtml();
         expect(html).not.toContain('aria-label="In Frames"');
         expect(html).not.toContain('aria-label="Out Frames"');
+    });
+});
+
+describe('<PropertiesPanel> cue speaker and placement', () => {
+    it('renders the speaker dropdown and the five placement buttons for a selected cue', () => {
+        const html = panelHtml('cue', undefined, { speakerId: 2 });
+        expect(html).toContain('data-speaker-select');
+        for (const speaker of defaultSpeakers()) {
+            expect(html, speaker.name).toContain(speaker.name);
+        }
+        expect(html).toContain('data-placement-picker');
+        for (const placement of ['center', 'top', 'bottom', 'leftSmall', 'rightSmall']) {
+            expect(html, placement).toContain(`data-placement="${placement}"`);
+        }
+    });
+
+    it('hides the cue section without a selection', () => {
+        expect(panelHtml('cue')).not.toContain('data-speaker-select');
+        expect(panelHtml('cue')).not.toContain('data-placement-picker');
     });
 });

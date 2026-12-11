@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::config::services::Whisper;
+use crate::services::model_download;
 use crate::support::subtitle::document::SubtitleDocument;
 use crate::support::subtitle::frame::Fps;
 
@@ -118,6 +119,8 @@ pub enum WhisperError {
     Process(String),
     #[error("whisper model `{0}` is not downloaded; run `model:download {0}`")]
     MissingModel(&'static str),
+    #[error("the silero VAD model is not downloaded; rerun the transcription to fetch it")]
+    MissingVadModel,
     #[error("the project's frame rate is invalid")]
     InvalidFrameRate,
     #[error(transparent)]
@@ -134,32 +137,33 @@ pub struct Segment {
     pub text: String,
 }
 
-/// whisper.cpp only reads 16 kHz mono wav, so pull that track out of the source first.
-pub async fn extract_wav(video: &Path, wav: &Path) -> Result<(), WhisperError> {
+/// Noise-control knobs for one transcription run: VAD gates silence/music out
+/// of the decode (anti-hallucination) and denoise cleans the extracted wav.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NoiseSettings {
+    pub vad_enabled: bool,
+    pub vad_threshold: f64,
+    pub no_speech_threshold: f64,
+    pub denoise: bool,
+}
+
+impl Default for NoiseSettings {
+    fn default() -> Self {
+        NoiseSettings {
+            vad_enabled: true,
+            vad_threshold: 0.5,
+            no_speech_threshold: 0.6,
+            denoise: false,
+        }
+    }
+}
+
+/// whisper.cpp only reads 16 kHz mono wav, so pull that track out of the source
+/// first. `denoise` pre-filters it with ffmpeg's FFT denoiser.
+pub async fn extract_wav(video: &Path, wav: &Path, denoise: bool) -> Result<(), WhisperError> {
     std::fs::create_dir_all(wav.parent().unwrap())?;
-    let args: Vec<OsString> = [
-        "ffmpeg",
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-        video.to_str().unwrap_or_default(),
-        "-vn",
-        "-ar",
-        "16000",
-        "-ac",
-        "1",
-        "-c:a",
-        "pcm_s16le",
-        wav.to_str().unwrap_or_default(),
-    ]
-    .iter()
-    .map(OsString::from)
-    .collect();
-    // forever(): long sources extract past the 60s default and the job's own
-    // timeout already bounds the run.
-    let result = Process::new(args)
+    let result = Process::new(extract_args(video, wav, denoise))
         .forever()
         .run()
         .await
@@ -173,25 +177,64 @@ pub async fn extract_wav(video: &Path, wav: &Path) -> Result<(), WhisperError> {
     Ok(())
 }
 
+fn extract_args(video: &Path, wav: &Path, denoise: bool) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        video.to_str().unwrap_or_default(),
+        "-vn",
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    if denoise {
+        args.push("-af".into());
+        args.push("afftdn=nr=12:tn=1".into());
+    }
+    args.extend(
+        [
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            wav.to_str().unwrap_or_default(),
+        ]
+        .iter()
+        .map(OsString::from),
+    );
+    args
+}
+
 /// Runs whisper.cpp on the wav and returns one segment per spoken line,
 /// forwarding every `progress = N%` percent its stderr emits to `progress` as
 /// the lines arrive. Streamed via the process API rather than `.output()` so
 /// the job can persist live percent; the sender is dropped when the run ends.
+/// VAD reads the silero model from the models dir; the job downloads it first.
 pub async fn transcribe(
     config: &Whisper,
     model: WhisperModel,
     language: WhisperLanguage,
     audio: &Path,
     fps: &Fps,
+    settings: &NoiseSettings,
     progress: UnboundedSender<f32>,
 ) -> Result<Vec<Segment>, WhisperError> {
     let model_file = Path::new(&config.models_dir).join(model.file_name());
     if !model_file.exists() {
         return Err(WhisperError::MissingModel(model.as_str()));
     }
+    if settings.vad_enabled && !Path::new(&vad_model_arg(config)).exists() {
+        return Err(WhisperError::MissingVadModel);
+    }
     // whisper.cpp only writes JSON to `<base>.json`, never stdout.
     let out_base = audio.with_extension("");
-    let mut run = Process::new(args(config, &model_file, language, audio, &out_base))
+    let mut run = Process::new(args(config, &model_file, language, audio, &out_base, settings))
         .forever()
         .start()
         .map_err(|error| WhisperError::Process(error.to_string()))?;
@@ -206,13 +249,25 @@ pub async fn transcribe(
     parse_cues(&std::fs::read(out_base.with_extension("json"))?, fps)
 }
 
+/// The silero VAD model sits next to the ggml models; forward slashes keep the
+/// CLI argument identical on every platform.
+fn vad_model_arg(config: &Whisper) -> String {
+    format!(
+        "{}/{}",
+        config.models_dir.trim_end_matches('/'),
+        model_download::VAD_MODEL_FILE
+    )
+}
+
 /// `Auto` omits `--language` entirely so whisper.cpp runs its own detection.
+/// The noise settings map 1:1 onto whisper-cli's VAD/no-speech flags.
 fn args(
     config: &Whisper,
     model_file: &Path,
     language: WhisperLanguage,
     audio: &Path,
     out_base: &Path,
+    settings: &NoiseSettings,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         config.bin.as_str(),
@@ -234,6 +289,17 @@ fn args(
     if language != WhisperLanguage::Auto {
         args.push("--language".into());
         args.push(language.as_str().into());
+    }
+    args.push("-nth".into());
+    args.push(settings.no_speech_threshold.to_string().into());
+    if settings.vad_enabled {
+        args.push("--vad".into());
+        args.push("--vad-model".into());
+        args.push(vad_model_arg(config).into());
+        args.push("-vt".into());
+        args.push(settings.vad_threshold.to_string().into());
+        args.push("-vsd".into());
+        args.push("100".into());
     }
     args
 }
@@ -484,10 +550,15 @@ mod tests {
     }
 
     fn args_for(language: WhisperLanguage) -> Vec<String> {
+        noise_args_for(language, &NoiseSettings::default())
+    }
+
+    fn noise_args_for(language: WhisperLanguage, settings: &NoiseSettings) -> Vec<String> {
         let config = Whisper {
             bin: "whisper-cli".to_string(),
             models_dir: "models".to_string(),
             model_base_url: "https://example.invalid".to_string(),
+            vad_model_url: "https://example.invalid/vad.bin".to_string(),
         };
         args(
             &config,
@@ -495,6 +566,7 @@ mod tests {
             language,
             Path::new("audio.wav"),
             Path::new("audio"),
+            settings,
         )
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -526,6 +598,66 @@ mod tests {
     fn requests_progress_lines_from_the_cli() {
         // -pp is off by default: without it whisper prints no `progress = N%` lines at all.
         assert!(args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "-pp"));
+    }
+
+    #[test]
+    fn vad_on_passes_the_vad_model_and_thresholds() {
+        let args = noise_args_for(WhisperLanguage::Auto, &NoiseSettings::default());
+        let pair = |flag: &str| args.windows(2).find(|pair| pair[0] == flag).map(|pair| pair[1].clone());
+        assert!(args.iter().any(|arg| arg == "--vad"));
+        assert_eq!(pair("--vad-model"), Some("models/ggml-silero-v5.1.2.bin".to_string()));
+        assert_eq!(pair("-vt"), Some("0.5".to_string()));
+        assert_eq!(pair("-vsd"), Some("100".to_string()));
+        assert_eq!(pair("-nth"), Some("0.6".to_string()));
+    }
+
+    #[test]
+    fn vad_off_passes_no_vad_flags_but_keeps_no_speech_threshold() {
+        let settings = NoiseSettings {
+            vad_enabled: false,
+            ..NoiseSettings::default()
+        };
+        let args = noise_args_for(WhisperLanguage::Auto, &settings);
+        assert!(!args.iter().any(|arg| arg == "--vad"));
+        assert!(!args.iter().any(|arg| arg == "--vad-model"));
+        assert!(!args.iter().any(|arg| arg == "-vt"));
+        assert!(!args.iter().any(|arg| arg == "-vsd"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-nth" && pair[1] == "0.6"));
+    }
+
+    #[test]
+    fn custom_thresholds_reach_the_cli_verbatim() {
+        let settings = NoiseSettings {
+            vad_threshold: 0.25,
+            no_speech_threshold: 0.8,
+            ..NoiseSettings::default()
+        };
+        let args = noise_args_for(WhisperLanguage::Auto, &settings);
+        assert!(args.windows(2).any(|pair| pair[0] == "-vt" && pair[1] == "0.25"));
+        assert!(args.windows(2).any(|pair| pair[0] == "-nth" && pair[1] == "0.8"));
+    }
+
+    fn extract_args_for(denoise: bool) -> Vec<String> {
+        extract_args(Path::new("video.mp4"), Path::new("audio.wav"), denoise)
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn denoise_adds_the_fftdn_prefilter_to_the_extract() {
+        let args = extract_args_for(true);
+        assert!(
+            args.windows(2)
+                .any(|pair| pair[0] == "-af" && pair[1] == "afftdn=nr=12:tn=1")
+        );
+    }
+
+    #[test]
+    fn denoise_off_keeps_the_plain_extract() {
+        let args = extract_args_for(false);
+        assert!(!args.iter().any(|arg| arg == "-af"));
+        assert!(!args.iter().any(|arg| arg.starts_with("afftdn")));
     }
 
     // Trimmed copy of whisper-cli v1.7 stderr while decoding: progress lines are

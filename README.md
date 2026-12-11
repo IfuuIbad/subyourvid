@@ -136,6 +136,15 @@ Settings live in `.env` (see `.env.example`). The ones you are most likely to to
 | `DB_CONNECTION` / `DATABASE_URL` | sqlite | `sqlite://storage/app/database.sqlite?mode=rwc` |
 | `WHISPER_CPP_BIN` | `whisper-cli` | Path to the whisper.cpp CLI |
 | `WHISPER_MODELS_DIR` | `storage/app/models` | Where ggml models are stored |
+| `WHISPER_VAD_MODEL_URL` | `https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin` | Silero VAD model (whisper.cpp `models/download-vad-model.sh` v5.1.2), auto-downloaded into `WHISPER_MODELS_DIR` when a run has VAD enabled |
+
+### Noise control (transcription)
+
+The transcribe dialog's **Advanced** section exposes per-project noise settings,
+persisted with the run: **VAD** (on by default — skips silence/music so whisper
+cannot hallucinate subtitles there), **speech sensitivity** (`--vad-threshold`),
+**no-speech cutoff** (`--no-speech-thold`), and **denoise** (ffmpeg
+`afftdn=nr=12:tn=1` pre-filter on audio extract, off by default).
 
 ## Development
 

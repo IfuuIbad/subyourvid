@@ -5,6 +5,7 @@
 // side re-validates the whole document on save and stays authoritative.
 
 import { type CueStyle, type TextStyle, isCueStyleEmpty } from './style';
+import type { CuePlacement } from './style';
 import type { Fps } from './time';
 
 export interface Cue {
@@ -14,6 +15,22 @@ export interface Cue {
     text: string;
     /** Per-cue style override; mirrors the Rust Cue's optional style. */
     style?: CueStyle;
+    /** Owning speaker row; absent = unassigned. Mirrors Rust `speaker_id`. */
+    speakerId?: number;
+    /** Auto-detected label awaiting confirmation; a manual assign clears it. */
+    speakerSuggested?: boolean;
+    /** Screen placement; absent = the theme's own alignment. */
+    placement?: CuePlacement;
+}
+
+/** Document-level speaker row; mirrors the Rust `Speaker`. */
+export interface Speaker {
+    id: number;
+    name: string;
+    /** Timeline row/bar color as `#rrggbb` or `#rrggbbaa`. */
+    color: string;
+    /** Per-speaker style bundle written through to its cues (per-cue wins). */
+    theme?: CueStyle;
 }
 
 export interface SubtitleDoc {
@@ -21,6 +38,8 @@ export interface SubtitleDoc {
     fps: Fps;
     /** Base style for cues without an override; mirrors the Rust document field. */
     baseStyle?: TextStyle;
+    /** 2..8 speaker rows; absent = the legacy single cue track. */
+    speakers?: Speaker[];
     cues: Cue[];
     /** Monotonic id counter mirroring the Rust side's internal state. */
     nextId: number;
@@ -31,6 +50,7 @@ export interface WireDoc {
     version: number;
     fps: Fps;
     baseStyle?: TextStyle;
+    speakers?: Speaker[];
     cues: Cue[];
 }
 
@@ -45,13 +65,20 @@ export function fromJson(document: WireDoc): SubtitleDoc {
         version: document.version,
         fps: { ...document.fps },
         baseStyle: document.baseStyle,
+        speakers: document.speakers?.map((speaker) => ({ ...speaker })),
         cues: document.cues.map((cue) => ({ ...cue })),
         nextId: 1,
     };
 }
 
 export function toJson(doc: SubtitleDoc): WireDoc {
-    return { version: doc.version, fps: doc.fps, baseStyle: doc.baseStyle, cues: doc.cues };
+    return {
+        version: doc.version,
+        fps: doc.fps,
+        baseStyle: doc.baseStyle,
+        speakers: doc.speakers,
+        cues: doc.cues,
+    };
 }
 
 export function cloneDoc(doc: SubtitleDoc): SubtitleDoc {
@@ -59,6 +86,7 @@ export function cloneDoc(doc: SubtitleDoc): SubtitleDoc {
         version: doc.version,
         fps: { ...doc.fps },
         baseStyle: doc.baseStyle,
+        speakers: doc.speakers?.map((speaker) => ({ ...speaker })),
         cues: doc.cues.map((cue) => ({ ...cue })),
         nextId: doc.nextId,
     };
@@ -128,6 +156,9 @@ export function splitCue(doc: SubtitleDoc, id: number, atFrame: number): [number
         endFrame: original.endFrame,
         text: rightText,
         style: original.style,
+        speakerId: original.speakerId,
+        speakerSuggested: original.speakerSuggested,
+        placement: original.placement,
     });
     return [id, rightId];
 }

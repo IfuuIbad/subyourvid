@@ -114,6 +114,41 @@ impl Alignment {
     }
 }
 
+/// Per-cue screen placement (the five stamped positions). Absent placement on
+/// a cue keeps the theme's own alignment — documents saved before placements
+/// render unchanged. Mirrors lib/style.ts `CuePlacement`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CuePlacement {
+    #[default]
+    Center,
+    Top,
+    Bottom,
+    LeftSmall,
+    RightSmall,
+}
+
+impl CuePlacement {
+    /// ASS `an` value the placement maps to.
+    pub fn alignment(&self) -> Alignment {
+        match self {
+            CuePlacement::Center => Alignment::MiddleCenter,
+            CuePlacement::Top => Alignment::TopCenter,
+            CuePlacement::Bottom => Alignment::BottomCenter,
+            CuePlacement::LeftSmall => Alignment::MiddleLeft,
+            CuePlacement::RightSmall => Alignment::MiddleRight,
+        }
+    }
+
+    /// Side-small placements shrink the text; the others keep the theme size.
+    pub fn font_scale(&self) -> f64 {
+        match self {
+            CuePlacement::LeftSmall | CuePlacement::RightSmall => 0.6,
+            _ => 1.0,
+        }
+    }
+}
+
 /// Per-cue visual effects. Serialized as `{"type": "fadeIn", "ms": 200}`.
 /// Fade and glow combine freely; the animated effects (shake, pop, wobble,
 /// karaoke, blink) allow ONE per cue — the ASS renderer uses the first.

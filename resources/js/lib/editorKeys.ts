@@ -29,6 +29,10 @@ export interface EditorKeyContext {
     selectPrevCue(): void;
     /** Insert a new empty cue before/after the selected one (playhead when none). */
     insertCue(side: 'before' | 'after'): void;
+    /** Cycle the selected cue's speaker (none -> A -> B -> ... -> none). */
+    cycleSpeaker(): void;
+    /** Open the 'Pembicara' speaker menu. */
+    openSpeakers(): void;
     /** Split/delete/trim/move act on the selected layer: cue bar or segment bar. */
     splitSelected(): void;
     deleteSelected(): void;
@@ -93,6 +97,12 @@ export function handleEditorKey(event: KeyEventLike & { preventDefault?: () => v
             break;
         case 'cue.insert-after':
             ctx.insertCue('after');
+            break;
+        case 'cue.speaker-cycle':
+            ctx.cycleSpeaker();
+            break;
+        case 'speaker.menu':
+            ctx.openSpeakers();
             break;
         case 'playback.toggle':
             ctx.player.togglePlay();

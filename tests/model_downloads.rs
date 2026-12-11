@@ -6,8 +6,8 @@ use app::config::services::Whisper;
 use app::jobs::ModelDownload;
 use app::services::model_download::{self, DownloadState, DownloadStatus, partial_path};
 use app::services::whisper::WhisperModel;
-use laravel::testing::prelude::*;
 use laravel::queue;
+use laravel::testing::prelude::*;
 
 const MODELS_DIR: &str = "storage/testing/model-downloads";
 
@@ -61,6 +61,11 @@ fn serve(stream: &mut std::net::TcpStream) {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
         }
+        "/ggml-silero-v5.1.2.bin" => {
+            let body = vec![b'v'; 10_000];
+            let _ = stream.write_all(header(body.len() as u64).as_bytes());
+            let _ = stream.write_all(&body);
+        }
         _ => {
             let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         }
@@ -80,6 +85,7 @@ fn config() -> Whisper {
         bin: "whisper-cli".to_string(),
         models_dir: MODELS_DIR.to_string(),
         model_base_url: model_server().to_string(),
+        vad_model_url: format!("{}/ggml-silero-v5.1.2.bin", model_server()),
     }
 }
 
@@ -130,7 +136,12 @@ async fn listing_models_reports_every_model_with_its_install_state(app: Applicat
     let response = app.get("/api/models").await;
     response.assert_ok();
     let models = response.json();
-    let names: Vec<&str> = models.as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = models
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, vec!["tiny", "base", "small", "medium", "large-v3"]);
     // The rows carry whatever the picker needs for its badges.
     assert_eq!(models[3]["installed"], true);
@@ -207,5 +218,39 @@ async fn a_cancelled_state_stops_the_job_without_installing_the_model(app: Appli
     let status = model_download::load(&config, WhisperModel::Small).await?.unwrap();
     assert_eq!(status.state, DownloadState::Cancelled);
     cleanup(WhisperModel::Small);
+    Ok(())
+}
+
+#[laravel::test(app = model_env)]
+async fn the_vad_model_auto_downloads_into_the_models_dir(_app: Application) -> laravel::Result<()> {
+    std::fs::create_dir_all(MODELS_DIR)?;
+    let config = config();
+    let target = model_download::vad_model_path(&config);
+    let _ = std::fs::remove_file(&target);
+
+    let path = model_download::ensure_vad_model(&config).await?;
+    assert_eq!(path, target);
+    assert_eq!(std::fs::read(&target)?, vec![b'v'; 10_000]);
+
+    // already installed: serves the file without refetching
+    model_download::ensure_vad_model(&config).await?;
+    let _ = std::fs::remove_file(&target);
+    Ok(())
+}
+
+#[laravel::test(app = model_env)]
+async fn a_failed_vad_model_download_leaves_no_partial_file(_app: Application) -> laravel::Result<()> {
+    // own models dir: never races the happy-path VAD download test
+    let mut config = config();
+    config.models_dir = "storage/testing/model-downloads-vadfail".to_string();
+    config.vad_model_url = format!("{}/missing.bin", model_server());
+    std::fs::create_dir_all(&config.models_dir)?;
+    let target = model_download::vad_model_path(&config);
+    let part = target.with_extension("bin.part");
+    let _ = std::fs::remove_file(&target);
+
+    assert!(model_download::ensure_vad_model(&config).await.is_err());
+    assert!(!target.exists());
+    assert!(!part.exists());
     Ok(())
 }

@@ -12,9 +12,12 @@ import {
 import { useT } from '../../i18n';
 import { btnPrimary, btnSecondary } from '../../lib/buttons';
 import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
+import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
+import { cueTiers, resolveCueStyle, speakerThemeOf } from '../../../../lib/speakers';
 import { transitionAt } from '../../../../lib/transitions';
 import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
-import { resolve, rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
+import { rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
+import type { Speaker } from '../../../../lib/subtitle';
 import type { Cue, Project } from '../../types/editor';
 
 interface Props {
@@ -25,6 +28,7 @@ interface Props {
     videoRef?: RefObject<HTMLVideoElement | null>;
     baseStyle: TextStyle;
     cueStyles: Record<number, CueStyle>;
+    speakers?: Speaker[];
     className?: string;
     style?: CSSProperties;
 }
@@ -39,7 +43,7 @@ export interface PlayerHandle {
 }
 
 export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPanel(
-    { project, cues, onFrame, baseStyle, cueStyles, videoRef: externalVideoRef, className, style }: Props,
+    { project, cues, onFrame, baseStyle, cueStyles, speakers, videoRef: externalVideoRef, className, style }: Props,
     ref,
 ) {
     const t = useT();
@@ -81,7 +85,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             // quantization (floor(t*fps) alone reads N-1 right after seeking to
             // frame N); stays far below one frame, raise only past ~1200 fps.
             const current = Math.floor(video.currentTime * asF64(fps) + 1e-3);
-            drawOverlay(canvas, current, fps, cues, cueStyles, baseStyle);
+            drawOverlay(canvas, current, fps, cues, cueStyles, speakers, baseStyle);
             if (current !== lastFrame) {
                 lastFrame = current;
                 setFrame(current);
@@ -90,7 +94,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         };
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
-    }, [fps, cues, cueStyles, baseStyle]);
+    }, [fps, cues, cueStyles, speakers, baseStyle]);
 
     useEffect(() => {
         const input = frameInputRef.current;
@@ -234,15 +238,17 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
 });
 
 // Canvas mirror of the Rust ASS renderer (src/support/subtitle/ass.rs): sizes
-// scale from the 1080-height reference, per-cue overrides resolve against the
-// base style, \fad modulates alpha over cue time, glow draws via shadowBlur,
-// and lib/effects.ts reproduces the motion-effect ASS tag timelines.
+// scale from the 1080-height reference, styles resolve base <- speaker theme
+// <- per-cue override, \fad modulates alpha over cue time, glow draws via
+// shadowBlur, and lib/effects.ts reproduces the motion-effect ASS tag timelines.
+// Overlapping cues draw tiered (lib/placement.ts), matching the burned output.
 function drawOverlay(
     canvas: HTMLCanvasElement,
     frame: number,
     fps: Project['fps'],
     cues: Cue[],
     cueStyles: Record<number, CueStyle>,
+    speakers: Speaker[] | undefined,
     baseStyle: TextStyle,
 ) {
     const ctx = canvas.getContext('2d');
@@ -260,12 +266,32 @@ function drawOverlay(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const cue = cues.find((candidate) => toFrame(fps, candidate.start) <= frame && frame < toFrame(fps, candidate.end));
-    if (!cue) return;
+    // Overlap tiers are static per cue (mirrors ass.rs `cue_tiers`).
+    const tiers = cueTiers(
+        cues.map((cue) => ({ id: cue.id, startFrame: toFrame(fps, cue.start), endFrame: toFrame(fps, cue.end) })),
+    );
+    const active = cues
+        .filter((cue) => toFrame(fps, cue.start) <= frame && frame < toFrame(fps, cue.end))
+        .sort((a, b) => toFrame(fps, a.start) - toFrame(fps, b.start) || a.id - b.id);
+    for (const cue of active) {
+        const style = resolveCueStyle(cueStyles[cue.id], speakerThemeOf(speakers, cue.speakerId), baseStyle);
+        drawCue(ctx, cue, style, tiers[cue.id] ?? 0, frame, fps, width, height);
+    }
+}
 
-    const style = resolve(cueStyles[cue.id], baseStyle);
+function drawCue(
+    ctx: CanvasRenderingContext2D,
+    cue: Cue,
+    style: TextStyle,
+    tier: number,
+    frame: number,
+    fps: Project['fps'],
+    width: number,
+    height: number,
+) {
     const scale = height / 1080;
-    const fontSize = Math.max(1, style.fontSize * scale);
+    const placementScale = placementFontScale(cue.placement);
+    const fontSize = Math.max(1, style.fontSize * scale * placementScale * tierFontScale(tier));
     const marginV = style.marginV * scale;
     const marginH = 20 * scale;
     const outline = Math.max(0, style.outlineWidth * scale);
@@ -305,11 +331,14 @@ function drawOverlay(
     const trans = transitionAt(style.inTransition, style.outTransition, cueFrame, cueFrames, style.effects, cue.text);
     ctx.globalAlpha = Math.min(1, Math.max(0, alpha)) * transform.alpha;
 
-    const align = style.alignment;
+    // Placement maps to the ASS alignment (lib/placement.ts); stacked tiers
+    // offset away from it (bottom rows stack upward), one line height each.
+    const align = placementAlignment(cue.placement, style.alignment);
     ctx.textAlign = align.endsWith('Left') ? 'left' : align.endsWith('Right') ? 'right' : 'center';
     ctx.textBaseline = align.startsWith('Top') ? 'top' : align.startsWith('Middle') ? 'middle' : 'bottom';
     const x = align.endsWith('Left') ? marginH : align.endsWith('Right') ? width - marginH : width / 2;
-    const y = align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV;
+    const tierDy = tierOffsetY(align, style.fontSize * scale * placementScale, tier);
+    const y = (align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV) + tierDy;
 
     ctx.save();
     if (trans.clip) {
