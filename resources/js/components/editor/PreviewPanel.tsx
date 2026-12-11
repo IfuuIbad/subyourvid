@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { useT } from '../../i18n';
+import { btnPrimary, btnSecondary } from '../../lib/buttons';
 import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
 import { transitionAt } from '../../../../lib/transitions';
 import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
@@ -190,17 +191,14 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             </div>
 
             <div className="flex items-center gap-2 border-t border-line px-3 py-2">
-                <button
-                    type="button"
-                    onClick={togglePlay}
-                    className="rounded-sm bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90 dark:text-[#1b1b18]"
-                >
+                <button type="button" onClick={togglePlay} className={btnPrimary}>
+                    <span aria-hidden>{playing ? '⏸' : '▶'}</span>
                     {playing ? t('preview.pause') : t('preview.play')}
                 </button>
                 <button
                     type="button"
                     onClick={() => seekToFrame(frame - 1)}
-                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                    className={btnSecondary}
                     aria-label={t('preview.stepBack')}
                 >
                     ‹ 1f
@@ -208,7 +206,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 <button
                     type="button"
                     onClick={() => seekToFrame(frame + 1)}
-                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                    className={btnSecondary}
                     aria-label={t('preview.stepForward')}
                 >
                     1f ›

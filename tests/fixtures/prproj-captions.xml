@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic .prproj-style fixture built to match Adobe's PremiereData project
+     XML structure (gzip-compressed in real .prproj files): a PremiereData root,
+     Sequence + ClipTrackItem track items whose InPoint/OutPoint are in the
+     Premiere tick timebase (1/254016000000 s, same base as .prfpset KeyTime),
+     and Title/text graphics carrying TextChars runs. Text + timing only. -->
+<PremiereData Version="1">
+    <Sequence ObjectURef="9e2f7c60-0000-4000-8000-000000000001">
+        <Name>Captions sequence</Name>
+        <VideoTrack>
+            <ClipTrackItem ObjectURef="9e2f7c60-0000-4000-8000-000000000002">
+                <Name>Halo dari Premiere</Name>
+                <InPoint>0</InPoint>
+                <OutPoint>381024000000</OutPoint>
+                <Start>0</Start>
+                <End>381024000000</End>
+                <ClipProjectItem>
+                    <Text>
+                        <TextPar>
+                            <TextRun>
+                                <TextChars>Halo dari Premiere</TextChars>
+                            </TextRun>
+                        </TextPar>
+                    </Text>
+                </ClipProjectItem>
+            </ClipTrackItem>
+            <ClipTrackItem ObjectURef="9e2f7c60-0000-4000-8000-000000000003">
+                <Name>Baris pertama</Name>
+                <InPoint>508032000000</InPoint>
+                <OutPoint>1016064000000</OutPoint>
+                <Start>508032000000</Start>
+                <End>1016064000000</End>
+                <ClipProjectItem>
+                    <Text>
+                        <TextPar>
+                            <TextRun>
+                                <TextChars>Baris pertama &amp; kedua</TextChars>
+                            </TextRun>
+                            <TextRun>
+                                <TextChars>lanjutannya</TextChars>
+                            </TextRun>
+                        </TextPar>
+                    </Text>
+                </ClipProjectItem>
+            </ClipTrackItem>
+            <ClipTrackItem ObjectURef="9e2f7c60-0000-4000-8000-000000000004">
+                <Name>broll.mp4</Name>
+                <InPoint>1270080000000</InPoint>
+                <OutPoint>1524096000000</OutPoint>
+                <Start>1270080000000</Start>
+                <End>1524096000000</End>
+                <ClipProjectItem>
+                    <Media>
+                        <FilePath>broll.mp4</FilePath>
+                    </Media>
+                </ClipProjectItem>
+            </ClipTrackItem>
+        </VideoTrack>
+    </Sequence>
+</PremiereData>

@@ -7,11 +7,14 @@
 // not source time).
 
 import { type Cue, cutRange } from './subtitle';
+import { defaultTextStyle, type TextStyle } from './style';
 import { type Edge, type Timeline, defaultFrom, deleteSegment, reorder, splitAt, trimEdge } from './timeline';
 
 export interface EditorDoc {
     timeline: Timeline;
     cues: Cue[];
+    /** Base (theme) style; lives on the doc so undo snapshots cover theme batches. */
+    baseStyle: TextStyle;
 }
 
 export interface OutputRange {
@@ -19,8 +22,28 @@ export interface OutputRange {
     end: number;
 }
 
-export function createDoc(durationFrames: number, cues: Cue[] = []): EditorDoc {
-    return { timeline: defaultFrom(durationFrames), cues: cues.map((cue) => ({ ...cue })) };
+export function createDoc(
+    durationFrames: number,
+    cues: Cue[] = [],
+    baseStyle: TextStyle = defaultTextStyle(),
+): EditorDoc {
+    return {
+        timeline: defaultFrom(durationFrames),
+        cues: cues.map((cue) => ({ ...cue })),
+        baseStyle: { ...baseStyle },
+    };
+}
+
+/**
+ * Apply a theme to every cue at once: the base style takes the theme and every
+ * per-cue override is cleared (the confirm dialog warns about this). One undo
+ * entry over the returned doc restores the whole batch.
+ */
+export function applyThemeAll(doc: EditorDoc, theme: TextStyle): EditorDoc {
+    const next = cloneDoc(doc);
+    next.baseStyle = { ...next.baseStyle, ...theme };
+    next.cues = next.cues.map((cue) => (cue.style ? { ...cue, style: undefined } : cue));
+    return next;
 }
 
 /** Output range [start, end) the segment currently occupies. */
@@ -110,5 +133,6 @@ function cloneDoc(doc: EditorDoc): EditorDoc {
             nextId: doc.timeline.nextId,
         },
         cues: doc.cues.map((cue) => ({ ...cue })),
+        baseStyle: { ...doc.baseStyle },
     };
 }

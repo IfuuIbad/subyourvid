@@ -2,6 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react';
 
 import { TemplatesSection } from './TemplatesSection';
 import { useT, type MessageKey } from '../../i18n';
+import type { ImportedCue } from '../../lib/subtitleImport';
+import type { StyleScope } from '../../lib/styleScope';
 import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
 import type { Fps } from '../../../../lib/time';
 import {
@@ -21,8 +23,6 @@ import {
     type TransitionKind,
 } from '../../../../lib/style';
 
-export type StyleScope = 'base' | 'cue';
-
 export interface SegmentReadout {
     sourceIn: string;
     sourceOut: string;
@@ -37,6 +37,9 @@ interface Props {
     onBaseChange: (style: TextStyle) => void;
     cueStyle: CueStyle | undefined;
     onCueChange: (style: CueStyle) => void;
+    /** Theme apply (preset/template): per-cue merge or the confirm-all batch. */
+    onApplyTheme: (style: TextStyle) => void;
+    onImportCues: (cues: ImportedCue[]) => void;
     segmentReadout?: SegmentReadout;
     className?: string;
     style?: CSSProperties;
@@ -92,16 +95,14 @@ function numberOr(value: number, fallback: number): number {
     return Number.isFinite(value) ? value : fallback;
 }
 
-// Pure state update behind the preset chip click, shared with tests.
-export function applyPreset(
-    scope: StyleScope,
-    preset: StylePreset,
-    baseStyle: TextStyle,
-    cueStyle: CueStyle | undefined,
-): { base: TextStyle; cue: CueStyle } {
-    return scope === 'cue'
-        ? { base: baseStyle, cue: { ...cueStyle, ...preset.style } }
-        : { base: { ...baseStyle, ...preset.style }, cue: cueStyle ?? {} };
+/** Small always-on marker of which scope the section's applies target. */
+function ScopeEcho({ scope }: { scope: StyleScope }) {
+    const t = useT();
+    return (
+        <span data-scope-echo className="font-normal tracking-normal text-accent normal-case">
+            {scope === 'cue' ? t('properties.scope.cue') : t('properties.scope.base')}
+        </span>
+    );
 }
 
 const PREVIEW_FPS: Fps = { numerator: 30, denominator: 1 };
@@ -253,6 +254,8 @@ export function PropertiesPanel({
     onBaseChange,
     cueStyle,
     onCueChange,
+    onApplyTheme,
+    onImportCues,
     segmentReadout,
     className,
     style,
@@ -296,6 +299,41 @@ export function PropertiesPanel({
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.title')}</h2>
             </header>
 
+            {/* Persistent scope strip: the scope control governs every style/effect/preset apply. */}
+            <div className="space-y-2 border-b border-line px-3 py-2">
+                <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.scope')}</h3>
+                <div className="flex gap-1" data-scope-toggle>
+                    <button
+                        type="button"
+                        data-scope="base"
+                        onClick={() => onScopeChange('base')}
+                        className={`flex-1 border border-line px-2 py-1 text-xs ${!cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                    >
+                        {t('properties.scope.base')}
+                    </button>
+                    <button
+                        type="button"
+                        data-scope="cue"
+                        onClick={() => onScopeChange('cue')}
+                        className={`flex-1 border border-line px-2 py-1 text-xs ${cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                    >
+                        {t('properties.scope.cue')}
+                    </button>
+                </div>
+                {cueMode && (
+                    <button
+                        type="button"
+                        data-scope-clear
+                        disabled={isCueStyleEmpty(cueStyle)}
+                        onClick={() => onCueChange({})}
+                        className="w-full border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                    >
+                        {t('properties.scope.clear')}
+                    </button>
+                )}
+                <p className="text-[10px] leading-tight text-muted/80">{t('properties.scope.hint')}</p>
+            </div>
+
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
                 {segmentReadout && (
                     <div>
@@ -320,37 +358,10 @@ export function PropertiesPanel({
                     </div>
                 )}
                 <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.scope')}</h3>
-                    <div className="mt-2 flex gap-1">
-                        <button
-                            type="button"
-                            onClick={() => onScopeChange('base')}
-                            className={`flex-1 border border-line px-2 py-1 text-xs ${!cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                        >
-                            {t('properties.scope.base')}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onScopeChange('cue')}
-                            className={`flex-1 border border-line px-2 py-1 text-xs ${cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                        >
-                            {t('properties.scope.cue')}
-                        </button>
-                    </div>
-                    {cueMode && (
-                        <button
-                            type="button"
-                            disabled={isCueStyleEmpty(cueStyle)}
-                            onClick={() => onCueChange({})}
-                            className="mt-1 w-full border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
-                        >
-                            {t('properties.scope.clear')}
-                        </button>
-                    )}
-                </div>
-
-                <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.style')}</h3>
+                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
+                        {t('properties.style')}
+                        <ScopeEcho scope={scope} />
+                    </h3>
                     <div className="mt-2 space-y-2">
                         <div>
                             <span className="text-xs text-muted">{t('properties.preset')}</span>
@@ -359,11 +370,7 @@ export function PropertiesPanel({
                                     <PresetChip
                                         key={preset.id}
                                         preset={preset}
-                                        onApply={() => {
-                                            const next = applyPreset(scope, preset, baseStyle, cueStyle);
-                                            if (cueMode) onCueChange(next.cue);
-                                            else onBaseChange(next.base);
-                                        }}
+                                        onApply={() => onApplyTheme(preset.style)}
                                     />
                                 ))}
                             </div>
@@ -464,20 +471,15 @@ export function PropertiesPanel({
                 <TemplatesSection
                     scope={scope}
                     resolved={resolved}
-                    onApply={(bundle) => {
-                        const next = applyPreset(
-                            scope,
-                            { id: 'template', name: 'template', style: bundle },
-                            baseStyle,
-                            cueStyle,
-                        );
-                        if (cueMode) onCueChange(next.cue);
-                        else onBaseChange(next.base);
-                    }}
+                    onImportCues={onImportCues}
+                    onApply={onApplyTheme}
                 />
 
                 <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.colors')}</h3>
+                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
+                        {t('properties.colors')}
+                        <ScopeEcho scope={scope} />
+                    </h3>
                     <div className="mt-2 space-y-2">
                         <ColorField
                             label={t('properties.color.primary')}
@@ -498,7 +500,10 @@ export function PropertiesPanel({
                 </div>
 
                 <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.align')}</h3>
+                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
+                        {t('properties.align')}
+                        <ScopeEcho scope={scope} />
+                    </h3>
                     <div className="mt-2 grid w-24 grid-cols-3">
                         {alignmentGrid.map((entry, index) => (
                             <button
@@ -517,8 +522,9 @@ export function PropertiesPanel({
                 </div>
 
                 <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
                         {t('properties.transitions')}
+                        <ScopeEcho scope={scope} />
                     </h3>
                     <div className="mt-2 space-y-2">
                         {(['in', 'out'] as const).map((side) => {
@@ -577,8 +583,9 @@ export function PropertiesPanel({
                 </div>
 
                 <div>
-                    <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
                         {t('properties.effects')}
+                        <ScopeEcho scope={scope} />
                     </h3>
                     <div className="mt-2 space-y-2">
                         <div className="flex items-center justify-between gap-2">

@@ -1,8 +1,9 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 
 import { intlLocale, useT } from '../../i18n';
 import { type Cue, duration } from '../../../../lib/subtitle';
 import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
+import { btnDanger, btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { formatNumber } from '../../lib/format';
 import { timecode } from '../../../../lib/time';
 import type { Fps } from '../../../../lib/time';
@@ -22,6 +23,12 @@ interface Props {
     onSelect: (id: number) => void;
     onEditText: (id: number, text: string) => void;
     onAdd: () => void;
+    /** Clear a cue's per-cue override ("kembalikan ke tema"). */
+    onClearStyle: (id: number) => void;
+    onInsertBefore: () => void;
+    onInsertAfter: () => void;
+    /** Newly inserted cue: enter text-edit mode on it so typing starts now. */
+    autoEditId: number | null;
     onDuplicate: (id: number) => void;
     onDelete: (id: number) => void;
     onSplit: (id: number) => void;
@@ -44,6 +51,10 @@ export function CueListPanel({
     onSelect,
     onEditText,
     onAdd,
+    onClearStyle,
+    onInsertBefore,
+    onInsertAfter,
+    autoEditId,
     onDuplicate,
     onDelete,
     onSplit,
@@ -60,6 +71,14 @@ export function CueListPanel({
         setPreEdit(text);
         setEditingId(id);
     };
+
+    // A freshly inserted cue goes straight into its text field.
+    useEffect(() => {
+        if (autoEditId === null) return;
+        const cue = cues.find((candidate) => candidate.id === autoEditId);
+        if (cue) startEditing(cue.id, cue.text);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [autoEditId]);
 
     const selectedIndex = cues.findIndex((cue) => cue.id === selectedCueId);
     const selected = selectedIndex === -1 ? undefined : cues[selectedIndex];
@@ -93,12 +112,37 @@ export function CueListPanel({
                 {cues.map((cue, index) => {
                     const active = cue.id === activeCueId;
                     const selectedRow = cue.id === selectedCueId;
+                    const hasBadges = overlapIds.has(cue.id) || !isCueStyleEmpty(cueStyles[cue.id]);
                     return (
                         <div
                             key={cue.id}
                             className={`relative border-b border-line ${selectedRow ? 'bg-accent/10' : active ? 'bg-accent/5' : ''}`}
                         >
                             {active && <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent" />}
+                            {/* Badge layer sits outside the row button (buttons can't nest); the override badge clears on click. */}
+                            {hasBadges && (
+                                <div className="pointer-events-none absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-1">
+                                    {overlapIds.has(cue.id) && (
+                                        <span
+                                            title={t('cues.overlapBadge')}
+                                            className="rounded-sm border border-amber-500/50 px-1 text-[9px] tracking-wide text-amber-600 uppercase dark:text-amber-400"
+                                        >
+                                            {t('cues.overlapBadge')}
+                                        </span>
+                                    )}
+                                    {!isCueStyleEmpty(cueStyles[cue.id]) && (
+                                        <button
+                                            type="button"
+                                            data-cue-override-badge={cue.id}
+                                            title={t('cues.clearOverride')}
+                                            onClick={() => onClearStyle(cue.id)}
+                                            className="pointer-events-auto rounded-sm border border-accent/40 px-1 text-[9px] tracking-wide text-accent uppercase hover:bg-accent/15"
+                                        >
+                                            {t('cues.styled')}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                             {editingId === cue.id ? (
                                 <div className="flex gap-2 px-3 py-2">
                                     <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{index + 1}</span>
@@ -130,7 +174,7 @@ export function CueListPanel({
                                             startEditing(cue.id, cue.text);
                                         }
                                     }}
-                                    className={`flex w-full gap-2 px-3 py-2 text-left ${
+                                    className={`flex w-full gap-2 py-2 pl-3 text-left ${hasBadges ? 'pr-24' : 'pr-3'} ${
                                         selectedRow ? 'text-ink' : 'text-muted hover:bg-surface'
                                     }`}
                                 >
@@ -146,19 +190,6 @@ export function CueListPanel({
                                             </span>
                                         </span>
                                     </span>
-                                    {overlapIds.has(cue.id) && (
-                                        <span
-                                            title={t('cues.overlapBadge')}
-                                            className="h-fit shrink-0 self-center rounded-sm border border-amber-500/50 px-1 text-[9px] tracking-wide text-amber-600 uppercase dark:text-amber-400"
-                                        >
-                                            {t('cues.overlapBadge')}
-                                        </span>
-                                    )}
-                                    {!isCueStyleEmpty(cueStyles[cue.id]) && (
-                                        <span className="h-fit shrink-0 self-center rounded-sm border border-accent/40 px-1 text-[9px] tracking-wide text-accent uppercase">
-                                            {t('cues.styled')}
-                                        </span>
-                                    )}
                                 </button>
                             )}
                         </div>
@@ -167,18 +198,25 @@ export function CueListPanel({
             </div>
 
             <div className="flex flex-wrap items-center gap-1 border-t border-line px-2 py-2">
-                <button
-                    type="button"
-                    onClick={onAdd}
-                    className="rounded-sm bg-accent px-2 py-1 text-xs font-medium text-white hover:opacity-90 dark:text-[#1b1b18]"
-                >
+                <button type="button" onClick={onAdd} className={btnPrimary}>
                     {t('cues.add')}
                 </button>
+                {selected !== undefined && (
+                    <>
+                        <button type="button" onClick={onInsertBefore} className={btnSecondary}>
+                            {t('cues.insertBefore')}
+                        </button>
+                        <button type="button" onClick={onInsertAfter} className={btnSecondary}>
+                            {t('cues.insertAfter')}
+                        </button>
+                    </>
+                )}
+                <span className="mx-1 h-4 w-px bg-line" />
                 <button
                     type="button"
                     disabled={selected === undefined}
                     onClick={() => selected && onDuplicate(selected.id)}
-                    className={toolClass}
+                    className={btnGhost}
                 >
                     {t('cues.duplicate')}
                 </button>
@@ -186,7 +224,7 @@ export function CueListPanel({
                     type="button"
                     disabled={selected === undefined}
                     onClick={() => selected && onDelete(selected.id)}
-                    className={toolClass}
+                    className={btnDanger}
                 >
                     {t('cues.delete')}
                 </button>
@@ -194,7 +232,7 @@ export function CueListPanel({
                     type="button"
                     disabled={!canSplit}
                     onClick={() => selected && onSplit(selected.id)}
-                    className={toolClass}
+                    className={btnGhost}
                 >
                     {t('cues.split')}
                 </button>
@@ -202,21 +240,18 @@ export function CueListPanel({
                     type="button"
                     disabled={!canMerge}
                     onClick={() => selected && onMerge(selected.id)}
-                    className={toolClass}
+                    className={btnGhost}
                 >
                     {t('cues.merge')}
                 </button>
                 <span className="mx-1 h-4 w-px bg-line" />
-                <button type="button" disabled={!canShiftBack} onClick={() => onShiftAll(-1)} className={toolClass}>
+                <button type="button" disabled={!canShiftBack} onClick={() => onShiftAll(-1)} className={btnGhost}>
                     {t('cues.shiftBack')}
                 </button>
-                <button type="button" disabled={cues.length === 0} onClick={() => onShiftAll(1)} className={toolClass}>
+                <button type="button" disabled={cues.length === 0} onClick={() => onShiftAll(1)} className={btnGhost}>
                     {t('cues.shiftForward')}
                 </button>
             </div>
         </section>
     );
 }
-
-const toolClass =
-    'rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted';

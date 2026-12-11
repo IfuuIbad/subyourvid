@@ -27,6 +27,8 @@ export interface EditorKeyContext {
     setTool(tool: Tool): void;
     selectNextCue(): void;
     selectPrevCue(): void;
+    /** Insert a new empty cue before/after the selected one (playhead when none). */
+    insertCue(side: 'before' | 'after'): void;
     /** Split/delete/trim/move act on the selected layer: cue bar or segment bar. */
     splitSelected(): void;
     deleteSelected(): void;
@@ -85,6 +87,12 @@ export function handleEditorKey(event: KeyEventLike & { preventDefault?: () => v
             break;
         case 'cue.prev':
             ctx.selectPrevCue();
+            break;
+        case 'cue.insert-before':
+            ctx.insertCue('before');
+            break;
+        case 'cue.insert-after':
+            ctx.insertCue('after');
             break;
         case 'playback.toggle':
             ctx.player.togglePlay();

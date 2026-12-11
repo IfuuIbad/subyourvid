@@ -6,9 +6,14 @@ import {
     STALL_MS,
     WHISPER_CHOICES,
     buildAcceptDoc,
+    canRetryDownload,
     downloadCommand,
+    downloadPhase,
+    downloadPercent,
     etaSeconds,
     formatDuration,
+    formatMegabytes,
+    formatSpeed,
     isStalled,
     isMissingModelError,
     languageLabelKey,
@@ -16,10 +21,12 @@ import {
     phaseLabelKey,
     phaseOf,
     reviewRows,
+    shouldAutoTranscribe,
     showsPercent,
     stageKey,
     startBody,
     startEnabled,
+    type DownloadProgress,
     type TranscribeStatus,
 } from './transcribe';
 
@@ -215,5 +222,61 @@ describe('live progress display', () => {
         expect(formatDuration(7)).toBe('7s');
         expect(formatDuration(125)).toBe('2m 05s');
         expect(formatDuration(3_720)).toBe('1h 2m');
+    });
+});
+
+function download(state: DownloadProgress['state'], downloaded = 0, total = 1000): DownloadProgress {
+    return {
+        state,
+        bytesDownloaded: downloaded,
+        bytesTotal: total,
+        bytesPerSecond: 500,
+        etaSeconds: state === 'downloading' ? 1 : null,
+    };
+}
+
+describe('model download progress mapping', () => {
+    it('maps bytes to a clamped percent', () => {
+        expect(downloadPercent(download('downloading', 250, 1000))).toBe(25);
+        expect(downloadPercent(download('downloading', 0, 1000))).toBe(0);
+        expect(downloadPercent(download('downloading', 5000, 1000))).toBe(100);
+        expect(downloadPercent(download('downloading', 250, 0))).toBe(0);
+        expect(downloadPercent(null)).toBe(0);
+        expect(downloadPercent(undefined)).toBe(0);
+    });
+
+    it('formats byte counts and speeds for the row labels', () => {
+        expect(formatMegabytes(470_000_000)).toBe('470.0 MB');
+        expect(formatMegabytes(3_200_000_000)).toBe('3.2 GB');
+        expect(formatSpeed(2_500_000)).toBe('2.5 MB/s');
+    });
+});
+
+describe('model download state machine', () => {
+    it('walks idle -> downloading -> done and auto-transcribes', () => {
+        const states: DownloadProgress['state'][] = ['cancelled', 'downloading', 'installed'];
+        const phases = states.map((state) => downloadPhase(download(state)));
+        expect(phases).toEqual(['idle', 'downloading', 'done']);
+        expect(shouldAutoTranscribe(phases[2], 'small', 'small')).toBe(true);
+    });
+
+    it('never auto-transcribes for a model the user did not request', () => {
+        expect(shouldAutoTranscribe('done', 'small', 'large-v3')).toBe(false);
+        expect(shouldAutoTranscribe('done', null, 'small')).toBe(false);
+        expect(shouldAutoTranscribe('downloading', 'small', 'small')).toBe(false);
+    });
+
+    it('keeps a failed download retryable and shows no auto-start', () => {
+        expect(downloadPhase(download('error'))).toBe('error');
+        expect(canRetryDownload('error')).toBe(true);
+        expect(canRetryDownload('downloading')).toBe(false);
+        expect(canRetryDownload('idle')).toBe(false);
+        expect(canRetryDownload('done')).toBe(false);
+        expect(shouldAutoTranscribe('error', 'small', 'small')).toBe(false);
+    });
+
+    it('maps an empty state to idle', () => {
+        expect(downloadPhase(null)).toBe('idle');
+        expect(downloadPhase(undefined)).toBe('idle');
     });
 });

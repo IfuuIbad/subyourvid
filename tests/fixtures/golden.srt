@@ -1,0 +1,13 @@
+1
+00:00:00,000 --> 00:00:01,001
+Halo, dunia! 👋
+Apa kabar?
+
+2
+00:00:01,001 --> 00:00:03,003
+Selamat datang di SubYourVid
+
+3
+00:16:41,000 --> 00:16:43,002
+Lompatan besar 🚀
+

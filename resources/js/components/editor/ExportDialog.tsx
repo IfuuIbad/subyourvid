@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useT } from '../../i18n';
+import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { failureKey } from '../../lib/errors';
 import {
     LAYOUTS,
@@ -50,11 +51,7 @@ export function JobList({ jobs, onRetry }: JobListProps) {
                                 </span>
                             )}
                             {view.action === 'download' && (
-                                <a
-                                    href={job.outputUrl}
-                                    download
-                                    className="ml-auto rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                                >
+                                <a href={job.outputUrl} download className={`ml-auto ${btnSecondary}`}>
                                     {t('export.download')}
                                 </a>
                             )}
@@ -62,7 +59,7 @@ export function JobList({ jobs, onRetry }: JobListProps) {
                                 <button
                                     type="button"
                                     onClick={() => onRetry(job)}
-                                    className="ml-auto rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                    className={`ml-auto ${btnSecondary}`}
                                 >
                                     {t('export.retry')}
                                 </button>
@@ -220,11 +217,7 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
             >
                 <div className="flex items-center justify-between">
                     <h2 className="text-sm font-medium">{t('export.title')}</h2>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
-                    >
+                    <button type="button" onClick={onClose} className={btnGhost}>
                         {t('cheatsheet.close')}
                     </button>
                 </div>
@@ -255,7 +248,7 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
                                 key={format}
                                 href={subtitleDownloadUrl(projectId, format)}
                                 download
-                                className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                className={btnSecondary}
                             >
                                 {t('export.downloadFormat', { format: format.toUpperCase() })}
                             </a>
@@ -294,7 +287,7 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
                         type="button"
                         onClick={() => void start(selected)}
                         disabled={selected.length === 0}
-                        className="mt-3 rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10 disabled:opacity-50"
+                        className={`mt-3 ${btnPrimary}`}
                     >
                         {t('export.start')}
                     </button>

@@ -1,0 +1,28 @@
+PASS setup: editor open :: http://127.0.0.1:8000/editor?project=50
+PASS setup: cue seeded via PUT /subtitle
+PASS srt preview shows the cue count :: Import subtitles
+Close
+2 cues
+First lines
+Halo dari SRT
+Baris kedua SRT
+Applying replaces every existing cue (undoable)
+
+PASS srt preview shows the first lines
+PASS srt preview warns the document gets replaced
+PASS srt apply closes the dialog
+PASS srt apply replaces the cues
+PASS ass preview shows the cue count and line
+PASS prproj preview shows the cue count :: Import subtitles
+Close
+2 cues
+First lines
+Halo dari Premiere
+Baris pertama & kedua
+Applying replaces every existing cue 
+PASS prproj preview shows extracted text
+PASS garbage prproj shows the honest gzip error :: Import subtitles
+Close
+
+Not a gzip-compressed Premiere project — .prproj files are gzip XML.
+PASS garbage error has no apply button
