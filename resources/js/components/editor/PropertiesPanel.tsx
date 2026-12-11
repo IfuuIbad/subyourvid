@@ -5,6 +5,8 @@ import { useT, type MessageKey } from '../../i18n';
 import type { ImportedCue } from '../../lib/subtitleImport';
 import type { StyleScope } from '../../lib/styleScope';
 import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
+import { PLACEMENTS } from '../../../../lib/placement';
+import type { Speaker } from '../../../../lib/subtitle';
 import type { Fps } from '../../../../lib/time';
 import {
     builtinPresets,
@@ -14,6 +16,7 @@ import {
     rgbaToCss,
     rgbaToHex,
     type Alignment,
+    type CuePlacement,
     type CueStyle,
     type Effect,
     type Rgba,
@@ -40,6 +43,11 @@ interface Props {
     /** Theme apply (preset/template): per-cue merge or the confirm-all batch. */
     onApplyTheme: (style: TextStyle) => void;
     onImportCues: (cues: ImportedCue[]) => void;
+    speakers: Speaker[];
+    /** Selected cue's speaker/placement; undefined = no cue selected. */
+    selectedCue?: { speakerId?: number; placement?: CuePlacement };
+    onCueSpeaker: (speakerId: number | undefined) => void;
+    onCuePlacement: (placement: CuePlacement) => void;
     segmentReadout?: SegmentReadout;
     className?: string;
     style?: CSSProperties;
@@ -256,6 +264,10 @@ export function PropertiesPanel({
     onCueChange,
     onApplyTheme,
     onImportCues,
+    speakers,
+    selectedCue,
+    onCueSpeaker,
+    onCuePlacement,
     segmentReadout,
     className,
     style,
@@ -335,6 +347,55 @@ export function PropertiesPanel({
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+                {selectedCue && (
+                    <div data-cue-speakers>
+                        <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
+                            {t('properties.cueProps')}
+                        </h3>
+                        <label className="mt-2 block">
+                            <span className="text-xs text-muted">{t('properties.speaker')}</span>
+                            <select
+                                data-speaker-select
+                                value={selectedCue.speakerId ?? ''}
+                                onChange={(event) => {
+                                    const raw = event.target.value;
+                                    onCueSpeaker(raw === '' ? undefined : Number(raw));
+                                }}
+                                className={inputClass}
+                            >
+                                <option value="">{t('properties.speakerNone')}</option>
+                                {speakers.map((speaker) => (
+                                    <option key={speaker.id} value={speaker.id}>
+                                        {speaker.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <div className="mt-2">
+                            <span className="text-xs text-muted">{t('properties.placement')}</span>
+                            <div className="mt-1 flex flex-wrap gap-1" data-placement-picker>
+                                {PLACEMENTS.map((placement) => {
+                                    // Absent placement displays as 'center' (the stamped default).
+                                    const active = (selectedCue.placement ?? 'center') === placement;
+                                    return (
+                                        <button
+                                            key={placement}
+                                            type="button"
+                                            data-placement={placement}
+                                            onClick={() => onCuePlacement(placement)}
+                                            title={t(`placement.${placement}` as MessageKey)}
+                                            className={`border border-line px-1.5 py-1 text-[10px] ${
+                                                active ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'
+                                            }`}
+                                        >
+                                            {t(`placement.${placement}` as MessageKey)}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+                )}
                 {segmentReadout && (
                     <div>
                         <h3 className="text-xs font-medium tracking-wide text-muted uppercase">

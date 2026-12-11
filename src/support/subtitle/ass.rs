@@ -33,6 +33,9 @@ impl AssLayout {
 }
 
 const REFERENCE_HEIGHT: f64 = 1080.0;
+// Two-tier overlap display (mirrored by lib/placement.ts — keep in sync).
+const TIER_SCALE: f64 = 0.85;
+const TIER_LINE_HEIGHT: f64 = 1.2;
 
 /// Render a subtitle document to a complete ASS script.
 pub fn render(document: &SubtitleDocument, base_style: &TextStyle, layout: AssLayout) -> String {
@@ -55,38 +58,37 @@ pub fn render(document: &SubtitleDocument, base_style: &TextStyle, layout: AssLa
          Alignment, MarginL, MarginR, MarginV, Encoding\n",
     );
 
+    let tiers = cue_tiers(&document.cues);
+    let displays: Vec<(TextStyle, f64)> = document
+        .cues
+        .iter()
+        .zip(&tiers)
+        .map(|(cue, &tier)| display_style(document, base_style, cue, tier, scale))
+        .collect();
+
     let mut used_styles: Vec<TextStyle> = Vec::new();
     let mut style_names: Vec<String> = Vec::new();
 
-    for cue in &document.cues {
-        let resolved = match &cue.style {
-            Some(override_style) => override_style.resolve(base_style),
-            None => base_style.clone(),
-        };
-
-        if !used_styles.contains(&resolved) {
+    for (resolved, _) in &displays {
+        if !used_styles.contains(resolved) {
             let name = format!("S{}", used_styles.len());
             style_names.push(name.clone());
             used_styles.push(resolved.clone());
-            script.push_str(&style_line(&name, &resolved, scale));
+            script.push_str(&style_line(&name, resolved, scale));
         }
     }
 
     script.push_str("\n[Events]\n");
     script.push_str("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
 
-    for cue in &document.cues {
-        let resolved = match &cue.style {
-            Some(override_style) => override_style.resolve(base_style),
-            None => base_style.clone(),
-        };
-        let style_index = used_styles.iter().position(|style| style == &resolved).unwrap_or(0);
+    for (cue, (resolved, tier_dy)) in document.cues.iter().zip(&displays) {
+        let style_index = used_styles.iter().position(|style| style == resolved).unwrap_or(0);
         let name = style_names
             .get(style_index)
             .cloned()
             .unwrap_or_else(|| "S0".to_string());
 
-        for event in cue_events(cue, &resolved, &document.fps, layout) {
+        for event in cue_events(cue, resolved, &document.fps, layout, *tier_dy) {
             script.push_str(&format!(
                 "Dialogue: 0,{start},{end},{name},,0,0,0,,{tags}{text}\n",
                 start = document.fps.ass_timestamp(event.start_frame),
@@ -204,7 +206,10 @@ impl CueTransitions {
         [self.in_kind, self.out_kind].iter().any(|kind| {
             matches!(
                 kind,
-                TransitionKind::SlideUp | TransitionKind::SlideDown | TransitionKind::WipeLeft | TransitionKind::Typewriter
+                TransitionKind::SlideUp
+                    | TransitionKind::SlideDown
+                    | TransitionKind::WipeLeft
+                    | TransitionKind::Typewriter
             )
         })
     }
@@ -222,7 +227,7 @@ impl CueTransitions {
     }
 }
 
-fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout) -> Vec<CueEvent> {
+fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout, tier_dy: f64) -> Vec<CueEvent> {
     let (mut in_ms, mut out_ms, blur) = fade_glow(&style.effects);
     let blur_tag = blur
         .map(|s| format!("\\blur{}", trim_float(s as f64)))
@@ -239,13 +244,39 @@ fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout) -> Vec
     }
 
     if let Some(Effect::Shake { intensity }) = motion_effect(&style.effects) {
-        return segmented_events(cue, style, fps, layout, &trans, Some(*intensity), (in_ms, out_ms), &blur_tag);
+        return segmented_events(
+            cue,
+            style,
+            fps,
+            layout,
+            &trans,
+            Some(*intensity),
+            (in_ms, out_ms),
+            &blur_tag,
+            tier_dy,
+        );
     }
     if trans.needs_segments() {
-        return segmented_events(cue, style, fps, layout, &trans, None, (in_ms, out_ms), &blur_tag);
+        return segmented_events(
+            cue,
+            style,
+            fps,
+            layout,
+            &trans,
+            None,
+            (in_ms, out_ms),
+            &blur_tag,
+            tier_dy,
+        );
     }
 
     let mut tags = String::new();
+    // Tiered (stacked) cues pin their anchor explicitly; the margin-based
+    // placement cannot express the per-tier offset.
+    if tier_dy != 0.0 {
+        let (x, y) = anchor(style, layout, layout.height as f64 / REFERENCE_HEIGHT);
+        tags.push_str(&format!("\\pos({},{})", trim_float(x), trim_float(y + tier_dy)));
+    }
     if in_ms > 0 || out_ms > 0 {
         tags.push_str(&format!("\\fad({},{})", in_ms, out_ms));
     }
@@ -327,15 +358,15 @@ fn segmented_events(
     shake: Option<f32>,
     (in_ms, out_ms): (u16, u16),
     blur_tag: &str,
+    tier_dy: f64,
 ) -> Vec<CueEvent> {
     let scale = layout.height as f64 / REFERENCE_HEIGHT;
     let width = f64::from(layout.width);
     let cue_frames = cue.end_frame - cue.start_frame;
     let cue_ms = frame_ms(fps, cue_frames);
     let (anchor_x, anchor_y) = anchor(style, layout, scale);
-    let amplitude = shake.map(|intensity| {
-        (SHAKE_BASE_AMPLITUDE_PX * f64::from(intensity)).clamp(0.0, SHAKE_MAX_AMPLITUDE_PX)
-    });
+    let amplitude =
+        shake.map(|intensity| (SHAKE_BASE_AMPLITUDE_PX * f64::from(intensity)).clamp(0.0, SHAKE_MAX_AMPLITUDE_PX));
     let out_start = trans.out_start(cue_frames);
     let typewriter = trans.in_kind == TransitionKind::Typewriter || trans.out_kind == TransitionKind::Typewriter;
 
@@ -369,14 +400,22 @@ fn segmented_events(
         let mut dx = 0.0;
         let mut dy = 0.0;
         if let Some(amplitude) = amplitude {
-            let sign = if (f0 / SHAKE_HALF_CYCLE_FRAMES) % 2 == 0 { 1.0 } else { -1.0 };
+            let sign = if (f0 / SHAKE_HALF_CYCLE_FRAMES) % 2 == 0 {
+                1.0
+            } else {
+                -1.0
+            };
             dx += sign * amplitude * scale;
             dy += -sign * amplitude * scale;
         }
         dy += slide_offset(trans.in_kind, true, p_in, scale);
         dy += slide_offset(trans.out_kind, false, p_out, scale);
 
-        let mut tags = format!("\\pos({},{})", trim_float(anchor_x + dx), trim_float(anchor_y + dy));
+        let mut tags = format!(
+            "\\pos({},{})",
+            trim_float(anchor_x + dx),
+            trim_float(anchor_y + dy + tier_dy)
+        );
 
         if trans.in_kind == TransitionKind::WipeLeft || trans.out_kind == TransitionKind::WipeLeft {
             let x1 = if trans.out_kind == TransitionKind::WipeLeft {
@@ -397,7 +436,11 @@ fn segmented_events(
 
         if trans.in_kind == TransitionKind::ZoomPop || trans.out_kind == TransitionKind::ZoomPop {
             let s0 = zoom_scale(trans, p_in, p_out);
-            let s1 = zoom_scale(trans, progress(trans.in_frames, f1), progress(trans.out_frames, f1 - out_start));
+            let s1 = zoom_scale(
+                trans,
+                progress(trans.in_frames, f1),
+                progress(trans.out_frames, f1 - out_start),
+            );
             if (s0 - s1).abs() > 0.01 {
                 tags.push_str(&format!(
                     "\\fscx{}\\fscy{}\\t(0,{},\\fscx{}\\fscy{})",
@@ -527,11 +570,7 @@ fn typewriter_text(text: &str, trans: &CueTransitions, frame: i64, out_start: i6
             || frame >= typewriter_reveal_frame(index, count, trans.in_frames);
         let retained = trans.out_kind != TransitionKind::Typewriter
             || frame < out_start + typewriter_hide_frame(index, count, trans.out_frames);
-        if revealed && retained {
-            base
-        } else {
-            0xFF
-        }
+        if revealed && retained { base } else { 0xFF }
     };
 
     let normalized = text.replace("\r\n", "\n");
@@ -660,6 +699,74 @@ fn karaoke_boundaries(words: &[&str], total_cs: i64) -> Vec<i64> {
     }
 
     boundaries
+}
+
+/// Resolved display style + tier offset in PlayRes px: base <- speaker theme
+/// <- per-cue override, then placement and overlap tier adjust. Mirrored by
+/// lib/speakers.ts (`resolveCueStyle`) and lib/placement.ts.
+fn display_style(
+    document: &SubtitleDocument,
+    base_style: &TextStyle,
+    cue: &Cue,
+    tier: i64,
+    scale: f64,
+) -> (TextStyle, f64) {
+    let speaker_theme = cue
+        .speaker_id
+        .zip(document.speakers.as_ref())
+        .and_then(|(id, speakers)| speakers.iter().find(|speaker| speaker.id == id))
+        .and_then(|speaker| speaker.theme.as_ref());
+    let mut style = match speaker_theme {
+        Some(theme) => theme.resolve(base_style),
+        None => base_style.clone(),
+    };
+    if let Some(override_style) = &cue.style {
+        style = override_style.resolve(&style);
+    }
+    if let Some(placement) = cue.placement {
+        style.alignment = placement.alignment();
+        style.font_size = scaled_font(style.font_size, placement.font_scale());
+    }
+    let tier_dy = tier_offset_y(style.alignment, style.font_size, tier, scale);
+    if tier > 0 {
+        style.font_size = scaled_font(style.font_size, TIER_SCALE.powi(tier as i32));
+    }
+    (style, tier_dy)
+}
+
+fn scaled_font(font_size: u32, factor: f64) -> u32 {
+    ((f64::from(font_size) * factor).round().max(1.0)) as u32
+}
+
+/// Stacked tiers push away from the placement (bottom rows stack upward),
+/// one line height per tier at the placement-scaled font size.
+fn tier_offset_y(alignment: Alignment, font_size: u32, tier: i64, scale: f64) -> f64 {
+    if tier <= 0 {
+        return 0.0;
+    }
+    let direction = if matches!(
+        alignment,
+        Alignment::BottomLeft | Alignment::BottomCenter | Alignment::BottomRight
+    ) {
+        -1.0
+    } else {
+        1.0
+    };
+    direction * tier as f64 * f64::from(font_size) * scale * TIER_LINE_HEIGHT
+}
+
+/// Overlap tier per cue (index-aligned with the sorted cue list): how many
+/// earlier cues overlap it. Mirrors `cueTiers` in lib/speakers.ts.
+fn cue_tiers(cues: &[Cue]) -> Vec<i64> {
+    cues.iter()
+        .enumerate()
+        .map(|(index, cue)| {
+            cues[..index]
+                .iter()
+                .filter(|earlier| earlier.end_frame > cue.start_frame)
+                .count() as i64
+        })
+        .collect()
 }
 
 /// ASS `an` anchor point for the resolved style, in PlayRes pixels.
@@ -1111,7 +1218,10 @@ mod tests {
             let style = transition_style(TransitionKind::Fade, TransitionKind::Fade, 5);
             let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
 
-            assert!(script.contains(",,0,0,0,,{\\fad(167,167)}halo dunia"), "{fps:?}\n{script}");
+            assert!(
+                script.contains(",,0,0,0,,{\\fad(167,167)}halo dunia"),
+                "{fps:?}\n{script}"
+            );
             assert_frame_span(&fps, 167, 5);
         }
     }
@@ -1179,11 +1289,26 @@ mod tests {
             let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
 
             // Full-height rect sweep over the play width, one frame per step.
-            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,0,1080)}halo dunia"), "{fps:?}\n{script}");
-            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,384,1080)}halo dunia"), "{fps:?}");
-            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,768,1080)}halo dunia"), "{fps:?}");
-            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,1152,1080)}halo dunia"), "{fps:?}");
-            assert!(script.contains("{\\pos(960,1020)\\clip(0,0,1536,1080)}halo dunia"), "{fps:?}");
+            assert!(
+                script.contains("{\\pos(960,1020)\\clip(0,0,0,1080)}halo dunia"),
+                "{fps:?}\n{script}"
+            );
+            assert!(
+                script.contains("{\\pos(960,1020)\\clip(0,0,384,1080)}halo dunia"),
+                "{fps:?}"
+            );
+            assert!(
+                script.contains("{\\pos(960,1020)\\clip(0,0,768,1080)}halo dunia"),
+                "{fps:?}"
+            );
+            assert!(
+                script.contains("{\\pos(960,1020)\\clip(0,0,1152,1080)}halo dunia"),
+                "{fps:?}"
+            );
+            assert!(
+                script.contains("{\\pos(960,1020)\\clip(0,0,1536,1080)}halo dunia"),
+                "{fps:?}"
+            );
             assert!(script.contains("0:00:00.17,0:00:02.00,S0,,0,0,0,,{\\pos(960,1020)}halo dunia"));
             assert_eq!(dialogue_texts(&script).len(), 6);
         }
@@ -1269,7 +1394,10 @@ mod tests {
             script.contains("{\\fad(167,0)}{\\kf88}halo {\\kf112}dunia"),
             "\n{script}"
         );
-        assert!(!script.contains("\\alpha&HFF&"), "typewriter must fall back to fade:\n{script}");
+        assert!(
+            !script.contains("\\alpha&HFF&"),
+            "typewriter must fall back to fade:\n{script}"
+        );
     }
 
     #[test]
@@ -1286,5 +1414,107 @@ mod tests {
         assert!(script.contains("{\\pos(962,1058)}getar"), "\n{script}");
         assert!(script.contains("{\\pos(962,1043.6)}getar"), "\n{script}");
         assert!(script.contains("{\\pos(958,1028.4)}getar"), "\n{script}");
+    }
+
+    #[test]
+    fn placements_map_to_alignment_margins_and_scale() {
+        use crate::support::subtitle::style::CuePlacement;
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.add_cue(0, 30, "tengah").unwrap();
+        document.add_cue(30, 60, "atas").unwrap();
+        document.add_cue(60, 90, "bawah").unwrap();
+        document.add_cue(90, 120, "kiri").unwrap();
+        document.add_cue(120, 150, "kanan").unwrap();
+        for (cue, placement) in document.cues.iter_mut().zip([
+            CuePlacement::Center,
+            CuePlacement::Top,
+            CuePlacement::Bottom,
+            CuePlacement::LeftSmall,
+            CuePlacement::RightSmall,
+        ]) {
+            cue.placement = Some(placement);
+        }
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // alignment column: center=5 top=8 bottom=2 left-small=4 right-small=6
+        assert!(script.contains(",1,2,1,5,20,20,60,1"), "center\n{script}");
+        assert!(script.contains(",1,2,1,8,20,20,60,1"), "top\n{script}");
+        assert!(script.contains(",1,2,1,2,20,20,60,1"), "bottom\n{script}");
+        assert!(script.contains(",1,2,1,4,20,20,60,1"), "left-small\n{script}");
+        assert!(script.contains(",1,2,1,6,20,20,60,1"), "right-small\n{script}");
+        // side-small placements scale the text to 48 * 0.6 = 29
+        assert!(script.contains("Style: S3,Arial,29,"), "\n{script}");
+        assert!(script.contains("Style: S4,Arial,29,"), "\n{script}");
+    }
+
+    /// Golden pair for the two-tier overlap display: the secondary cue stacks
+    /// above the primary (bottom row), slightly smaller.
+    #[test]
+    fn stacked_overlap_renders_tiered_pair() {
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.add_cue(0, 60, "satu").unwrap();
+        document.add_cue(30, 90, "dua").unwrap();
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        assert!(script.contains("Style: S0,Arial,48,"), "\n{script}");
+        // tier 1 shrinks 48 * 0.85 = 40.8 -> 41
+        assert!(script.contains("Style: S1,Arial,41,"), "\n{script}");
+        assert!(
+            script.contains("Dialogue: 0,0:00:00.00,0:00:02.00,S0,,0,0,0,,satu"),
+            "\n{script}"
+        );
+        // tier dy = -48 * 1.2 = -57.6 above the bottom anchor 1020 -> 962.4
+        assert!(
+            script.contains("Dialogue: 0,0:00:01.00,0:00:03.00,S1,,0,0,0,,{\\pos(960,962.4)}dua"),
+            "\n{script}"
+        );
+    }
+
+    #[test]
+    fn speaker_theme_writes_through_and_cue_override_wins() {
+        use crate::support::subtitle::document::Speaker;
+        use crate::support::subtitle::style::Rgba;
+        let red = Rgba {
+            red: 255,
+            green: 0,
+            blue: 0,
+            alpha: 255,
+        };
+        let theme = CueStyle {
+            font_size: Some(64),
+            primary_color: Some(red),
+            ..CueStyle::default()
+        };
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.speakers = Some(vec![
+            Speaker {
+                id: 1,
+                name: "Pembicara A".to_string(),
+                color: "#60a5fa".to_string(),
+                theme: Some(theme),
+            },
+            Speaker {
+                id: 2,
+                name: "Pembicara B".to_string(),
+                color: "#f472b6".to_string(),
+                theme: None,
+            },
+        ]);
+        document.add_cue(0, 60, "dari tema").unwrap();
+        document.add_cue(60, 120, "menang sendiri").unwrap();
+        document.cues[0].speaker_id = Some(1);
+        document.cues[1].speaker_id = Some(1);
+        document.cues[1].style = Some(CueStyle {
+            font_size: Some(30),
+            ..CueStyle::default()
+        });
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // speaker theme reaches its cue; the per-cue override keeps only its own fields
+        assert!(script.contains("Style: S0,Arial,64,&H000000FF"), "\n{script}");
+        assert!(script.contains("Style: S1,Arial,30,&H000000FF"), "\n{script}");
     }
 }

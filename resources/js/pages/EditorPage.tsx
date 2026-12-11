@@ -10,6 +10,7 @@ import { CueListPanel, type SaveState } from '../components/editor/CueListPanel'
 import { ExportDialog } from '../components/editor/ExportDialog';
 import { PreviewPanel, type PlayerHandle } from '../components/editor/PreviewPanel';
 import { PropertiesPanel } from '../components/editor/PropertiesPanel';
+import { SpeakersDialog } from '../components/editor/SpeakersDialog';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
 import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
@@ -43,11 +44,24 @@ import {
     splitCue,
     toJson,
     updateText,
+    type Speaker,
     type SubtitleDoc,
 } from '../../../lib/subtitle';
-import { defaultTextStyle, type CueStyle, type TextStyle } from '../../../lib/style';
+import {
+    acceptSpeakerSuggestions,
+    applySpeakerSuggestions,
+    isBusy,
+    speakerCountNeeded,
+    stepOf,
+    suggestedCueIds,
+    type DiarizeSegment,
+    type DiarizeStatus,
+} from '../../../lib/diarization';
+import { defaultTextStyle, type CuePlacement, type CueStyle, type TextStyle } from '../../../lib/style';
+import { addSpeaker, assignSpeaker, defaultSpeakers, MAX_SPEAKERS } from '../../../lib/speakers';
 import { outputToSource, totalFrames } from '../../../lib/timeline';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
+import { cancelDiarize, loadDiarizeStatus, startDiarize } from '../lib/diarizeApi';
 import { cuesToFrames, type ImportedCue } from '../lib/subtitleImport';
 import { loadTimeline, saveTimeline } from '../lib/timelineApi';
 import { formatFps } from '../lib/format';
@@ -66,6 +80,7 @@ function EditorShell({ project }: { project: Project }) {
     const [showCheatSheet, setShowCheatSheet] = useState(false);
     const [showExport, setShowExport] = useState(false);
     const [showPalette, setShowPalette] = useState(false);
+    const [showSpeakers, setShowSpeakers] = useState(false);
     const [flash, setFlash] = useState<string | null>(null);
     const [zoom, setZoom] = useState(0); // 0 = fit timeline to width on mount
     const [tool, setTool] = useState<Tool>('select');
@@ -99,9 +114,18 @@ function EditorShell({ project }: { project: Project }) {
     const [saveState, setSaveState] = useState<SaveState>('idle');
     const [autoEditId, setAutoEditId] = useState<number | null>(null);
     const [docMeta, setDocMeta] = useState<{ version: number; fps: Fps } | null>(null);
+    // Auto speaker detection: live run state, and the flags that keep its
+    // suggestions from re-applying over work the user already reviewed.
+    const [diarizeStatus, setDiarizeStatus] = useState<DiarizeStatus | null>(null);
+    const [diarizeChecked, setDiarizeChecked] = useState(false);
+    const [docLoaded, setDocLoaded] = useState(false);
+    const diarizeBusyRef = useRef(false);
+    const diarizeForceRef = useRef(false);
+    const diarizeAppliedRef = useRef(false);
 
     const { fps } = project;
     const overlapIds = useMemo(() => new Set(overlaps(doc).flat()), [doc]);
+    const suggestedCount = useMemo(() => suggestedCueIds(doc.cues).length, [doc]);
     // Per-cue overrides live on the document so autosave carries them.
     const cueStyles = useMemo(() => {
         const map: Record<number, CueStyle> = {};
@@ -116,6 +140,8 @@ function EditorShell({ project }: { project: Project }) {
                 start: toSeconds(fps, cue.startFrame),
                 end: toSeconds(fps, cue.endFrame),
                 text: cue.text,
+                speakerId: cue.speakerId,
+                placement: cue.placement,
             })),
         [doc, fps],
     );
@@ -206,6 +232,7 @@ function EditorShell({ project }: { project: Project }) {
         const draft: SubtitleDoc = {
             version: docMeta?.version ?? DOCUMENT_VERSION,
             fps,
+            speakers: before.speakers,
             cues: before.cues.map((cue) => ({ ...cue })),
             nextId: nextIdRef.current,
         };
@@ -338,6 +365,100 @@ function EditorShell({ project }: { project: Project }) {
         });
     };
 
+    const handleSetSpeaker = (id: number, speakerId: number | undefined) =>
+        applyCueOp('set cue speaker', (draft) => {
+            draft.cues = assignSpeaker(draft.cues, [id], speakerId);
+        });
+
+    const handleSetPlacement = (id: number, placement: CuePlacement) =>
+        applyCueOp('set cue placement', (draft) => {
+            draft.cues = draft.cues.map((cue) => (cue.id === id ? { ...cue, placement } : cue));
+        });
+
+    const handleSpeakersChange = (speakers: Speaker[]) => applyOp('update speakers', { ...docRef.current, speakers });
+
+    const handleAssignCue = (speakerId: number | undefined) => {
+        if (selectedCueId !== null) handleSetSpeaker(selectedCueId, speakerId);
+    };
+
+    const handleAssignAll = (speakerId: number | undefined) =>
+        applyCueOp('bulk assign speaker', (draft) => {
+            draft.cues = assignSpeaker(
+                draft.cues,
+                draft.cues.map((cue) => cue.id),
+                speakerId,
+            );
+        });
+
+    // Alt+S: none -> A -> B -> ... -> none.
+    const cycleSpeaker = () => {
+        if (selectedCueId === null) return;
+        const cue = cueById(docRef.current, selectedCueId);
+        const order: Array<number | undefined> = [undefined, ...(docRef.current.speakers ?? []).map((s) => s.id)];
+        const index = order.findIndex((id) => id === cue?.speakerId);
+        handleSetSpeaker(selectedCueId, order[(index + 1) % order.length]);
+    };
+
+    // Auto speaker detection: labels land as suggestions on the cues; manual
+    // labels are never overwritten without the 'paksa ulang' checkbox.
+    const handleApplySuggestions = (segments: DiarizeSegment[], force: boolean) => {
+        const before = docRef.current;
+        let speakers = before.speakers ?? [];
+        const needed = speakerCountNeeded(segments);
+        while (speakers.length < needed && speakers.length < MAX_SPEAKERS) {
+            speakers = addSpeaker(speakers);
+        }
+        const cues = applySpeakerSuggestions(before.cues, segments, fps, speakers, { force });
+        applyOp('apply speaker suggestions', { ...before, speakers, cues });
+        try {
+            window.localStorage.setItem(`subyourvid.diarize-applied.${project.id}`, JSON.stringify(segments));
+        } catch {
+            // storage unavailable: suggestions only fill unlabeled cues, so a reapply stays safe
+        }
+    };
+
+    const handleRunAuto = (force: boolean) => {
+        diarizeForceRef.current = force;
+        diarizeBusyRef.current = true;
+        setDiarizeStatus({ state: 'queued', progress: 0 });
+        startDiarize(project.id).catch(() => {
+            diarizeBusyRef.current = false;
+            setDiarizeStatus({ state: 'error', progress: 100 });
+        });
+    };
+
+    const handleCancelAuto = () => {
+        void cancelDiarize(project.id)
+            .then(() => loadDiarizeStatus(project.id))
+            .then((status) => setDiarizeStatus(status))
+            .catch(() => {
+                // the next poll tick reports the real state anyway
+            });
+    };
+
+    const handleAcceptSuggestions = () =>
+        applyCueOp('accept speaker suggestions', (draft) => {
+            draft.cues = acceptSpeakerSuggestions(draft.cues);
+        });
+
+    // Poll tick: a finished run lands its labels as suggestions (with the
+    // force choice the user picked when starting it).
+    const refreshDiag = async () => {
+        try {
+            const status = await loadDiarizeStatus(project.id);
+            const wasBusy = diarizeBusyRef.current;
+            if (status && !isBusy(stepOf(status))) diarizeBusyRef.current = false;
+            setDiarizeStatus(status);
+            if (status && status.state === 'done' && wasBusy) {
+                diarizeAppliedRef.current = true;
+                const segments = status.segments ?? [];
+                if (segments.length > 0) handleApplySuggestions(segments, diarizeForceRef.current);
+            }
+        } catch {
+            // transient poll failure: the next tick retries
+        }
+    };
+
     const handleFrame = useCallback(
         // Playhead state is always frame-quantized so preview and timeline agree.
         (frame: number) => setCurrentTime(toSeconds(fps, frame)),
@@ -370,18 +491,19 @@ function EditorShell({ project }: { project: Project }) {
     }, [sizes]);
 
     useEffect(() => {
-        if (!showCheatSheet && !showExport && !showPalette && pendingTheme === null) return;
+        if (!showCheatSheet && !showExport && !showPalette && !showSpeakers && pendingTheme === null) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setShowCheatSheet(false);
                 setShowExport(false);
                 setShowPalette(false);
+                setShowSpeakers(false);
                 setPendingTheme(null);
             }
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [showCheatSheet, showExport, showPalette, pendingTheme]);
+    }, [showCheatSheet, showExport, showPalette, showSpeakers, pendingTheme]);
 
     const playheadFrameNow = () => toFrame(fps, currentTimeRef.current);
 
@@ -495,6 +617,7 @@ function EditorShell({ project }: { project: Project }) {
                 JSON.stringify({
                     version: docMeta?.version ?? DOCUMENT_VERSION,
                     fps,
+                    speakers: docRef.current.speakers,
                     cues: docRef.current.cues,
                     timeline: docRef.current.timeline,
                 }),
@@ -525,6 +648,8 @@ function EditorShell({ project }: { project: Project }) {
                 deleteSelected: handleDeleteSelected,
                 trimSelected: handleTrimSelected,
                 moveSelected: handleMoveSelected,
+                cycleSpeaker,
+                openSpeakers: () => setShowSpeakers(true),
             });
         };
         window.addEventListener('keydown', onKeyDown);
@@ -540,8 +665,14 @@ function EditorShell({ project }: { project: Project }) {
                 const loadedBase = loaded.baseStyle ?? defaultTextStyle();
                 lastSavedJsonRef.current = JSON.stringify(toJson({ ...loaded, baseStyle: loadedBase }));
                 setDocMeta({ version: loaded.version, fps: loaded.fps });
-                setDoc((current) => ({ ...current, cues: loaded.cues, baseStyle: loadedBase }));
+                setDoc((current) => ({
+                    ...current,
+                    cues: loaded.cues,
+                    baseStyle: loadedBase,
+                    speakers: loaded.speakers,
+                }));
                 setSaveState('idle');
+                setDocLoaded(true);
             })
             .catch(() => {
                 if (!cancelled) setSaveState('error');
@@ -552,6 +683,51 @@ function EditorShell({ project }: { project: Project }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // One-shot auto-detect status check: re-attach to a live run, or pick up a
+    // result that finished while the page was away.
+    useEffect(() => {
+        let cancelled = false;
+        loadDiarizeStatus(project.id)
+            .then((status) => {
+                if (cancelled) return;
+                if (status && isBusy(stepOf(status))) diarizeBusyRef.current = true;
+                setDiarizeStatus(status);
+                setDiarizeChecked(true);
+            })
+            .catch(() => {
+                if (!cancelled) setDiarizeChecked(true);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [project.id]);
+
+    // Poll the auto-detect run while queued/running; progress and the finished
+    // result land without a reload.
+    useEffect(() => {
+        if (!diarizeStatus || !isBusy(stepOf(diarizeStatus))) return;
+        const timer = window.setInterval(() => void refreshDiag(), 1500);
+        return () => window.clearInterval(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [diarizeStatus, project.id]);
+
+    // A done run this page never saw lands as suggestions exactly once per
+    // result: the hash gate keeps reloads from resurrecting rejected labels.
+    useEffect(() => {
+        if (!docLoaded || !diarizeChecked || diarizeAppliedRef.current || diarizeBusyRef.current) return;
+        const status = diarizeStatus;
+        if (!status || status.state !== 'done' || !status.segments?.length) return;
+        diarizeAppliedRef.current = true;
+        try {
+            const key = `subyourvid.diarize-applied.${project.id}`;
+            if (window.localStorage.getItem(key) === JSON.stringify(status.segments)) return;
+        } catch {
+            // storage unavailable: suggestions only fill unlabeled cues, so a reapply stays safe
+        }
+        handleApplySuggestions(status.segments, false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [docLoaded, diarizeChecked, diarizeStatus, project.id]);
+
     // Debounced autosave: 800ms after the last change the whole doc goes up.
     useEffect(() => {
         if (lastSavedJsonRef.current === null) return; // never clobber a doc we didn't load
@@ -559,6 +735,7 @@ function EditorShell({ project }: { project: Project }) {
             version: docMeta?.version ?? DOCUMENT_VERSION,
             fps,
             baseStyle: doc.baseStyle,
+            speakers: doc.speakers,
             cues: doc.cues,
             nextId: nextIdRef.current,
         };
@@ -652,6 +829,7 @@ function EditorShell({ project }: { project: Project }) {
             version: docMeta?.version ?? DOCUMENT_VERSION,
             fps,
             baseStyle: docRef.current.baseStyle,
+            speakers: docRef.current.speakers,
             cues: docRef.current.cues,
             nextId: nextIdRef.current,
         };
@@ -689,6 +867,18 @@ function EditorShell({ project }: { project: Project }) {
                     </div>
                     <div className="flex items-center gap-2">
                         {flash && <span className="text-xs text-accent">{flash}</span>}
+                        <button
+                            type="button"
+                            data-speakers-open
+                            onClick={() => {
+                                // Opening the menu enables the feature with the default roster.
+                                if (!docRef.current.speakers) handleSpeakersChange(defaultSpeakers());
+                                setShowSpeakers(true);
+                            }}
+                            className={btnSecondary}
+                        >
+                            {t('speakers.title')}
+                        </button>
                         <button type="button" onClick={() => setShowTranscribe(true)} className={btnSecondary}>
                             {t('editor.autoSubtitle')}
                         </button>
@@ -713,6 +903,7 @@ function EditorShell({ project }: { project: Project }) {
                     <div className="flex shrink-0 flex-col gap-1" style={{ width: sizes.cueWidth }}>
                         <CueListPanel
                             cues={doc.cues}
+                            speakers={doc.speakers ?? []}
                             fps={fps}
                             playheadFrame={toFrame(fps, currentTime)}
                             selectedCueId={selectedCueId}
@@ -760,6 +951,7 @@ function EditorShell({ project }: { project: Project }) {
                             videoRef={videoRef}
                             baseStyle={doc.baseStyle}
                             cueStyles={cueStyles}
+                            speakers={doc.speakers}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
                         />
@@ -776,6 +968,7 @@ function EditorShell({ project }: { project: Project }) {
                         <TimelinePanel
                             segments={doc.timeline.segments}
                             cues={displayCues}
+                            speakers={doc.speakers ?? []}
                             fps={fps}
                             durationFrames={totalFrames(doc.timeline)}
                             currentTime={currentTime}
@@ -821,6 +1014,14 @@ function EditorShell({ project }: { project: Project }) {
                         }}
                         onApplyTheme={handleApplyTheme}
                         onImportCues={handleImportCues}
+                        speakers={doc.speakers ?? []}
+                        selectedCue={selectedCueId === null ? undefined : cueById(doc, selectedCueId)}
+                        onCueSpeaker={(speakerId) =>
+                            selectedCueId !== null && handleSetSpeaker(selectedCueId, speakerId)
+                        }
+                        onCuePlacement={(placement) =>
+                            selectedCueId !== null && handleSetPlacement(selectedCueId, placement)
+                        }
                         segmentReadout={segmentReadout}
                         style={{ width: sizes.propertiesWidth }}
                         className="shrink-0"
@@ -836,6 +1037,21 @@ function EditorShell({ project }: { project: Project }) {
                 />
             )}
             {showExport && <ExportDialog projectId={project.id} onClose={() => setShowExport(false)} />}
+            {showSpeakers && (
+                <SpeakersDialog
+                    speakers={doc.speakers ?? defaultSpeakers()}
+                    onChange={handleSpeakersChange}
+                    onAssignCue={handleAssignCue}
+                    onAssignAll={handleAssignAll}
+                    selectedCueId={selectedCueId}
+                    onClose={() => setShowSpeakers(false)}
+                    diarizeStatus={diarizeStatus}
+                    suggestedCount={suggestedCount}
+                    onRunAuto={handleRunAuto}
+                    onCancelAuto={handleCancelAuto}
+                    onAcceptAll={handleAcceptSuggestions}
+                />
+            )}
             {showPalette && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
                     <div

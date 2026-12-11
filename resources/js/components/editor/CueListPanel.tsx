@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 
-import { intlLocale, useT } from '../../i18n';
+import { intlLocale, useT, type MessageKey } from '../../i18n';
 import { type Cue, duration } from '../../../../lib/subtitle';
-import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
+import type { Speaker } from '../../../../lib/subtitle';
+import { isCueStyleEmpty, type CuePlacement, type CueStyle } from '../../../../lib/style';
 import { btnDanger, btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { formatNumber } from '../../lib/format';
 import { timecode } from '../../../../lib/time';
@@ -10,8 +11,18 @@ import type { Fps } from '../../../../lib/time';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
+/** Placement quick-glyphs for the cue rows (labels live in i18n). */
+const placementIcons: Record<CuePlacement, string> = {
+    center: '⊙',
+    top: '⬆',
+    bottom: '⬇',
+    leftSmall: '◀',
+    rightSmall: '▶',
+};
+
 interface Props {
     cues: Cue[];
+    speakers: Speaker[];
     fps: Fps;
     playheadFrame: number;
     selectedCueId: number | null;
@@ -40,6 +51,7 @@ interface Props {
 
 export function CueListPanel({
     cues,
+    speakers,
     fps,
     playheadFrame,
     selectedCueId,
@@ -112,7 +124,9 @@ export function CueListPanel({
                 {cues.map((cue, index) => {
                     const active = cue.id === activeCueId;
                     const selectedRow = cue.id === selectedCueId;
-                    const hasBadges = overlapIds.has(cue.id) || !isCueStyleEmpty(cueStyles[cue.id]);
+                    const hasBadges =
+                        overlapIds.has(cue.id) || !isCueStyleEmpty(cueStyles[cue.id]) || cue.speakerSuggested === true;
+                    const speaker = speakers.find((candidate) => candidate.id === cue.speakerId);
                     return (
                         <div
                             key={cue.id}
@@ -122,6 +136,15 @@ export function CueListPanel({
                             {/* Badge layer sits outside the row button (buttons can't nest); the override badge clears on click. */}
                             {hasBadges && (
                                 <div className="pointer-events-none absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-1">
+                                    {cue.speakerSuggested === true && (
+                                        <span
+                                            data-cue-suggested={cue.id}
+                                            title={t('speakers.detect.badge')}
+                                            className="rounded-sm border border-sky-500/50 px-1 text-[9px] tracking-wide text-sky-600 uppercase dark:text-sky-400"
+                                        >
+                                            {t('speakers.detect.badge')}
+                                        </span>
+                                    )}
                                     {overlapIds.has(cue.id) && (
                                         <span
                                             title={t('cues.overlapBadge')}
@@ -174,9 +197,9 @@ export function CueListPanel({
                                             startEditing(cue.id, cue.text);
                                         }
                                     }}
-                                    className={`flex w-full gap-2 py-2 pl-3 text-left ${hasBadges ? 'pr-24' : 'pr-3'} ${
-                                        selectedRow ? 'text-ink' : 'text-muted hover:bg-surface'
-                                    }`}
+                                    className={`flex w-full gap-2 py-2 pl-3 text-left ${
+                                        cue.speakerSuggested === true ? 'pr-40' : hasBadges ? 'pr-24' : 'pr-3'
+                                    } ${selectedRow ? 'text-ink' : 'text-muted hover:bg-surface'}`}
                                 >
                                     <span className="w-5 shrink-0 text-xs tabular-nums">{index + 1}</span>
                                     <span className="min-w-0 flex-1">
@@ -188,6 +211,19 @@ export function CueListPanel({
                                             <span className="ml-2 text-muted/60">
                                                 {timecode(fps, cue.startFrame)}–{timecode(fps, cue.endFrame)}
                                             </span>
+                                            {speaker && (
+                                                <span className="ml-2" style={{ color: speaker.color }}>
+                                                    {speaker.name}
+                                                </span>
+                                            )}
+                                            {cue.placement && (
+                                                <span
+                                                    className="ml-1.5"
+                                                    title={t(`placement.${cue.placement}` as MessageKey)}
+                                                >
+                                                    {placementIcons[cue.placement]}
+                                                </span>
+                                            )}
                                         </span>
                                     </span>
                                 </button>

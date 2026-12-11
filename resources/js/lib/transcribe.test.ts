@@ -7,6 +7,8 @@ import {
     WHISPER_CHOICES,
     buildAcceptDoc,
     canRetryDownload,
+    clampThreshold,
+    defaultNoise,
     downloadCommand,
     downloadPhase,
     downloadPercent,
@@ -27,6 +29,7 @@ import {
     startBody,
     startEnabled,
     type DownloadProgress,
+    type NoiseSettings,
     type TranscribeStatus,
 } from './transcribe';
 
@@ -112,8 +115,12 @@ describe('language picker choices', () => {
     });
 
     it('builds the start request args from the picked model and language', () => {
-        expect(startBody('small', 'id')).toEqual({ model: 'small', language: 'id' });
-        expect(startBody('base', 'auto')).toEqual({ model: 'base', language: 'auto' });
+        expect(startBody('small', 'id', defaultNoise())).toEqual({ model: 'small', language: 'id', ...defaultNoise() });
+        expect(startBody('base', 'auto', defaultNoise())).toEqual({
+            model: 'base',
+            language: 'auto',
+            ...defaultNoise(),
+        });
     });
 
     it('maps the run language to a label key, falling back to auto', () => {
@@ -278,5 +285,32 @@ describe('model download state machine', () => {
     it('maps an empty state to idle', () => {
         expect(downloadPhase(null)).toBe('idle');
         expect(downloadPhase(undefined)).toBe('idle');
+    });
+});
+
+describe('noise settings', () => {
+    it('defaults to VAD on with whisper threshold defaults and denoise off', () => {
+        expect(defaultNoise()).toEqual({
+            vadEnabled: true,
+            vadThreshold: 0.5,
+            noSpeechThreshold: 0.6,
+            denoise: false,
+        });
+    });
+
+    it('carries every noise knob through the start body', () => {
+        const noise: NoiseSettings = {
+            vadEnabled: false,
+            vadThreshold: 0.25,
+            noSpeechThreshold: 0.8,
+            denoise: true,
+        };
+        expect(startBody('small', 'id', noise)).toEqual({ model: 'small', language: 'id', ...noise });
+    });
+
+    it('clamps slider values onto the 0..1 grid', () => {
+        expect(clampThreshold(-0.2)).toBe(0);
+        expect(clampThreshold(1.4)).toBe(1);
+        expect(clampThreshold(0.35)).toBe(0.35);
     });
 });

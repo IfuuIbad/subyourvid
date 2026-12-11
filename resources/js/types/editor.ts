@@ -1,3 +1,4 @@
+import type { CuePlacement } from '../../../lib/style';
 import type { Fps } from '../../../lib/time';
 
 export interface Cue {
@@ -5,6 +6,8 @@ export interface Cue {
     start: number;
     end: number;
     text: string;
+    speakerId?: number;
+    placement?: CuePlacement;
 }
 
 // Track-aware selection: a segment bar or a cue bar, never both.

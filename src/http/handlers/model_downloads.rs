@@ -37,10 +37,7 @@ pub async fn store(
 
 /// Cancel a running download: drop the partial file and mark the state so the
 /// job stops at its next tick.
-pub async fn destroy(
-    Params(model): Params<WhisperModel>,
-    config: Section<Whisper>,
-) -> laravel::Result<Json<Value>> {
+pub async fn destroy(Params(model): Params<WhisperModel>, config: Section<Whisper>) -> laravel::Result<Json<Value>> {
     model_download::remove_partial(&config, model).await;
     model_download::save(&config, model, &DownloadStatus::cancelled()).await?;
     Ok(Json(json!({ "model": model.as_str(), "state": "cancelled" })))

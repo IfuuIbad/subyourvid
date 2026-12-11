@@ -120,6 +120,35 @@ pub fn partial_path(config: &Whisper, model: WhisperModel) -> PathBuf {
     Path::new(&config.models_dir).join(format!("{}.part", model.file_name()))
 }
 
+/// The small silero VAD model whisper-cli loads with `--vad-model`, as
+/// published by whisper.cpp's `models/download-vad-model.sh`.
+pub const VAD_MODEL_FILE: &str = "ggml-silero-v5.1.2.bin";
+
+pub fn vad_model_path(config: &Whisper) -> PathBuf {
+    Path::new(&config.models_dir).join(VAD_MODEL_FILE)
+}
+
+/// Fetches the silero VAD model when missing so a VAD-enabled transcribe run
+/// never has to manage it (tiny download, same partial-file safety as models).
+pub async fn ensure_vad_model(config: &Whisper) -> Result<PathBuf, DownloadError> {
+    let target = vad_model_path(config);
+    if target.exists() {
+        return Ok(target);
+    }
+    std::fs::create_dir_all(&config.models_dir)?;
+    let part = Path::new(&config.models_dir).join(format!("{VAD_MODEL_FILE}.part"));
+    let cancelled = AtomicBool::new(false);
+    // progress updates are dropped: the job reports transcription progress only
+    let (updates, _drops) = tokio::sync::mpsc::unbounded_channel();
+    match fetch_file(&config.vad_model_url, &part, &target, &cancelled, updates).await {
+        Ok(_) => Ok(target),
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            Err(error)
+        }
+    }
+}
+
 fn status_path(config: &Whisper, model: WhisperModel) -> String {
     format!(
         "{}/{}.downloading.json",
@@ -181,13 +210,32 @@ async fn fetch(
     updates: UnboundedSender<(u64, u64)>,
 ) -> Result<u64, DownloadError> {
     let url = format!("{}/{}", config.model_base_url.trim_end_matches('/'), model.file_name());
-    let response = client::get(url).ensure_successful().stream().await?;
+    fetch_file(
+        &url,
+        &partial_path(config, model),
+        &target_path(config, model),
+        cancelled,
+        updates,
+    )
+    .await
+}
+
+/// Streams `url` into `part` and renames it onto `target` on success, reporting
+/// `(bytes_downloaded, bytes_total)` per chunk over `updates` and aborting as
+/// soon as `cancelled` flips. Leaves cleanup of `part` to the caller.
+pub async fn fetch_file(
+    url: &str,
+    part: &Path,
+    target: &Path,
+    cancelled: &AtomicBool,
+    updates: UnboundedSender<(u64, u64)>,
+) -> Result<u64, DownloadError> {
+    let response = client::get(url.to_string()).ensure_successful().stream().await?;
     let total = response
         .header("content-length")
         .and_then(|length| length.parse::<u64>().ok())
         .unwrap_or(1);
-    let part = partial_path(config, model);
-    let mut file = tokio::fs::File::create(&part).await?;
+    let mut file = tokio::fs::File::create(part).await?;
     let mut downloaded = 0u64;
     let mut chunks = response.chunks();
     while let Some(chunk) = chunks.try_next().await? {
@@ -200,7 +248,7 @@ async fn fetch(
     }
     file.flush().await?;
     drop(file);
-    tokio::fs::rename(&part, target_path(config, model)).await?;
+    tokio::fs::rename(part, target).await?;
     Ok(downloaded)
 }
 
@@ -232,8 +280,10 @@ mod tests {
             serde_json::to_string(&DownloadStatus::downloading()).unwrap(),
             r#"{"state":"downloading","bytesDownloaded":0,"bytesTotal":0,"bytesPerSecond":0}"#
         );
-        assert!(serde_json::to_string(&DownloadStatus::failed("boom"))
-            .unwrap()
-            .contains(r#""error":"boom""#));
+        assert!(
+            serde_json::to_string(&DownloadStatus::failed("boom"))
+                .unwrap()
+                .contains(r#""error":"boom""#)
+        );
     }
 }

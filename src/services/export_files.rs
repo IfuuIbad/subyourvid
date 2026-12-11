@@ -110,7 +110,10 @@ mod tests {
     /// they re-import into the same cues. Keep the files byte-identical.
     #[test]
     fn to_srt_matches_the_golden_fixture_file() {
-        assert_eq!(to_srt(&golden_document()), include_str!("../../tests/fixtures/golden.srt"));
+        assert_eq!(
+            to_srt(&golden_document()),
+            include_str!("../../tests/fixtures/golden.srt")
+        );
     }
 
     #[test]

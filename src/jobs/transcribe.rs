@@ -9,7 +9,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use crate::config::services::Whisper;
 use crate::http::handlers::project_subtitles::{save_document, subtitle_path};
 use crate::models::Project;
-use crate::services::whisper::{self, WhisperError, WhisperLanguage, WhisperModel};
+use crate::services::whisper::{WhisperError, WhisperLanguage, WhisperModel};
+use crate::services::{model_download, whisper};
 use crate::support::subtitle::frame::Fps;
 use crate::support::transcription::{self, TranscriptionPhase, TranscriptionState, TranscriptionStatus};
 
@@ -78,7 +79,12 @@ async fn run(
     .ok_or(WhisperError::InvalidFrameRate)?;
     let work_dir = Path::new("storage/app/projects").join(project.id.to_string());
     let wav = work_dir.join("audio.wav");
-    whisper::extract_wav(Path::new(&project.video_path), &wav).await?;
+    let noise = project.noise_settings();
+    whisper::extract_wav(Path::new(&project.video_path), &wav, noise.denoise).await?;
+    // VAD needs the small silero model; fetch it inline when missing (2 MB, fast).
+    if noise.vad_enabled {
+        model_download::ensure_vad_model(config).await?;
+    }
     save_phase(
         project.id,
         model,
@@ -91,7 +97,7 @@ async fn run(
     // them; both futures end together when the whisper run closes the channel.
     let (percents, updates) = unbounded_channel();
     let (segments, written) = tokio::join!(
-        whisper::transcribe(config, model, language, &wav, &fps, percents),
+        whisper::transcribe(config, model, language, &wav, &fps, &noise, percents),
         save_progress(updates, project.id, model, language),
     );
     let segments = segments?;

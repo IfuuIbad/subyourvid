@@ -6,7 +6,7 @@
 // right, and reorder never touches cues (text follows its position on screen,
 // not source time).
 
-import { type Cue, cutRange } from './subtitle';
+import { type Cue, type Speaker, cutRange } from './subtitle';
 import { defaultTextStyle, type TextStyle } from './style';
 import { type Edge, type Timeline, defaultFrom, deleteSegment, reorder, splitAt, trimEdge } from './timeline';
 
@@ -15,6 +15,8 @@ export interface EditorDoc {
     cues: Cue[];
     /** Base (theme) style; lives on the doc so undo snapshots cover theme batches. */
     baseStyle: TextStyle;
+    /** Document-level speaker rows; absent = the legacy single cue track. */
+    speakers?: Speaker[];
 }
 
 export interface OutputRange {
@@ -26,11 +28,13 @@ export function createDoc(
     durationFrames: number,
     cues: Cue[] = [],
     baseStyle: TextStyle = defaultTextStyle(),
+    speakers?: Speaker[],
 ): EditorDoc {
     return {
         timeline: defaultFrom(durationFrames),
         cues: cues.map((cue) => ({ ...cue })),
         baseStyle: { ...baseStyle },
+        speakers: speakers?.map((speaker) => ({ ...speaker })),
     };
 }
 
@@ -134,5 +138,6 @@ function cloneDoc(doc: EditorDoc): EditorDoc {
         },
         cues: doc.cues.map((cue) => ({ ...cue })),
         baseStyle: { ...doc.baseStyle },
+        speakers: doc.speakers?.map((speaker) => ({ ...speaker })),
     };
 }

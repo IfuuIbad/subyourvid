@@ -5,14 +5,19 @@ use serde_json::{Value, json};
 
 use crate::jobs::Transcribe;
 use crate::models::Project;
-use crate::services::whisper::{WhisperLanguage, WhisperModel};
+use crate::services::whisper::{NoiseSettings, WhisperLanguage, WhisperModel};
 use crate::support::transcription::{self, TranscriptionState, TranscriptionStatus};
 
 #[laravel::input]
+#[serde(rename_all = "camelCase")]
 #[validate(anyone)]
 pub struct TranscribeProject {
     model: Option<String>,
     language: Option<String>,
+    vad_enabled: Option<bool>,
+    vad_threshold: Option<f64>,
+    no_speech_threshold: Option<f64>,
+    denoise: Option<bool>,
 }
 
 /// Queue a transcription run for the project.
@@ -34,10 +39,30 @@ pub async fn store(
         },
         None => project.whisper_language.unwrap_or_default(),
     };
+    for (field, value) in [
+        ("vadThreshold", input.vad_threshold),
+        ("noSpeechThreshold", input.no_speech_threshold),
+    ] {
+        if value.is_some_and(|value| !(0.0..=1.0).contains(&value)) {
+            invalid!(field => format!("{field} must be between 0 and 1"));
+        }
+    }
+    // missing noise fields keep the project's saved values, like model/language
+    let saved = project.noise_settings();
+    let noise = NoiseSettings {
+        vad_enabled: input.vad_enabled.unwrap_or(saved.vad_enabled),
+        vad_threshold: input.vad_threshold.unwrap_or(saved.vad_threshold),
+        no_speech_threshold: input.no_speech_threshold.unwrap_or(saved.no_speech_threshold),
+        denoise: input.denoise.unwrap_or(saved.denoise),
+    };
     let mut project = project;
     update!(project {
         whisper_model: model,
-        whisper_language: Some(language)
+        whisper_language: Some(language),
+        vad_enabled: noise.vad_enabled,
+        vad_threshold: noise.vad_threshold,
+        no_speech_threshold: noise.no_speech_threshold,
+        denoise: noise.denoise
     })
     .await?;
     transcription::save(
@@ -54,7 +79,7 @@ pub async fn store(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        Json(json!({ "jobId": job_id, "model": model.as_str(), "language": language.as_str() })),
+        Json(json!({ "jobId": job_id, "model": model.as_str(), "language": language.as_str(), "noise": noise })),
     ))
 }
 
