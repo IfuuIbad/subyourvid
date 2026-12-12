@@ -8,7 +8,15 @@ export default defineConfig({
     lint: {
         // QA probe scripts under docs/qa/probes are throwaway evidence artifacts
         // (puppeteer-style checks), not shipped code — excluded from product lint.
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**', 'docs/qa/probes/**'],
+        ignorePatterns: [
+            'public/**',
+            'bootstrap/ssr/**',
+            'storage/**',
+            'target/**',
+            'dist/**',
+            'docs/qa/probes/**',
+            'scripts/e2e/**',
+        ],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {

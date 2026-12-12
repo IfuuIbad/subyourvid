@@ -452,4 +452,36 @@ export const en = {
     'import.error.prproj.root': 'Not a Premiere project XML: found <{found}>, expected <PremiereData>.',
     'import.error.prproj.captions':
         'No caption/text clips found ({items} clip items) — expected text clips with <TextChars> and <InPoint>/<OutPoint> timing.',
+
+    // Guided tour
+    'tour.step.upload.title': 'Upload a video',
+    'tour.step.upload.body': 'Drop a video file here, or open an existing project.',
+    'tour.step.autosubtitle.title': 'Auto-subtitle',
+    'tour.step.autosubtitle.body': 'Pick the language, model and settings, then start transcription.',
+    'tour.step.cues.title': 'Review the cues',
+    'tour.step.cues.body': 'Check the generated text, then accept the ones you want to keep.',
+    'tour.step.speakers.title': 'Speakers',
+    'tour.step.speakers.body': 'Open this menu to label speakers, or let auto-detect suggest them.',
+    'tour.step.edit.title': 'Edit a cue',
+    'tour.step.edit.body': 'Right-click for actions, or drag a cue to a speaker row to reassign it.',
+    'tour.step.style.title': 'Style',
+    'tour.step.style.body': 'Switch between item, speaker and all scope, then add effects.',
+    'tour.step.export.title': 'Export',
+    'tour.step.export.body': 'Export your subtitles, or burn them into the video — layout fits your source.',
+    'tour.step.shortcuts.title': 'Shortcuts',
+    'tour.step.shortcuts.body': 'Press ? for all shortcuts, or Ctrl+K for the command palette.',
+    'tour.next': 'Next',
+    'tour.back': 'Back',
+    'tour.skip': 'Skip',
+    'tour.finish': 'Done',
+    'tour.start': 'Start tour',
+    'tour.progress': 'Step {current} of {total}',
+
+    // Welcome splash (first run, before the dashboard)
+    'welcome.tagline': 'Automatic subtitles, edit, and burn-in — local on your computer.',
+    'welcome.uploadFirst': 'Upload your first video',
+    'welcome.startTour': 'Run a quick tour',
+    'welcome.openLast': 'Open last project',
+    'welcome.show': 'Show welcome',
+    'header.menu': 'Menu',
 };

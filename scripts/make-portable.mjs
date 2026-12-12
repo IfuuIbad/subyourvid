@@ -1,0 +1,214 @@
+// Packages a zero-checkout Windows build: a release binary plus the public/
+// assets and view template it reads at runtime, a `start.bat` that creates a
+// per-machine data directory under %LOCALAPPDATA% on first run (so the
+// install folder itself can be read-only), and a zip + SHA256 for the result.
+//
+// Run: npm run make:portable
+// Output: dist/SubYourVid-win64/ and dist/SubYourVid-win64.zip (+ .sha256)
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const ROOT = process.cwd();
+const DIST = path.join(ROOT, 'dist');
+const APP_DIR = path.join(DIST, 'SubYourVid-win64');
+const ZIP_PATH = path.join(DIST, 'SubYourVid-win64.zip');
+
+function run(command, args) {
+    console.log(`\n$ ${command} ${args.join(' ')}`);
+    const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', shell: true });
+    if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
+}
+
+const ENV_EXAMPLE = `APP_NAME=SubYourVid
+APP_ENV=production
+APP_KEY=
+APP_DEBUG=false
+APP_URL=http://127.0.0.1:8000
+
+LOG_CHANNEL=stderr
+LOG_LEVEL=info
+
+DB_CONNECTION=sqlite
+DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal
+
+SERVER_HOST=127.0.0.1
+SERVER_PORT=8000
+
+SESSION_DRIVER=database
+SESSION_LIFETIME=120
+SESSION_ENCRYPT=false
+SESSION_CONNECTION=
+SESSION_TABLE=sessions
+
+CACHE_STORE=database
+DB_CACHE_CONNECTION=
+DB_CACHE_TABLE=cache
+DB_CACHE_LOCK_CONNECTION=
+DB_CACHE_LOCK_TABLE=cache_locks
+
+QUEUE_CONNECTION=database
+DB_QUEUE_CONNECTION=
+DB_QUEUE_TABLE=jobs
+DB_QUEUE=default
+DB_QUEUE_FAILED_CONNECTION=
+DB_QUEUE_FAILED_TABLE=failed_jobs
+
+BCRYPT_ROUNDS=12
+
+BROADCAST_CONNECTION=log
+
+FILESYSTEM_DISK=local
+
+MAIL_MAILER=log
+MAIL_FROM_ADDRESS=hello@example.com
+MAIL_FROM_NAME="\${APP_NAME}"
+
+WHISPER_CPP_BIN=bin/whisper-cli.exe
+WHISPER_MODELS_DIR=storage/app/models
+
+INERTIA_SSR=false
+`;
+
+// `app:bootstrap` overwrites DATABASE_URL/WHISPER_CPP_BIN with absolute paths
+// on first run (see src/console/bootstrap.rs); `key:generate` only runs once,
+// guarded by `.env`'s absence, so re-running start.bat never touches an
+// existing key or database.
+const START_BAT = `@echo off
+setlocal
+
+set "INSTALL_DIR=%~dp0"
+if not defined SUBYOURVID_DATA_DIR set "SUBYOURVID_DATA_DIR=%LOCALAPPDATA%\\SubYourVid"
+set "DATA_DIR=%SUBYOURVID_DATA_DIR%"
+set "EXE=%INSTALL_DIR%subyourvid.exe"
+
+if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
+
+robocopy "%INSTALL_DIR%public" "%DATA_DIR%\\public" /E /NFL /NDL /NJH /NJS /NP >nul
+if %errorlevel% geq 8 goto :error
+robocopy "%INSTALL_DIR%resources" "%DATA_DIR%\\resources" /E /NFL /NDL /NJH /NJS /NP >nul
+if %errorlevel% geq 8 goto :error
+copy /Y "%INSTALL_DIR%.env.example" "%DATA_DIR%\\.env.example" >nul
+
+cd /d "%DATA_DIR%"
+
+if not exist "%DATA_DIR%\\.env" (
+    echo Setting up SubYourVid for the first time...
+    "%EXE%" key:generate
+    if errorlevel 1 goto :error
+)
+
+"%EXE%" app:bootstrap
+if errorlevel 1 goto :error
+
+"%EXE%" migrate --force
+if errorlevel 1 goto :error
+
+set "PATH=%DATA_DIR%\\bin;%PATH%"
+
+start "SubYourVid - server" "%EXE%"
+start "SubYourVid - queue worker" "%EXE%" queue:work
+
+echo Waiting for SubYourVid to start...
+timeout /t 3 /nobreak >nul
+
+start "" "http://127.0.0.1:8000"
+
+echo.
+echo SubYourVid is running at http://127.0.0.1:8000
+echo Close the two console windows above to stop it.
+endlocal
+exit /b 0
+
+:error
+echo.
+echo Terjadi masalah saat menyiapkan SubYourVid. Lihat pesan di atas.
+pause
+exit /b 1
+`;
+
+const README_USER = `SubYourVid - Baca Dulu
+======================
+
+Cara menjalankan:
+1. Ekstrak folder ini ke mana saja (Desktop, Downloads, dll).
+2. Klik dua kali "start.bat".
+3. Tunggu beberapa saat. Jendela browser akan terbuka otomatis ke SubYourVid.
+
+Yang terjadi di belakang layar (sekali saja, saat pertama kali dijalankan):
+- SubYourVid membuat folder data pribadi di %LOCALAPPDATA%\\SubYourVid
+  (database, video yang diunggah, dan model AI disimpan di sana, bukan di
+  folder ini, jadi folder ini aman untuk dipindah atau diperbarui).
+- SubYourVid mengunduh dua program pendukung yang diperlukan untuk transkrip
+  dan ekspor video: ffmpeg dan whisper-cli (sekitar 200 MB total). Unduhan ini
+  butuh koneksi internet dan hanya terjadi sekali.
+
+Menjalankan lagi:
+- Klik dua kali "start.bat" lagi. Kali ini akan jauh lebih cepat karena semua
+  sudah terpasang.
+
+Menutup aplikasi:
+- Tutup kedua jendela hitam (command prompt) yang terbuka saat start.bat
+  berjalan. Menutup tab browser saja tidak menghentikan aplikasinya.
+
+Butuh bantuan?
+- Jika start.bat menampilkan pesan error, catat pesannya dan laporkan ke tim
+  pengembang beserta isi file di %LOCALAPPDATA%\\SubYourVid\\storage\\logs.
+`;
+
+async function copyIfExists(from, to) {
+    if (!existsSync(from)) return;
+    await fs.cp(from, to, { recursive: true });
+}
+
+async function sha256(filePath) {
+    const hash = createHash('sha256');
+    await new Promise((resolve, reject) => {
+        const stream = createReadStream(filePath);
+        stream.on('data', (chunk) => hash.update(chunk));
+        stream.on('end', resolve);
+        stream.on('error', reject);
+    });
+    return hash.digest('hex');
+}
+
+async function main() {
+    run('cargo', ['build', '--release']);
+    run('npm', ['run', 'build']);
+
+    await fs.rm(APP_DIR, { recursive: true, force: true });
+    await fs.mkdir(APP_DIR, { recursive: true });
+
+    await fs.copyFile(path.join(ROOT, 'target', 'release', 'subyourvid.exe'), path.join(APP_DIR, 'subyourvid.exe'));
+    await copyIfExists(path.join(ROOT, 'public'), path.join(APP_DIR, 'public'));
+    await fs.mkdir(path.join(APP_DIR, 'resources', 'views'), { recursive: true });
+    await fs.copyFile(
+        path.join(ROOT, 'resources', 'views', 'app.html'),
+        path.join(APP_DIR, 'resources', 'views', 'app.html'),
+    );
+
+    await fs.writeFile(path.join(APP_DIR, '.env.example'), ENV_EXAMPLE);
+    await fs.writeFile(path.join(APP_DIR, 'start.bat'), START_BAT);
+    await fs.writeFile(path.join(APP_DIR, 'README-USER.txt'), README_USER);
+
+    await fs.rm(ZIP_PATH, { force: true });
+    run('powershell', [
+        '-NoProfile',
+        '-Command',
+        `Compress-Archive -Path '${APP_DIR}\\*' -DestinationPath '${ZIP_PATH}' -Force`,
+    ]);
+
+    const digest = await sha256(ZIP_PATH);
+    await fs.writeFile(`${ZIP_PATH}.sha256`, `${digest}  SubYourVid-win64.zip\n`);
+
+    console.log(`\nPackaged: ${APP_DIR}`);
+    console.log(`Zipped:   ${ZIP_PATH}`);
+    console.log(`SHA256:   ${digest}`);
+}
+
+main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

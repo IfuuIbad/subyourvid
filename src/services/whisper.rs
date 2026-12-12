@@ -660,6 +660,22 @@ mod tests {
         assert!(!args.iter().any(|arg| arg.starts_with("afftdn")));
     }
 
+    /// `ffmpeg` runs via `Command::args`, never a shell, so a path with shell metacharacters
+    /// (from a hostile upload's client filename, which flows into the video path) must reach the
+    /// child process as one literal argument rather than being interpreted.
+    #[test]
+    fn hostile_video_path_characters_pass_through_as_one_literal_argument() {
+        let hostile = Path::new("storage/app/videos/1/$(rm -rf /);`id`;clip'\".mp4");
+        let args = extract_args(hostile, Path::new("audio.wav"), false);
+
+        let count = args
+            .iter()
+            .filter(|arg| arg.to_string_lossy().contains("rm -rf"))
+            .count();
+        assert_eq!(count, 1, "the hostile path must appear as exactly one literal argument");
+        assert!(args.iter().any(|arg| arg == hostile.as_os_str()));
+    }
+
     // Trimmed copy of whisper-cli v1.7 stderr while decoding: progress lines are
     // `\r`-padded and mix integer and decimal percents.
     const PROGRESS_STDERR: &str = "\

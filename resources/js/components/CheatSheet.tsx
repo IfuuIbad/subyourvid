@@ -4,9 +4,10 @@ import { keymapGroups } from '../lib/keymap';
 interface Props {
     open: boolean;
     onClose: () => void;
+    onStartTour?: () => void;
 }
 
-export function CheatSheet({ open, onClose }: Props) {
+export function CheatSheet({ open, onClose, onStartTour }: Props) {
     const t = useT();
     if (!open) return null;
 
@@ -27,6 +28,16 @@ export function CheatSheet({ open, onClose }: Props) {
                     <h3 className="text-xs font-medium tracking-wide text-accent uppercase">{t('hint.title')}</h3>
                     <p className="mt-1 text-xs text-muted">{t('hint.steps')}</p>
                     <p className="text-xs text-muted">{t('hint.shortcuts')}</p>
+                    {onStartTour && (
+                        <button
+                            type="button"
+                            data-tour-start
+                            onClick={onStartTour}
+                            className="mt-2 rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                        >
+                            {t('tour.start')}
+                        </button>
+                    )}
                 </div>
                 <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
                     {keymapGroups.map(({ group, shortcuts }) => (

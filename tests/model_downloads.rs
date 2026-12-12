@@ -157,6 +157,14 @@ async fn listing_models_reports_every_model_with_its_install_state(app: Applicat
 
     // Unknown model names never reach the handler.
     app.post("/api/models/huge/download").await.assert_status(404);
+    // A path-traversal-shaped `{model}` is just another unknown enum value: still 404, not a
+    // filesystem escape, because `target_path` only ever joins `model.file_name()`'s fixed string.
+    app.post("/api/models/..%2f..%2fetc%2fpasswd/download")
+        .await
+        .assert_status(404);
+    app.delete("/api/models/..%2f..%2fetc%2fpasswd/download")
+        .await
+        .assert_status(404);
     cleanup(WhisperModel::Medium);
     Ok(())
 }

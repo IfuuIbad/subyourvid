@@ -457,11 +457,10 @@ fn segmented_events(
 
         let t0 = frame_ms(fps, f0);
         let o0 = fade_opacity(f64::from(t0), f64::from(cue_ms), in_ms, out_ms);
-        let text;
-        if typewriter {
+        let text = if typewriter {
             // Word visibility doubles as the fade carrier: per-word \alpha is
             // static per segment, so opacity steps on frame edges.
-            text = typewriter_text(&cue.text, trans, f0, out_start, o0);
+            typewriter_text(&cue.text, trans, f0, out_start, o0)
         } else {
             // \fad would restart per segment, so the linear fade is re-timed as a
             // piecewise \t(\alpha) ramp — exact for a linear opacity curve.
@@ -475,8 +474,8 @@ fn segmented_events(
                     ass_alpha(o1),
                 ));
             }
-            text = escape_text(&cue.text);
-        }
+            escape_text(&cue.text)
+        };
         tags.push_str(blur_tag);
 
         events.push(CueEvent {

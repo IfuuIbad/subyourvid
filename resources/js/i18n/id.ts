@@ -455,4 +455,37 @@ export const id: typeof en = {
     'import.error.prproj.root': 'Bukan XML proyek Premiere: ditemukan <{found}>, diharapkan <PremiereData>.',
     'import.error.prproj.captions':
         'Klip teks/kaption tidak ditemukan ({items} klip) — diharapkan klip teks dengan <TextChars> dan waktu <InPoint>/<OutPoint>.',
+
+    // Tur berpemandu
+    'tour.step.upload.title': 'Unggah video',
+    'tour.step.upload.body': 'Jatuhkan berkas video di sini, atau buka proyek yang sudah ada.',
+    'tour.step.autosubtitle.title': 'Subjudul otomatis',
+    'tour.step.autosubtitle.body': 'Pilih bahasa, model, dan pengaturan, lalu mulai transkripsi.',
+    'tour.step.cues.title': 'Tinjau subjudul',
+    'tour.step.cues.body': 'Periksa teks yang dihasilkan, lalu terima yang ingin disimpan.',
+    'tour.step.speakers.title': 'Pembicara',
+    'tour.step.speakers.body':
+        'Buka menu ini untuk memberi label pembicara, atau biarkan deteksi otomatis menyarankannya.',
+    'tour.step.edit.title': 'Edit subjudul',
+    'tour.step.edit.body': 'Klik kanan untuk aksi, atau seret subjudul ke baris pembicara untuk memindahkannya.',
+    'tour.step.style.title': 'Gaya',
+    'tour.step.style.body': 'Beralih di antara lingkup item, pembicara, dan semua, lalu tambahkan efek.',
+    'tour.step.export.title': 'Ekspor',
+    'tour.step.export.body': 'Ekspor subjudul, atau bakar ke dalam video — tata letak mengikuti sumbermu.',
+    'tour.step.shortcuts.title': 'Pintasan',
+    'tour.step.shortcuts.body': 'Tekan ? untuk semua pintasan, atau Ctrl+K untuk palet perintah.',
+    'tour.next': 'Lanjut',
+    'tour.back': 'Kembali',
+    'tour.skip': 'Lewati',
+    'tour.finish': 'Selesai',
+    'tour.start': 'Mulai tur',
+    'tour.progress': 'Langkah {current} dari {total}',
+
+    // Splash selamat datang (pertama kali, sebelum dashboard)
+    'welcome.tagline': 'Subtitle otomatis, edit, dan burn-in — lokal di komputermu.',
+    'welcome.uploadFirst': 'Upload video pertama',
+    'welcome.startTour': 'Jalankan tur singkat',
+    'welcome.openLast': 'Buka project terakhir',
+    'welcome.show': 'Tampilkan welcome',
+    'header.menu': 'Menu',
 };

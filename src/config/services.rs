@@ -31,6 +31,26 @@ pub struct Whisper {
     pub vad_model_url: String,
 }
 
+/// Prebuilt Windows binaries the packaged desktop build fetches on first run
+/// (`app:bootstrap`), since neither ships inside the installer.
+#[derive(Debug, Clone, Section)]
+pub struct RuntimeDeps {
+    /// FFmpeg-Builds' rolling "latest" Windows x64 GPL static build.
+    #[env(
+        "FFMPEG_DOWNLOAD_URL",
+        default = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+    )]
+    pub ffmpeg_url: String,
+    /// whisper.cpp's `b5907` CI build (plain Windows x64 CPU binaries); GitHub
+    /// Releases stopped attaching Windows assets to tagged releases, so this
+    /// pins a known-good nightly build tag instead.
+    #[env(
+        "WHISPER_CLI_DOWNLOAD_URL",
+        default = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+    )]
+    pub whisper_cli_url: String,
+}
+
 /// Local speaker-diarization engine (CAM++ ONNX embeddings; see
 /// docs/diarization-spike.md). The embedding model lives beside the whisper
 /// ggml models in `WHISPER_MODELS_DIR` and is fetched on first auto-detect run.

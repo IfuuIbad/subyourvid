@@ -18,4 +18,11 @@ describe('<CheatSheet>', () => {
         expect(html).toContain('1 — Upload a video · 2 — Auto-subtitle · 3 — Export');
         expect(html).toContain('Press ? for keyboard shortcuts');
     });
+
+    it('offers to start the tour only when a handler is given', () => {
+        expect(renderToString(<CheatSheet open onClose={() => {}} />)).not.toContain('data-tour-start');
+        const html = renderToString(<CheatSheet open onClose={() => {}} onStartTour={() => {}} />);
+        expect(html).toContain('data-tour-start');
+        expect(html).toContain('Start tour');
+    });
 });
