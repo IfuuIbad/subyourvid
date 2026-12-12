@@ -12,7 +12,9 @@
         "types:check": "tsc --noEmit",
         "test": "vp test",
         "check": "vp check",
-        "check:fix": "vp check --fix"
+        "check:fix": "vp check --fix",
+        "e2e": "node scripts/e2e/run.mjs",
+        "make:portable": "node scripts/make-portable.mjs"
     },
     "dependencies": {
         "@inertiajs/react": "^3.8.0",

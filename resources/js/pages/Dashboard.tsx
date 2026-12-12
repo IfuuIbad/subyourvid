@@ -3,10 +3,14 @@ import { Head, Link, router } from '@inertiajs/react';
 
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { TourOverlay } from '../components/TourOverlay';
+import { WelcomeSplash } from '../components/WelcomeSplash';
 import { intlLocale, useT } from '../i18n';
+import { btnGhost, btnSecondary } from '../lib/buttons';
 import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { loadProjects } from '../lib/projectApi';
+import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
 import type { Project } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
 
@@ -38,6 +42,7 @@ function UploadDropzone() {
                 setFailStatus(request.status);
                 return;
             }
+            flagProjectJustCreated();
             router.visit(`/editor?project=${created.id}`);
         };
         request.onerror = () => {
@@ -53,6 +58,7 @@ function UploadDropzone() {
     return (
         <div className="space-y-2">
             <label
+                data-tour="dropzone"
                 className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-6 py-10 text-center transition-colors ${
                     dragging ? 'border-accent bg-accent/5' : 'border-line hover:border-muted'
                 }`}
@@ -71,6 +77,7 @@ function UploadDropzone() {
                 <input
                     type="file"
                     accept="video/*"
+                    data-upload-input
                     className="sr-only"
                     onChange={(event) => {
                         const file = event.target.files?.[0];
@@ -138,11 +145,57 @@ export function ProjectThumbnail({ project }: { project: Project }) {
     );
 }
 
+/** "⋯" header menu: currently a single re-trigger entry for the welcome splash. */
+function HeaderMenu({ onShowWelcome }: { onShowWelcome: () => void }) {
+    const t = useT();
+    const [open, setOpen] = useState(false);
+
+    return (
+        <div className="relative">
+            <button
+                type="button"
+                data-header-menu
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen((current) => !current)}
+                className={btnGhost}
+            >
+                {t('header.menu')}
+            </button>
+            {open && (
+                <div
+                    role="menu"
+                    className="absolute right-0 z-10 mt-1 min-w-max rounded-md border border-line bg-panel p-1 shadow-lg"
+                >
+                    <button
+                        type="button"
+                        role="menuitem"
+                        data-welcome-show
+                        onClick={() => {
+                            setOpen(false);
+                            onShowWelcome();
+                        }}
+                        className="block w-full rounded-sm px-2 py-1 text-left text-xs text-ink hover:bg-surface"
+                    >
+                        {t('welcome.show')}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function Dashboard() {
     const t = useT();
     const [projects, setProjects] = useState<Project[]>([]);
     const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
     const [reloadTick, setReloadTick] = useState(0);
+    const [showWelcome, setShowWelcome] = useState(false);
+    const [showTour, setShowTour] = useState(false);
+
+    useEffect(() => {
+        if (!isWelcomeSeen()) setShowWelcome(true);
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -175,6 +228,7 @@ export default function Dashboard() {
                     <div className="flex items-center gap-2">
                         <LanguageToggle />
                         <ThemeToggle />
+                        <HeaderMenu onShowWelcome={() => setShowWelcome(true)} />
                     </div>
                 </header>
 
@@ -220,6 +274,17 @@ export default function Dashboard() {
                         <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
                             <p className="text-sm font-medium text-ink">{t('dashboard.emptyTitle')}</p>
                             <p className="mt-1 text-xs text-muted">{t('dashboard.emptyHint')}</p>
+                            <button
+                                type="button"
+                                data-tour-start
+                                onClick={() => {
+                                    clearTourStep();
+                                    setShowTour(true);
+                                }}
+                                className={`mt-3 ${btnSecondary}`}
+                            >
+                                {t('tour.start')}
+                            </button>
                         </div>
                     )}
 
@@ -246,6 +311,33 @@ export default function Dashboard() {
                     )}
                 </main>
             </div>
+
+            {showWelcome && (
+                <WelcomeSplash
+                    hasProject={projects.length > 0}
+                    onUpload={() => {
+                        markWelcomeSeen();
+                        setShowWelcome(false);
+                        document.querySelector<HTMLInputElement>('[data-upload-input]')?.click();
+                    }}
+                    onStartTour={() => {
+                        markWelcomeSeen();
+                        setShowWelcome(false);
+                        clearTourStep();
+                        setShowTour(true);
+                    }}
+                    onOpenLast={() => {
+                        markWelcomeSeen();
+                        setShowWelcome(false);
+                        if (projects[0]) router.visit(`/editor?project=${projects[0].id}`);
+                    }}
+                    onSkip={() => {
+                        markWelcomeSeen();
+                        setShowWelcome(false);
+                    }}
+                />
+            )}
+            {showTour && <TourOverlay onClose={() => setShowTour(false)} />}
         </>
     );
 }

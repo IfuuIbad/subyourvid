@@ -1,3 +1,4 @@
+mod bootstrap;
 #[cfg(feature = "diarization")]
 mod diarize;
 mod inspire;

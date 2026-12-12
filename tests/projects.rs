@@ -44,6 +44,56 @@ async fn uploading_a_non_video_is_rejected_with_422(app: Application) -> laravel
     Ok(())
 }
 
+/// The `mimes` rule sniffs real content (see `laravel-rust-http`'s `UploadedFile::extension`),
+/// not the client-supplied filename, so simply renaming a non-video file to `.mp4` must not
+/// bypass validation.
+#[laravel::test]
+async fn a_non_video_renamed_with_an_mp4_extension_is_still_rejected(app: Application) -> laravel::Result<()> {
+    app.post("/api/projects")
+        .attach("video", Attachment::from_data(b"not a video".to_vec(), "clip.mp4"))
+        .await
+        .assert_status(422);
+    Ok(())
+}
+
+/// A hostile client filename (path-traversal segments, shell metacharacters) must never affect
+/// where the upload lands: `store` always derives `video_path` from the project's own numeric id.
+#[laravel::test]
+async fn a_hostile_client_filename_does_not_escape_the_storage_directory(app: Application) -> laravel::Result<()> {
+    let bytes = fixture_mp4(
+        "syv_fixture_hostile_filename.mp4",
+        "testsrc=duration=1:size=320x240:rate=30",
+    );
+
+    let created = app
+        .post("/api/projects")
+        .attach(
+            "video",
+            Attachment::from_data(bytes, "../../../../../../../../tmp/syv_hostile_traversal_marker.mp4"),
+        )
+        .await
+        .assert_status(201)
+        .json();
+    let id = created["id"].as_u64().unwrap();
+
+    let project = Project::find_or_fail(id).await?;
+    assert_eq!(project.video_path, format!("storage/app/videos/{id}/source.mp4"));
+    assert!(std::path::Path::new(&project.video_path).exists());
+    Ok(())
+}
+
+/// A malformed `{project}` route parameter (non-numeric, or shaped like a path-traversal
+/// attempt) must 404 rather than leak a 500 or fall through to another project's data.
+#[laravel::test]
+async fn a_malformed_project_id_404s_on_every_project_route(app: Application) -> laravel::Result<()> {
+    for id in ["abc", "-1", "1.5", "..%2f..%2fetc%2fpasswd", "1e9999999999"] {
+        for suffix in ["", "/video", "/thumbnail"] {
+            app.get(format!("/api/projects/{id}{suffix}")).await.assert_status(404);
+        }
+    }
+    Ok(())
+}
+
 #[laravel::test]
 async fn listing_projects_returns_newest_first_with_probe_fields(app: Application) -> laravel::Result<()> {
     let older = Project::factory().create().await?;

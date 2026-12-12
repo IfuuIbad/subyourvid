@@ -16,6 +16,7 @@ import { SpeakersDialog } from '../components/editor/SpeakersDialog';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
 import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
+import { TourOverlay } from '../components/TourOverlay';
 import { useT } from '../i18n';
 import { btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
 import { insertCueTiming, type InsertSide } from '../lib/cueOps';
@@ -72,8 +73,10 @@ import { loadTimeline, saveTimeline } from '../lib/timelineApi';
 import { formatFps } from '../lib/format';
 import { loadProject } from '../lib/projectApi';
 import { defaultScopeFor, nextScope, overridePositions, type StyleScope } from '../lib/styleScope';
+import { clearTourStep, consumeProjectJustCreated, isTourSeen } from '../lib/tour';
 import { timecode, toFrame, toSeconds, type Fps } from '../../../lib/time';
 import { emptyStack, push, redo, undo, type UndoStack } from '../../../lib/undo';
+import { useInterval } from '../lib/useInterval';
 import { TimeoutError, withTimeout } from '../lib/withTimeout';
 import type { Cue, Project, Selection } from '../types/editor';
 
@@ -102,6 +105,7 @@ function EditorShell({ project }: { project: Project }) {
     const [pendingTheme, setPendingTheme] = useState<TextStyle | null>(null);
     const [showTranscribe, setShowTranscribe] = useState(false);
     const [showHint, setShowHint] = useState(false);
+    const [showTour, setShowTour] = useState(false);
 
     const [doc, setDoc] = useState<EditorDoc>(() => createDoc(project.durationFrames));
     const [history, setHistory] = useState<UndoStack<EditorDoc>>(emptyStack<EditorDoc>);
@@ -546,6 +550,12 @@ function EditorShell({ project }: { project: Project }) {
         setShowHint(!isHintDismissed());
     }, []);
 
+    // Guided tour auto-starts once, the first time a project lands here
+    // straight from the dashboard's upload flow.
+    useEffect(() => {
+        if (consumeProjectJustCreated() && !isTourSeen()) setShowTour(true);
+    }, []);
+
     useEffect(() => {
         // Skip the mount write so stored sizes are never clobbered before load.
         if (sizes !== defaultPanelSizes) savePanelSizes(sizes);
@@ -765,12 +775,7 @@ function EditorShell({ project }: { project: Project }) {
 
     // Poll the auto-detect run while queued/running; progress and the finished
     // result land without a reload.
-    useEffect(() => {
-        if (!diarizeStatus || !isBusy(stepOf(diarizeStatus))) return;
-        const timer = window.setInterval(() => void refreshDiag(), 1500);
-        return () => window.clearInterval(timer);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [diarizeStatus, project.id]);
+    useInterval(() => void refreshDiag(), diarizeStatus && isBusy(stepOf(diarizeStatus)) ? 1500 : null);
 
     // A done run this page never saw lands as suggestions exactly once per
     // result: the hash gate keeps reloads from resurrecting rejected labels.
@@ -917,7 +922,7 @@ function EditorShell({ project }: { project: Project }) {
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
                 <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
                     <div className="flex items-center gap-3">
-                        <Link href="/dashboard" className="text-xs text-muted hover:text-ink">
+                        <Link href="/dashboard" data-tour="project-home" className="text-xs text-muted hover:text-ink">
                             {t('editor.back')}
                         </Link>
                         <h1 className="text-sm font-medium">{project.name}</h1>
@@ -941,10 +946,28 @@ function EditorShell({ project }: { project: Project }) {
                         >
                             {t('speakers.title')}
                         </button>
-                        <button type="button" onClick={() => setShowTranscribe(true)} className={btnSecondary}>
+                        <button
+                            type="button"
+                            data-tour="auto-subtitle"
+                            onClick={() => setShowTranscribe(true)}
+                            className={btnSecondary}
+                        >
                             {t('editor.autoSubtitle')}
                         </button>
-                        <button type="button" onClick={() => setShowCheatSheet(true)} className={btnGhost}>
+                        <button
+                            type="button"
+                            data-tour="export"
+                            onClick={() => setShowExport(true)}
+                            className={btnPrimary}
+                        >
+                            {t('export.title')}
+                        </button>
+                        <button
+                            type="button"
+                            data-tour="shortcuts"
+                            onClick={() => setShowCheatSheet(true)}
+                            className={btnGhost}
+                        >
                             {t('editor.shortcuts')}
                         </button>
                         <LanguageToggle />
@@ -962,7 +985,11 @@ function EditorShell({ project }: { project: Project }) {
                 )}
 
                 <div className="flex min-h-0 flex-1 overflow-hidden p-1">
-                    <div className="flex shrink-0 flex-col gap-1" style={{ width: sizes.cueWidth }}>
+                    <div
+                        data-tour="cue-list"
+                        className="flex shrink-0 flex-col gap-1"
+                        style={{ width: sizes.cueWidth }}
+                    >
                         <CueListPanel
                             cues={doc.cues}
                             speakers={doc.speakers ?? []}
@@ -1227,7 +1254,16 @@ function EditorShell({ project }: { project: Project }) {
                     </div>
                 </div>
             )}
-            <CheatSheet open={showCheatSheet} onClose={() => setShowCheatSheet(false)} />
+            <CheatSheet
+                open={showCheatSheet}
+                onClose={() => setShowCheatSheet(false)}
+                onStartTour={() => {
+                    setShowCheatSheet(false);
+                    clearTourStep();
+                    setShowTour(true);
+                }}
+            />
+            {showTour && <TourOverlay onClose={() => setShowTour(false)} />}
         </>
     );
 }

@@ -1,0 +1,88 @@
+{
+    "_index.DNcttN5a-NK2c3WIt.js": {
+        "file": "assets/index.DNcttN5a-NK2c3WIt.js",
+        "name": "index.DNcttN5a",
+        "imports": ["_rolldown-runtime-WkwZ5CU-.js", "resources/js/app.tsx"],
+        "dynamicImports": ["node_modules/vitest/node_modules/magic-string/dist/index.mjs"]
+    },
+    "_jsx-runtime-BZi9cxqW.js": {
+        "file": "assets/jsx-runtime-BZi9cxqW.js",
+        "name": "jsx-runtime",
+        "imports": ["_rolldown-runtime-WkwZ5CU-.js"]
+    },
+    "_projectApi-CkmHwC9b.js": {
+        "file": "assets/projectApi-CkmHwC9b.js",
+        "name": "projectApi",
+        "imports": ["_rolldown-runtime-WkwZ5CU-.js", "resources/js/app.tsx", "_jsx-runtime-BZi9cxqW.js"]
+    },
+    "_rolldown-runtime-WkwZ5CU-.js": {
+        "file": "assets/rolldown-runtime-WkwZ5CU-.js",
+        "name": "rolldown-runtime"
+    },
+    "node_modules/vitest/node_modules/magic-string/dist/index.mjs": {
+        "file": "assets/dist-CEb0n6DM.js",
+        "name": "dist",
+        "src": "node_modules/vitest/node_modules/magic-string/dist/index.mjs",
+        "isDynamicEntry": true
+    },
+    "resources/js/app.tsx": {
+        "file": "assets/app-BruFbVYY.js",
+        "name": "app",
+        "src": "resources/js/app.tsx",
+        "isEntry": true,
+        "imports": ["_rolldown-runtime-WkwZ5CU-.js"],
+        "dynamicImports": [
+            "resources/js/pages/Dashboard.test.tsx",
+            "resources/js/pages/Dashboard.tsx",
+            "resources/js/pages/EditorPage.test.tsx",
+            "resources/js/pages/EditorPage.tsx",
+            "resources/js/pages/Error.tsx"
+        ],
+        "css": ["assets/app-CJUn6VcO.css"]
+    },
+    "resources/js/pages/Dashboard.test.tsx": {
+        "file": "assets/Dashboard.test-CZOdH7j0.js",
+        "name": "Dashboard.test",
+        "src": "resources/js/pages/Dashboard.test.tsx",
+        "isDynamicEntry": true,
+        "imports": ["_index.DNcttN5a-NK2c3WIt.js", "resources/js/pages/Dashboard.tsx", "_jsx-runtime-BZi9cxqW.js"]
+    },
+    "resources/js/pages/Dashboard.tsx": {
+        "file": "assets/Dashboard-CWe04VI_.js",
+        "name": "Dashboard",
+        "src": "resources/js/pages/Dashboard.tsx",
+        "isDynamicEntry": true,
+        "imports": [
+            "_rolldown-runtime-WkwZ5CU-.js",
+            "resources/js/app.tsx",
+            "_projectApi-CkmHwC9b.js",
+            "_jsx-runtime-BZi9cxqW.js"
+        ]
+    },
+    "resources/js/pages/EditorPage.test.tsx": {
+        "file": "assets/EditorPage.test-D2ndaPgP.js",
+        "name": "EditorPage.test",
+        "src": "resources/js/pages/EditorPage.test.tsx",
+        "isDynamicEntry": true,
+        "imports": ["_index.DNcttN5a-NK2c3WIt.js", "resources/js/pages/EditorPage.tsx", "_jsx-runtime-BZi9cxqW.js"]
+    },
+    "resources/js/pages/EditorPage.tsx": {
+        "file": "assets/EditorPage-Ci2PQppw.js",
+        "name": "EditorPage",
+        "src": "resources/js/pages/EditorPage.tsx",
+        "isDynamicEntry": true,
+        "imports": [
+            "_rolldown-runtime-WkwZ5CU-.js",
+            "resources/js/app.tsx",
+            "_projectApi-CkmHwC9b.js",
+            "_jsx-runtime-BZi9cxqW.js"
+        ]
+    },
+    "resources/js/pages/Error.tsx": {
+        "file": "assets/Error-CNqFv-Dn.js",
+        "name": "Error",
+        "src": "resources/js/pages/Error.tsx",
+        "isDynamicEntry": true,
+        "imports": ["_jsx-runtime-BZi9cxqW.js"]
+    }
+}

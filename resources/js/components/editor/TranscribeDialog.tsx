@@ -46,6 +46,7 @@ import {
     type WhisperChoice,
 } from '../../lib/transcribe';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../../lib/subtitleApi';
+import { useInterval } from '../../lib/useInterval';
 
 const POLL_MS = 1000;
 // Survives a reload mid-download so the auto-continue intent is not lost.
@@ -184,11 +185,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
     }, []);
 
     const anyDownloading = models.some((entry) => entry.downloading || downloadPhase(entry.progress) === 'downloading');
-    useEffect(() => {
-        if (!anyDownloading && pendingModel === null) return;
-        const timer = window.setInterval(() => void refreshModels(), POLL_MS);
-        return () => window.clearInterval(timer);
-    }, [anyDownloading, pendingModel]);
+    useInterval(() => void refreshModels(), anyDownloading || pendingModel !== null ? POLL_MS : null);
 
     // A finished download continues straight into the transcription run.
     useEffect(() => {

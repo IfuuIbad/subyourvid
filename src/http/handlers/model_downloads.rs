@@ -19,13 +19,13 @@ pub async fn store(
             Json(json!({ "model": model.as_str(), "installed": true })),
         ));
     }
-    if let Some(status) = model_download::load(&config, model).await? {
-        if status.state == DownloadState::Downloading {
-            return Ok((
-                StatusCode::ACCEPTED,
-                Json(json!({ "model": model.as_str(), "downloading": true })),
-            ));
-        }
+    if let Some(status) = model_download::load(&config, model).await?
+        && status.state == DownloadState::Downloading
+    {
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({ "model": model.as_str(), "downloading": true })),
+        ));
     }
     model_download::save(&config, model, &DownloadStatus::downloading()).await?;
     let job_id = ModelDownload { model }.dispatch().await?;

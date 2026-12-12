@@ -72,11 +72,11 @@ async fn save_progress(
         let now = Instant::now();
         if last_tick.is_none_or(|tick| now.duration_since(tick) >= TICK) {
             last_tick = Some(now);
-            if let Some(status) = model_download::load(config, model).await? {
-                if status.state == DownloadState::Cancelled {
-                    cancelled.store(true, Ordering::Relaxed);
-                    return Ok(());
-                }
+            if let Some(status) = model_download::load(config, model).await?
+                && status.state == DownloadState::Cancelled
+            {
+                cancelled.store(true, Ordering::Relaxed);
+                return Ok(());
             }
             let seconds = started.elapsed().as_secs().max(1);
             let status = DownloadStatus::progress(downloaded, total, downloaded / seconds);

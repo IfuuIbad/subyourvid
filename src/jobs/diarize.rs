@@ -89,10 +89,10 @@ impl Diarize {
 /// live progress into the state file and watching it for a cancel request.
 async fn run(project: &Project, config: &Whisper, engine: &Diarization) -> Result<Vec<DiarizeSegment>, RunError> {
     // A cancel requested before the worker picked the job up wins outright.
-    if let Some(status) = diarization::load(project.id).await? {
-        if status.state == DiarizeState::Cancelled {
-            return Err(RunError::Cancelled);
-        }
+    if let Some(status) = diarization::load(project.id).await?
+        && status.state == DiarizeState::Cancelled
+    {
+        return Err(RunError::Cancelled);
     }
     let cancelled = Arc::new(AtomicBool::new(false));
     let model = diarization::engine_model_path(config);
@@ -156,11 +156,11 @@ async fn save_progress(
         let progress = band_progress(from, to, done, total);
         if worth_writing(last_write.0.elapsed(), progress - last_write.1) {
             last_write = (Instant::now(), progress);
-            if let Some(status) = diarization::load(project_id).await? {
-                if status.state == DiarizeState::Cancelled {
-                    cancelled.store(true, Ordering::Relaxed);
-                    return Ok(());
-                }
+            if let Some(status) = diarization::load(project_id).await?
+                && status.state == DiarizeState::Cancelled
+            {
+                cancelled.store(true, Ordering::Relaxed);
+                return Ok(());
             }
             save_phase(project_id, phase, progress).await?;
         }
