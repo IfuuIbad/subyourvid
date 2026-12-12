@@ -28,3 +28,6 @@ Thumbs.db
 /probe_*
 /.vitest
 dist/
+
+# local runner binaries (manager copies)
+syv-run*.exe
