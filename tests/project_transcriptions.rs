@@ -3,7 +3,7 @@ use std::path::Path;
 use app::config::services::Whisper;
 use app::jobs::Transcribe;
 use app::models::Project;
-use app::services::whisper::{self, NoiseSettings, WhisperLanguage, WhisperModel};
+use app::services::whisper::{self, NoiseSettings, WhisperDevice, WhisperLanguage, WhisperModel};
 use app::support::subtitle::frame::Fps;
 use app::support::transcription::{self, TranscriptionPhase, TranscriptionState, TranscriptionStatus};
 use laravel::model::update;
@@ -366,6 +366,7 @@ async fn whisper_progress_percents_stream_in_order_from_stderr(_app: Application
         &config,
         WhisperModel::Small,
         WhisperLanguage::Auto,
+        WhisperDevice::Gpu,
         Path::new(work_dir).join("audio.wav").as_path(),
         &Fps::integer(30).unwrap(),
         &NoiseSettings::default(),
@@ -493,6 +494,49 @@ async fn noise_settings_fall_back_to_the_projects_saved_values(app: Application)
 }
 
 #[laravel::test]
+async fn transcribing_persists_the_device_choice(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let project = Project::factory().create().await?;
+
+    let response = app
+        .post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({ "model": "small", "device": "cpu" }))
+        .await;
+    response.assert_status(202);
+    response.assert_json(json!({ "device": "cpu" }));
+
+    let project = Project::find_or_fail(project.id).await?;
+    assert_eq!(project.device(), WhisperDevice::Cpu);
+    queue.assert_pushed_where::<Transcribe>(|job| job.project.device() == WhisperDevice::Cpu);
+    Ok(())
+}
+
+#[laravel::test]
+async fn device_choice_defaults_to_gpu_and_falls_back_to_the_saved_value(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let project = Project::factory().create().await?;
+
+    app.post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({}))
+        .await
+        .assert_status(202);
+    queue.assert_pushed_where::<Transcribe>(|job| job.project.device() == WhisperDevice::Gpu);
+
+    app.post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({ "device": "cpu" }))
+        .await
+        .assert_status(202);
+    app.post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({}))
+        .await
+        .assert_status(202);
+    queue.assert_pushed_where::<Transcribe>(|job| job.project.device() == WhisperDevice::Cpu);
+    Ok(())
+}
+
+#[laravel::test]
 async fn transcribe_rejects_out_of_range_thresholds(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let queue = queue::fake();
@@ -560,6 +604,36 @@ async fn the_transcribe_job_passes_the_vad_and_denoise_flags_to_the_tools(app: A
                 .any(|pair| pair[0] == "--vad-model" && pair[1].ends_with("ggml-silero-v5.1.2.bin"))
             && args.windows(2).any(|pair| pair[0] == "-vt" && pair[1] == "0.25")
             && args.windows(2).any(|pair| pair[0] == "-nth" && pair[1] == "0.8")
+    });
+    let _ = std::fs::remove_dir_all(&work_dir);
+    Ok(())
+}
+
+#[laravel::test(app = whisper_env)]
+async fn the_transcribe_job_passes_no_gpu_when_the_device_is_cpu(app: Application) -> laravel::Result<()> {
+    let _guard = JOB_GUARD.lock().unwrap();
+    let _disk = storage::fake("app")?;
+    let mut project = Project::factory().create().await?;
+    update!(project {
+        whisper_device: Some(WhisperDevice::Cpu)
+    })
+    .await?;
+    let work_dir = format!("storage/app/projects/{}", project.id);
+    stage_models_and_output("storage/testing/whisper-models", &work_dir)?;
+    let processes = process::fake()
+        .with("ffmpeg *", "")
+        .with("whisper-cli *", process::result().error_output(PROGRESS_STDERR));
+
+    app.job(Transcribe {
+        project: project.clone(),
+        model: WhisperModel::Small,
+        language: WhisperLanguage::Auto,
+    })
+    .await
+    .assert_succeeded();
+
+    processes.assert_ran_where(|process| {
+        process.program().to_string_lossy() == "whisper-cli" && process.arguments().iter().any(|arg| arg == "-ng")
     });
     let _ = std::fs::remove_dir_all(&work_dir);
     Ok(())

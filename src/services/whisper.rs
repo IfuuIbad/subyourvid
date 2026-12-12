@@ -113,6 +113,132 @@ impl FromStr for WhisperLanguage {
     }
 }
 
+/// Which backend whisper-cli should run on. `Gpu` is the default and runs
+/// whisper-cli's own backend pick (Vulkan when a GPU is detected, CPU
+/// otherwise); `Cpu` forces `-ng` (no-gpu) to force CPU even when a GPU is
+/// present.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
+pub enum WhisperDevice {
+    #[default]
+    Gpu,
+    Cpu,
+}
+
+impl WhisperDevice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WhisperDevice::Gpu => "gpu",
+            WhisperDevice::Cpu => "cpu",
+        }
+    }
+}
+
+impl FromStr for WhisperDevice {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "gpu" => Ok(Self::Gpu),
+            "cpu" => Ok(Self::Cpu),
+            _ => Err(format!("unknown device `{name}`; expected gpu or cpu")),
+        }
+    }
+}
+
+/// The backend whisper-cli actually picked on this machine, for the
+/// transcribe dialog's transparency line ("GPU: AMD Radeon RX 6600 XT" /
+/// "CPU: ..."). whisper.cpp only enumerates Vulkan devices while loading a
+/// model (see `whisper_backend_init_gpu` in whisper.cpp's `src/whisper.cpp`),
+/// not on `--help`, so detection needs a real model file to probe with.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub name: String,
+    pub backend: &'static str,
+}
+
+static DEVICE_CACHE: std::sync::Mutex<Option<DeviceInfo>> = std::sync::Mutex::new(None);
+
+/// Detects the local backend once a model is available to probe with, and
+/// caches the result for the process lifetime: the model picker polls
+/// `/api/models` every second during a download, so repeat calls must not
+/// respawn whisper-cli. Returns `None` until at least one model is installed.
+pub async fn device_info(config: &Whisper, probe_model: Option<&Path>) -> Option<DeviceInfo> {
+    if let Some(cached) = DEVICE_CACHE.lock().unwrap().clone() {
+        return Some(cached);
+    }
+    let info = probe_device(config, probe_model?).await?;
+    *DEVICE_CACHE.lock().unwrap() = Some(info.clone());
+    Some(info)
+}
+
+async fn probe_device(config: &Whisper, model_file: &Path) -> Option<DeviceInfo> {
+    let probe_wav = std::env::temp_dir().join("subyourvid-device-probe.wav");
+    if !probe_wav.exists() {
+        write_silent_wav(&probe_wav).ok()?;
+    }
+    let out_base = std::env::temp_dir().join("subyourvid-device-probe");
+    let args: Vec<OsString> = [
+        config.bin.as_str(),
+        "-m",
+        model_file.to_str().unwrap_or_default(),
+        "-f",
+        probe_wav.to_str().unwrap_or_default(),
+        "-of",
+        out_base.to_str().unwrap_or_default(),
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    let result = Process::new(args).forever().run().await.ok()?;
+    let _ = std::fs::remove_file(out_base.with_extension("json"));
+    parse_device_info(&result.error_output())
+}
+
+/// `ggml_vulkan: 0 = <name> (<driver>) | ...` on a Vulkan build, nothing of
+/// the sort on a CPU-only one.
+fn parse_device_info(log: &str) -> Option<DeviceInfo> {
+    for line in log.lines() {
+        if let Some(rest) = line.trim().strip_prefix("ggml_vulkan: 0 = ") {
+            let name = rest.split(" (").next().unwrap_or(rest).trim();
+            if !name.is_empty() {
+                return Some(DeviceInfo {
+                    name: name.to_string(),
+                    backend: "vulkan",
+                });
+            }
+        }
+    }
+    Some(DeviceInfo {
+        name: std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "CPU".to_string()),
+        backend: "cpu",
+    })
+}
+
+/// 0.5s of 16 kHz mono silence — just enough for whisper-cli to load a model
+/// and enumerate backends; never actually transcribed.
+fn write_silent_wav(path: &Path) -> std::io::Result<()> {
+    const SAMPLE_RATE: u32 = 16_000;
+    let data_len: u32 = SAMPLE_RATE; // 0.5s * 2 bytes/sample
+    let mut bytes = Vec::with_capacity(44 + data_len as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
+    bytes.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    bytes.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes()); // byte rate
+    bytes.extend_from_slice(&2u16.to_le_bytes()); // block align
+    bytes.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    bytes.resize(bytes.len() + data_len as usize, 0);
+    std::fs::write(path, bytes)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WhisperError {
     #[error("whisper.cpp failed: {0}")]
@@ -216,10 +342,12 @@ fn extract_args(video: &Path, wav: &Path, denoise: bool) -> Vec<OsString> {
 /// the lines arrive. Streamed via the process API rather than `.output()` so
 /// the job can persist live percent; the sender is dropped when the run ends.
 /// VAD reads the silero model from the models dir; the job downloads it first.
+#[allow(clippy::too_many_arguments)]
 pub async fn transcribe(
     config: &Whisper,
     model: WhisperModel,
     language: WhisperLanguage,
+    device: WhisperDevice,
     audio: &Path,
     fps: &Fps,
     settings: &NoiseSettings,
@@ -234,7 +362,7 @@ pub async fn transcribe(
     }
     // whisper.cpp only writes JSON to `<base>.json`, never stdout.
     let out_base = audio.with_extension("");
-    let mut run = Process::new(args(config, &model_file, language, audio, &out_base, settings))
+    let mut run = Process::new(args(config, &model_file, language, device, audio, &out_base, settings))
         .forever()
         .start()
         .map_err(|error| WhisperError::Process(error.to_string()))?;
@@ -265,6 +393,7 @@ fn args(
     config: &Whisper,
     model_file: &Path,
     language: WhisperLanguage,
+    device: WhisperDevice,
     audio: &Path,
     out_base: &Path,
     settings: &NoiseSettings,
@@ -289,6 +418,9 @@ fn args(
     if language != WhisperLanguage::Auto {
         args.push("--language".into());
         args.push(language.as_str().into());
+    }
+    if device == WhisperDevice::Cpu {
+        args.push("-ng".into());
     }
     args.push("-nth".into());
     args.push(settings.no_speech_threshold.to_string().into());
@@ -554,6 +686,10 @@ mod tests {
     }
 
     fn noise_args_for(language: WhisperLanguage, settings: &NoiseSettings) -> Vec<String> {
+        device_args_for(language, WhisperDevice::Gpu, settings)
+    }
+
+    fn device_args_for(language: WhisperLanguage, device: WhisperDevice, settings: &NoiseSettings) -> Vec<String> {
         let config = Whisper {
             bin: "whisper-cli".to_string(),
             models_dir: "models".to_string(),
@@ -564,6 +700,7 @@ mod tests {
             &config,
             Path::new("models/ggml-small.bin"),
             language,
+            device,
             Path::new("audio.wav"),
             Path::new("audio"),
             settings,
@@ -571,6 +708,38 @@ mod tests {
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect()
+    }
+
+    #[test]
+    fn cpu_device_passes_no_gpu_flag() {
+        let args = device_args_for(WhisperLanguage::Auto, WhisperDevice::Cpu, &NoiseSettings::default());
+        assert!(args.iter().any(|arg| arg == "-ng"));
+    }
+
+    #[test]
+    fn gpu_device_omits_the_no_gpu_flag() {
+        let args = device_args_for(WhisperLanguage::Auto, WhisperDevice::Gpu, &NoiseSettings::default());
+        assert!(!args.iter().any(|arg| arg == "-ng"));
+    }
+
+    #[test]
+    fn parses_the_gpu_device_name_from_vulkan_init_log() {
+        let log = "ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = AMD Radeon RX 6600 XT (AMD proprietary driver) | uma: 0\n";
+        assert_eq!(
+            parse_device_info(log),
+            Some(DeviceInfo {
+                name: "AMD Radeon RX 6600 XT".to_string(),
+                backend: "vulkan",
+            })
+        );
+    }
+
+    #[test]
+    fn falls_back_to_cpu_when_no_vulkan_device_line_is_present() {
+        let log = "whisper_init_from_file_with_params_no_state: loading model from 'ggml-base.bin'\n";
+        let info = parse_device_info(log).unwrap();
+        assert_eq!(info.backend, "cpu");
+        assert!(!info.name.is_empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DOCUMENT_VERSION, newDoc, toJson, type SubtitleDoc } from '../../../lib/subtitle';
 import type { DiarizeStatus } from '../../../lib/diarization';
 import {
+    DEVICE_CHOICES,
     FROZEN_MS,
     LANGUAGE_CHOICES,
     WHISPER_CHOICES,
@@ -155,6 +156,13 @@ describe('model picker choices', () => {
     });
 });
 
+describe('device picker choices', () => {
+    it('lists gpu before cpu, each with a device label key', () => {
+        expect(DEVICE_CHOICES.map((choice) => choice.device)).toEqual(['gpu', 'cpu']);
+        for (const choice of DEVICE_CHOICES) expect(choice.labelKey).toMatch(/^transcribe\.device\./);
+    });
+});
+
 describe('language picker choices', () => {
     it('defaults to auto and lists Indonesia and English', () => {
         expect(LANGUAGE_CHOICES[0].language).toBe('auto');
@@ -163,10 +171,16 @@ describe('language picker choices', () => {
     });
 
     it('builds the start request args from the picked model and language', () => {
-        expect(startBody('small', 'id', defaultNoise())).toEqual({ model: 'small', language: 'id', ...defaultNoise() });
-        expect(startBody('base', 'auto', defaultNoise())).toEqual({
+        expect(startBody('small', 'id', defaultNoise(), 'gpu')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
+            ...defaultNoise(),
+        });
+        expect(startBody('base', 'auto', defaultNoise(), 'cpu')).toEqual({
             model: 'base',
             language: 'auto',
+            device: 'cpu',
             ...defaultNoise(),
         });
     });
@@ -411,7 +425,12 @@ describe('noise settings', () => {
             noSpeechThreshold: 0.8,
             denoise: true,
         };
-        expect(startBody('small', 'id', noise)).toEqual({ model: 'small', language: 'id', ...noise });
+        expect(startBody('small', 'id', noise, 'gpu')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
+            ...noise,
+        });
     });
 
     it('clamps slider values onto the 0..1 grid', () => {

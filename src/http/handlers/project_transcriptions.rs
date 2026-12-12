@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::jobs::Transcribe;
 use crate::models::Project;
-use crate::services::whisper::{NoiseSettings, WhisperLanguage, WhisperModel};
+use crate::services::whisper::{NoiseSettings, WhisperDevice, WhisperLanguage, WhisperModel};
 use crate::support::transcription::{self, TranscriptionState, TranscriptionStatus};
 
 #[laravel::input]
@@ -18,6 +18,7 @@ pub struct TranscribeProject {
     vad_threshold: Option<f64>,
     no_speech_threshold: Option<f64>,
     denoise: Option<bool>,
+    device: Option<String>,
 }
 
 /// Queue a transcription run for the project.
@@ -47,13 +48,20 @@ pub async fn store(
             invalid!(field => format!("{field} must be between 0 and 1"));
         }
     }
-    // missing noise fields keep the project's saved values, like model/language
+    // missing noise/device fields keep the project's saved values, like model/language
     let saved = project.noise_settings();
     let noise = NoiseSettings {
         vad_enabled: input.vad_enabled.unwrap_or(saved.vad_enabled),
         vad_threshold: input.vad_threshold.unwrap_or(saved.vad_threshold),
         no_speech_threshold: input.no_speech_threshold.unwrap_or(saved.no_speech_threshold),
         denoise: input.denoise.unwrap_or(saved.denoise),
+    };
+    let device = match input.device {
+        Some(name) => match name.parse::<WhisperDevice>() {
+            Ok(device) => device,
+            Err(error) => invalid!("device" => error),
+        },
+        None => project.device(),
     };
     let mut project = project;
     update!(project {
@@ -62,7 +70,8 @@ pub async fn store(
         vad_enabled: noise.vad_enabled,
         vad_threshold: noise.vad_threshold,
         no_speech_threshold: noise.no_speech_threshold,
-        denoise: noise.denoise
+        denoise: noise.denoise,
+        whisper_device: Some(device)
     })
     .await?;
     transcription::save(
@@ -82,7 +91,13 @@ pub async fn store(
     .await?;
     Ok((
         StatusCode::ACCEPTED,
-        Json(json!({ "jobId": job_id, "model": model.as_str(), "language": language.as_str(), "noise": noise })),
+        Json(json!({
+            "jobId": job_id,
+            "model": model.as_str(),
+            "language": language.as_str(),
+            "noise": noise,
+            "device": device.as_str(),
+        })),
     ))
 }
 

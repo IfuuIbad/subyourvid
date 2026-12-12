@@ -135,13 +135,9 @@ async fn listing_models_reports_every_model_with_its_install_state(app: Applicat
 
     let response = app.get("/api/models").await;
     response.assert_ok();
-    let models = response.json();
-    let names: Vec<&str> = models
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|m| m["name"].as_str().unwrap())
-        .collect();
+    let body = response.json();
+    let models = body["models"].as_array().unwrap();
+    let names: Vec<&str> = models.iter().map(|m| m["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["tiny", "base", "small", "medium", "large-v3"]);
     // The rows carry whatever the picker needs for its badges.
     assert_eq!(models[3]["installed"], true);

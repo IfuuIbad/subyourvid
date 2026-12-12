@@ -88,6 +88,7 @@ async fn run(
     let work_dir = Path::new("storage/app/projects").join(project.id.to_string());
     let wav = work_dir.join("audio.wav");
     let noise = project.noise_settings();
+    let device = project.device();
     whisper::extract_wav(Path::new(&project.video_path), &wav, noise.denoise).await?;
     // VAD needs the small silero model; fetch it inline when missing (2 MB, fast).
     if noise.vad_enabled {
@@ -106,7 +107,7 @@ async fn run(
     // them; both futures end together when the whisper run closes the channel.
     let (percents, updates) = unbounded_channel();
     let (segments, written) = tokio::join!(
-        whisper::transcribe(config, model, language, &wav, &fps, &noise, percents),
+        whisper::transcribe(config, model, language, device, &wav, &fps, &noise, percents),
         save_progress(updates, project.id, model, language, &timing),
     );
     let segments = segments?;

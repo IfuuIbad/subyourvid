@@ -27,3 +27,4 @@
 Thumbs.db
 /probe_*
 /.vitest
+dist/

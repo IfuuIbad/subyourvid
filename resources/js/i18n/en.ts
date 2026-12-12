@@ -409,6 +409,13 @@ export const en = {
     'transcribe.noise.noSpeechThresholdHint': 'Segments below this confidence are dropped as non-speech.',
     'transcribe.noise.denoise': 'Denoise audio',
     'transcribe.noise.denoiseHint': 'Cleans background noise before transcription (slower extract).',
+    'transcribe.device.label': 'Transcription engine',
+    'transcribe.device.gpu': 'GPU (automatic)',
+    'transcribe.device.cpu': 'CPU',
+    'transcribe.device.using': 'Will use: {device}',
+    'transcribe.device.detecting': 'Detecting device…',
+    'transcribe.device.resourceNote':
+        'GPU uses roughly the same VRAM as the RAM figures above. 8GB of VRAM (e.g. an RX 6600 XT) comfortably covers small–medium.',
 
     // Template packs (docs/templates.md)
     'template.title': 'Templates',

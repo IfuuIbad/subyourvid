@@ -1,7 +1,7 @@
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::services::whisper::{NoiseSettings, WhisperLanguage, WhisperModel};
+use crate::services::whisper::{NoiseSettings, WhisperDevice, WhisperLanguage, WhisperModel};
 
 #[model]
 pub struct Project {
@@ -26,6 +26,7 @@ pub struct Project {
     pub no_speech_threshold: f64,
     #[default]
     pub denoise: bool,
+    pub whisper_device: Option<WhisperDevice>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -39,6 +40,11 @@ impl Project {
             no_speech_threshold: self.no_speech_threshold,
             denoise: self.denoise,
         }
+    }
+
+    /// Device carried into the next transcription run; unset keeps the GPU default.
+    pub fn device(&self) -> WhisperDevice {
+        self.whisper_device.unwrap_or_default()
     }
 }
 

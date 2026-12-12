@@ -16,6 +16,20 @@ const DIST = path.join(ROOT, 'dist');
 const APP_DIR = path.join(DIST, 'SubYourVid-win64');
 const ZIP_PATH = path.join(DIST, 'SubYourVid-win64.zip');
 
+// Local Vulkan-enabled whisper.cpp build (see docs/qa/gpu-benchmark.md) to bundle
+// instead of having first-run download the old CPU-only release. Override with
+// WHISPER_CPP_DIR on a machine without that build; packaging still succeeds and
+// app:bootstrap's existing download falls back to the CPU-only release as before.
+const WHISPER_CPP_DIR = process.env.WHISPER_CPP_DIR ?? 'C:\\Users\\paimon\\AppData\\Local\\Programs\\whisper.cpp';
+const WHISPER_RUNTIME_FILES = [
+    'whisper-cli.exe',
+    'whisper.dll',
+    'ggml.dll',
+    'ggml-base.dll',
+    'ggml-cpu.dll',
+    'ggml-vulkan.dll',
+];
+
 function run(command, args) {
     console.log(`\n$ ${command} ${args.join(' ')}`);
     const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', shell: true });
@@ -129,7 +143,7 @@ pause
 exit /b 1
 `;
 
-const README_USER = `SubYourVid - Baca Dulu
+const readmeUser = (whisperBundled) => `SubYourVid - Baca Dulu
 ======================
 
 Cara menjalankan:
@@ -141,9 +155,11 @@ Yang terjadi di belakang layar (sekali saja, saat pertama kali dijalankan):
 - SubYourVid membuat folder data pribadi di %LOCALAPPDATA%\\SubYourVid
   (database, video yang diunggah, dan model AI disimpan di sana, bukan di
   folder ini, jadi folder ini aman untuk dipindah atau diperbarui).
-- SubYourVid mengunduh dua program pendukung yang diperlukan untuk transkrip
-  dan ekspor video: ffmpeg dan whisper-cli (sekitar 200 MB total). Unduhan ini
-  butuh koneksi internet dan hanya terjadi sekali.
+${
+    whisperBundled
+        ? '- whisper-cli (untuk transkrip, sudah mendukung akselerasi GPU/Vulkan) sudah\n  ada di dalam paket ini - tidak perlu diunduh. SubYourVid mengunduh satu\n  program pendukung untuk ekspor video: ffmpeg (sekitar 150 MB). Unduhan ini\n  butuh koneksi internet dan hanya terjadi sekali.'
+        : '- SubYourVid mengunduh dua program pendukung yang diperlukan untuk transkrip\n  dan ekspor video: ffmpeg dan whisper-cli (sekitar 200 MB total). Unduhan ini\n  butuh koneksi internet dan hanya terjadi sekali.'
+}
 
 Menjalankan lagi:
 - Klik dua kali "start.bat" lagi. Kali ini akan jauh lebih cepat karena semua
@@ -161,6 +177,24 @@ Butuh bantuan?
 async function copyIfExists(from, to) {
     if (!existsSync(from)) return;
     await fs.cp(from, to, { recursive: true });
+}
+
+// Bundles the local Vulkan whisper-cli build into `bin/` so first-run skips its download entirely.
+async function bundleWhisperCli() {
+    const missing = WHISPER_RUNTIME_FILES.filter((file) => !existsSync(path.join(WHISPER_CPP_DIR, file)));
+    if (missing.length > 0) {
+        console.log(`\nSkipping whisper-cli bundling: ${WHISPER_CPP_DIR} is missing ${missing.join(', ')}.`);
+        console.log('First run will download the CPU-only release instead (see src/console/bootstrap.rs).');
+        return false;
+    }
+
+    const binDir = path.join(APP_DIR, 'bin');
+    await fs.mkdir(binDir, { recursive: true });
+    for (const file of WHISPER_RUNTIME_FILES) {
+        await fs.copyFile(path.join(WHISPER_CPP_DIR, file), path.join(binDir, file));
+    }
+    console.log(`\nBundled Vulkan whisper-cli from ${WHISPER_CPP_DIR} into ${binDir}`);
+    return true;
 }
 
 async function sha256(filePath) {
@@ -189,9 +223,11 @@ async function main() {
         path.join(APP_DIR, 'resources', 'views', 'app.html'),
     );
 
+    const whisperBundled = await bundleWhisperCli();
+
     await fs.writeFile(path.join(APP_DIR, '.env.example'), ENV_EXAMPLE);
     await fs.writeFile(path.join(APP_DIR, 'start.bat'), START_BAT);
-    await fs.writeFile(path.join(APP_DIR, 'README-USER.txt'), README_USER);
+    await fs.writeFile(path.join(APP_DIR, 'README-USER.txt'), readmeUser(whisperBundled));
 
     await fs.rm(ZIP_PATH, { force: true });
     run('powershell', [

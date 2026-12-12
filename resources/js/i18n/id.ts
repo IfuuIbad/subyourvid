@@ -412,6 +412,13 @@ export const id: typeof en = {
     'transcribe.noise.noSpeechThresholdHint': 'Segmen di bawah keyakinan ini dibuang sebagai bukan suara.',
     'transcribe.noise.denoise': 'Denoise audio',
     'transcribe.noise.denoiseHint': 'Bersihkan noise latar sebelum transkripsi (ekstraksi lebih lambat).',
+    'transcribe.device.label': 'Mesin transkripsi',
+    'transcribe.device.gpu': 'GPU (otomatis)',
+    'transcribe.device.cpu': 'CPU',
+    'transcribe.device.using': 'Akan pakai: {device}',
+    'transcribe.device.detecting': 'Mendeteksi perangkat…',
+    'transcribe.device.resourceNote':
+        'GPU pakai VRAM setara RAM di tabel model. VRAM 8GB (mis. RX 6600 XT) aman untuk model small–medium.',
 
     // Template packs (docs/templates.md)
     'template.title': 'Template',

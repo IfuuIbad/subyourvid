@@ -34,7 +34,7 @@ SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan
 
 Browser terbuka otomatis ke SubYourVid. Gak perlu install Docker, gak perlu buka terminal.
 
-> Pertama kali jalan, SubYourVid mengunduh ffmpeg + whisper-cli (~200 MB total, sekali saja, butuh internet). Setelah itu, jalan tanpa koneksi internet.
+> whisper-cli (transkripsi, dengan akselerasi GPU/Vulkan) sudah ada di dalam paket. Pertama kali jalan, SubYourVid mengunduh ffmpeg (~150 MB, sekali saja, butuh internet). Setelah itu, jalan tanpa koneksi internet.
 
 ### Developer
 
@@ -60,13 +60,29 @@ Panduan lengkap (requirement, setup tanpa Docker, konfigurasi `.env`, command de
 ## Kebutuhan Sistem
 
 - Windows 10 atau lebih baru (64-bit)
-- RAM: ~2 GB untuk model Whisper `small` (model lain bisa lebih kecil/besar — lihat [docs/development.md](docs/development.md#whisper-models-approximate))
-- ffmpeg & whisper-cli: diunduh otomatis saat pertama kali jalan, gak perlu install manual
+- Minimum: CPU 4-core, RAM 8 GB
+- Disarankan: RAM 16 GB kalau mau pakai model `medium`/`large-v3`
+- GPU: opsional, bukan syarat. Kalau whisper-cli-nya dibangun dengan dukungan Vulkan dan GPU
+  terdeteksi, transkripsi otomatis pakai GPU (lebih cepat); tanpa itu, CPU tetap jalan normal.
+  VRAM yang terpakai kira-kira sama dengan RAM di tabel model — kartu 8 GB (misalnya RX 6600 XT)
+  aman untuk model `small`–`medium`.
+- RAM/VRAM per model (dipakai saat transkripsi berjalan):
+
+  | Model | RAM/VRAM | Catatan |
+  | --- | --- | --- |
+  | `tiny` | ~1 GB | Tercepat, akurasi terendah |
+  | `base` | ~1 GB | Draf cepat |
+  | `small` | ~2 GB | **Default yang disarankan** |
+  | `medium` | ~5 GB | Lebih akurat, lebih lambat |
+  | `large-v3` | ~8 GB | Akurasi terbaik |
+
+  Angka kasar, tergantung panjang audio dan CPU/GPU — lihat [docs/development.md](docs/development.md#whisper-models-approximate).
+- whisper-cli: sudah dibundel di paket Windows; ffmpeg: diunduh otomatis saat pertama kali jalan, gak perlu install manual
 
 ## FAQ
 
 **Perlu internet?**
-Cuma sekali, saat pertama kali jalan (unduh ffmpeg + model AI, ~200 MB). Setelah itu bisa dipakai tanpa internet.
+Cuma sekali, saat pertama kali jalan (unduh ffmpeg + model AI, ~150 MB — whisper-cli sudah dibundel, gak perlu diunduh). Setelah itu bisa dipakai tanpa internet.
 
 **Data video & subtitle aku disimpan di mana?**
 Di komputer kamu sendiri, folder `%LOCALAPPDATA%\SubYourVid`. Gak pernah diupload ke server mana pun.
@@ -79,6 +95,9 @@ Bisa — pilih `tiny` / `base` / `small` / `medium` / `large-v3` sesuai kecepata
 
 **Jalan di Mac/Linux?**
 Belum ada paket siap-pakai untuk itu; pakai jalur developer (Docker atau `cargo run`) di [docs/development.md](docs/development.md).
+
+**Butuh GPU?**
+Enggak. GPU itu opsional — kalau ada dan whisper-cli-nya mendukung Vulkan, transkripsi otomatis lebih cepat pakai GPU; tanpa GPU, CPU tetap jalan normal. Dialog transkripsi (bagian "Lanjutan") menunjukkan perangkat yang bakal dipakai, dan kamu bisa pindah ke CPU secara manual kapan saja.
 
 ## Lisensi
 
@@ -94,5 +113,14 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
 
 - **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal, no Docker.
 - **Developer:** `git clone` + `docker compose up --build` (or run locally with `cargo run`) — see [docs/development.md](docs/development.md) for full setup, and [docs/architecture.md](docs/architecture.md) / [docs/structure.md](docs/structure.md) / [docs/api.md](docs/api.md) for the deeper reference.
+- **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
+
+  | Model | RAM/VRAM while transcribing | Notes |
+  | --- | --- | --- |
+  | `tiny` | ~1 GB | Fastest, least accurate |
+  | `base` | ~1 GB | Quick drafts |
+  | `small` | ~2 GB | **Recommended default** |
+  | `medium` | ~5 GB | More accurate, slower |
+  | `large-v3` | ~8 GB | Best accuracy |
 
 Licensed under [MIT](LICENSE), provided as-is.

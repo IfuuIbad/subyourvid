@@ -10,6 +10,7 @@ import { timecode } from '../../../../lib/time';
 import type { SubtitleDoc } from '../../../../lib/subtitle';
 import type { DetectionMode, DiarizeStatus } from '../../../../lib/diarization';
 import {
+    DEVICE_CHOICES,
     LANGUAGE_CHOICES,
     WHISPER_CHOICES,
     shouldAutoChain,
@@ -36,6 +37,8 @@ import {
     shouldAutoTranscribe,
     startEnabled,
     startBody,
+    type DeviceChoice,
+    type DeviceInfo,
     type LanguageChoice,
     type ModelStatus,
     type NoiseSettings,
@@ -70,6 +73,8 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
     const [model, setModel] = useState<WhisperChoice>('small');
     const [language, setLanguage] = useState<LanguageChoice>('auto');
     const [noise, setNoise] = useState<NoiseSettings>(defaultNoise);
+    const [device, setDevice] = useState<DeviceChoice>('gpu');
+    const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
     const [phase, setPhase] = useState<Phase>('pick');
     const [status, setStatus] = useState<TranscribeStatus | null>(null);
     const [loaded, setLoaded] = useState<SubtitleDoc | null>(null);
@@ -92,7 +97,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(startBody(overrideModel ?? model, language, noise)),
+                body: JSON.stringify(startBody(overrideModel ?? model, language, noise, device)),
             });
             if (!response.ok) throw new Error(`transcribe start failed: ${response.status}`);
             setPhase('queued');
@@ -105,8 +110,9 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
         try {
             const response = await fetch('/api/models');
             if (!response.ok) return;
-            const next: ModelStatus[] = await response.json();
-            setModels(next);
+            const next: { models: ModelStatus[]; device: DeviceInfo | null } = await response.json();
+            setModels(next.models);
+            setDeviceInfo(next.device);
         } catch {
             // server unreachable: keep the last snapshot
         }
@@ -447,6 +453,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                                 );
                             })}
                         </fieldset>
+                        <p className="mt-1 text-[10px] text-muted">{t('transcribe.device.resourceNote')}</p>
                         <fieldset className="mt-3">
                             <legend className="text-xs font-medium text-muted">{t('transcribe.languageLabel')}</legend>
                             <div className="mt-2 flex">
@@ -573,6 +580,44 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                                         </span>
                                     </span>
                                 </label>
+                                <fieldset>
+                                    <legend className="text-xs font-medium text-muted">
+                                        {t('transcribe.device.label')}
+                                    </legend>
+                                    <div className="mt-2 flex">
+                                        {DEVICE_CHOICES.map((choice, index) => (
+                                            <label
+                                                key={choice.device}
+                                                className={[
+                                                    'cursor-pointer border border-line px-3 py-1.5 text-xs hover:border-accent',
+                                                    index > 0 && '-ml-px',
+                                                    device === choice.device
+                                                        ? 'relative z-10 border-accent bg-accent/10 text-accent'
+                                                        : 'text-muted',
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' ')}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="whisper-device"
+                                                    value={choice.device}
+                                                    checked={device === choice.device}
+                                                    onChange={() => setDevice(choice.device)}
+                                                    className="sr-only"
+                                                />
+                                                {t(choice.labelKey)}
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <p className="mt-1 text-[10px] text-muted">
+                                        {t('transcribe.device.using', {
+                                            device: deviceInfo
+                                                ? `${deviceInfo.backend === 'vulkan' ? 'GPU' : 'CPU'}: ${deviceInfo.name}`
+                                                : t('transcribe.device.detecting'),
+                                        })}
+                                    </p>
+                                </fieldset>
                             </div>
                         </details>
                         <button

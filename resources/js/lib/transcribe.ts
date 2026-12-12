@@ -24,6 +24,22 @@ export const LANGUAGE_CHOICES = [
 
 export type LanguageChoice = (typeof LANGUAGE_CHOICES)[number]['language'];
 
+/** Backend choice sent with every transcribe run (server persists per project). */
+export const DEVICE_CHOICES = [
+    { device: 'gpu', labelKey: 'transcribe.device.gpu' },
+    { device: 'cpu', labelKey: 'transcribe.device.cpu' },
+] as const satisfies ReadonlyArray<{ device: string; labelKey: MessageKey }>;
+
+export type DeviceChoice = (typeof DEVICE_CHOICES)[number]['device'];
+
+/** The local backend whisper-cli actually picked, from `GET /api/models`; `null`
+ * until at least one model is installed (whisper.cpp only detects its backend
+ * while loading a model). */
+export interface DeviceInfo {
+    name: string;
+    backend: 'vulkan' | 'cpu';
+}
+
 /** Noise-control knobs sent with every transcribe run (server persists per project). */
 export interface NoiseSettings {
     vadEnabled: boolean;
@@ -53,13 +69,14 @@ export function isCustomNoise(noise: NoiseSettings): boolean {
     );
 }
 
-/** The POST body for a transcribe run: chosen model + pinned language + noise knobs. */
+/** The POST body for a transcribe run: chosen model + pinned language + noise knobs + device. */
 export function startBody(
     model: string,
     language: LanguageChoice,
     noise: NoiseSettings,
-): { model: string; language: LanguageChoice } & NoiseSettings {
-    return { model, language, ...noise };
+    device: DeviceChoice,
+): { model: string; language: LanguageChoice; device: DeviceChoice } & NoiseSettings {
+    return { model, language, device, ...noise };
 }
 
 /** Review step label for the run's language; unknown values fall back to auto. */
@@ -150,6 +167,12 @@ export interface ModelStatus {
     installed: boolean;
     downloading: boolean;
     progress: DownloadProgress | null;
+}
+
+/** The full `GET /api/models` payload: every model's state plus the detected backend. */
+export interface ModelsResponse {
+    models: ModelStatus[];
+    device: DeviceInfo | null;
 }
 
 /** Row state: idle shows the download button, done fires the auto-continue. */

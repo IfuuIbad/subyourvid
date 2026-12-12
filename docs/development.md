@@ -40,6 +40,17 @@ Models are **not** bundled with the app or the image — you download one once (
 
 Numbers are rough and depend on audio length and CPU/GPU. RAM is on top of the base requirements above.
 
+### GPU (optional)
+
+`whisper-cli` runs on CPU by default and that's enough for everything above. If it's built with
+Vulkan support (`cmake -B build -DGGML_VULKAN=1`, see [whisper.cpp's own Vulkan
+docs](https://github.com/ggml-org/whisper.cpp#vulkan-gpu-support)) and a GPU is detected at
+startup, the app defaults new projects to GPU and uses roughly the same VRAM as the RAM figures
+above — an 8GB card (e.g. an AMD RX 6600 XT) comfortably covers `small`–`medium`. Switch a project
+back to CPU from the transcribe dialog's "Lanjutan" (advanced) section at any time; this passes
+whisper-cli's `-ng` flag. See [docs/qa/gpu-benchmark.md](qa/gpu-benchmark.md) for measured
+CPU-vs-GPU numbers.
+
 ## Quickstart (Docker — one command)
 
 ```sh
