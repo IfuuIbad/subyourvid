@@ -67,7 +67,10 @@ pub async fn store(
     .await?;
     transcription::save(
         project.id,
-        &TranscriptionStatus::at(TranscriptionState::Queued, 0, model, language),
+        &TranscriptionStatus::at(TranscriptionState::Queued, 0, model, language).with_timing(
+            transcription::audio_duration_secs(project.duration_frames, project.fps_num, project.fps_den),
+            transcription::now_ms(),
+        ),
     )
     .await?;
     let job_id = Transcribe {

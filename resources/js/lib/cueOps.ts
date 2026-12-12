@@ -47,3 +47,33 @@ export function dragFrame(raw: number, edges: number[], options: DragSnapOptions
     const threshold = useEdges.length > 0 ? options.snapPx / options.pxPerFrame : 0;
     return snapSourceFrame(raw, useEdges, threshold);
 }
+
+export interface CueMoveResult {
+    startFrame: number;
+    endFrame: number;
+    speakerId: number | undefined;
+}
+
+/**
+ * What a cue-move drop commits: new timing from the horizontal drag, and a
+ * new speaker only when the drop row differs from the row the cue started
+ * in. A pure vertical drag (no horizontal delta) must leave timing
+ * untouched, and a pure horizontal drag must leave the speaker untouched.
+ * Returns null when neither changed (a click with no real drag).
+ */
+export function cueMoveResult(
+    start: { startFrame: number; endFrame: number },
+    preview: { startFrame: number; endFrame: number },
+    originalSpeakerId: number | undefined,
+    originRowId: number | null,
+    dropRowId: number | null,
+): CueMoveResult | null {
+    const timingChanged = preview.startFrame !== start.startFrame || preview.endFrame !== start.endFrame;
+    const rowChanged = dropRowId !== originRowId;
+    if (!timingChanged && !rowChanged) return null;
+    return {
+        startFrame: preview.startFrame,
+        endFrame: preview.endFrame,
+        speakerId: rowChanged ? (dropRowId ?? undefined) : originalSpeakerId,
+    };
+}

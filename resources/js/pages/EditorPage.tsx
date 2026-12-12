@@ -51,9 +51,12 @@ import {
     acceptSpeakerSuggestions,
     applySpeakerSuggestions,
     isBusy,
+    loadDetectionMode,
+    saveDetectionMode,
     speakerCountNeeded,
     stepOf,
     suggestedCueIds,
+    type DetectionMode,
     type DiarizeSegment,
     type DiarizeStatus,
 } from '../../../lib/diarization';
@@ -118,6 +121,9 @@ function EditorShell({ project }: { project: Project }) {
     // suggestions from re-applying over work the user already reviewed.
     const [diarizeStatus, setDiarizeStatus] = useState<DiarizeStatus | null>(null);
     const [diarizeChecked, setDiarizeChecked] = useState(false);
+    // Persists per project (per browser) so the transcribe dialog's auto-chain
+    // sees the pick even when the speaker menu that set it isn't open.
+    const [speakerMode, setSpeakerMode] = useState<DetectionMode>(() => loadDetectionMode(project.id));
     const [docLoaded, setDocLoaded] = useState(false);
     const diarizeBusyRef = useRef(false);
     const diarizeForceRef = useRef(false);
@@ -282,9 +288,10 @@ function EditorShell({ project }: { project: Project }) {
 
     // Insert-before/after: adjacent timing, base style (no override), then
     // select + focus the new text field so typing starts immediately.
-    const handleInsertCue = (side: InsertSide) => {
+    // `targetId` is the cue to insert next to (context menu passes the
+    // right-clicked cue); defaults to the current selection.
+    const handleInsertCue = (side: InsertSide, targetId: number | null = selectedCueId) => {
         const playhead = playheadFrameNow();
-        const targetId = selectedCueId;
         const id = applyCueOp('insert cue', (draft) => {
             const { startFrame, endFrame } = insertCueTiming(draft.cues, side, targetId, playhead);
             return addCue(draft, startFrame, endFrame, '');
@@ -345,14 +352,17 @@ function EditorShell({ project }: { project: Project }) {
     const handleShiftAll = (delta: number) => applyCueOp('shift cues', (draft) => shiftAll(draft, delta));
 
     // Transcript accepted from the auto-subtitle review: one undo entry, already saved.
-    const handleAcceptTranscript = (accepted: SubtitleDoc) => {
+    // `chainDiarize` (from TranscribeDialog's mode x completion matrix) fires
+    // the chained auto speaker detection; the dialog stays open through that
+    // run and closes itself (see TranscribeDialog).
+    const handleAcceptTranscript = (accepted: SubtitleDoc, chainDiarize: boolean) => {
         const before = docRef.current;
         const next: EditorDoc = { ...before, cues: accepted.cues.map((cue) => ({ ...cue })) };
         setHistory((stack) => push(stack, { label: 'accept transcript', before, after: next }));
         setDocMeta({ version: accepted.version, fps: accepted.fps });
         lastSavedJsonRef.current = JSON.stringify(toJson(accepted));
         setDoc(next);
-        setShowTranscribe(false);
+        if (chainDiarize) handleRunAuto(false);
     };
 
     // Subtitle files (.srt/.ass/.prproj) replace the document cues wholesale:
@@ -368,6 +378,18 @@ function EditorShell({ project }: { project: Project }) {
     const handleSetSpeaker = (id: number, speakerId: number | undefined) =>
         applyCueOp('set cue speaker', (draft) => {
             draft.cues = assignSpeaker(draft.cues, [id], speakerId);
+        });
+
+    // Timeline row drag: a vertical move reassigns the speaker, a horizontal
+    // move retimes, and a diagonal move does both as one undo entry. Only
+    // touch the field that actually changed — reassigning on every drop would
+    // clear a cue's pending suggestion badge even on a plain retime.
+    const handleCueRowMove = (id: number, startFrame: number, endFrame: number, speakerId: number | undefined) =>
+        applyCueOp('move cue', (draft) => {
+            const cue = cueById(draft, id);
+            if (!cue) throw new Error(`cue ${id} not found`);
+            if (startFrame !== cue.startFrame || endFrame !== cue.endFrame) setTiming(draft, id, startFrame, endFrame);
+            if (speakerId !== cue.speakerId) draft.cues = assignSpeaker(draft.cues, [id], speakerId);
         });
 
     const handleSetPlacement = (id: number, placement: CuePlacement) =>
@@ -415,6 +437,11 @@ function EditorShell({ project }: { project: Project }) {
         } catch {
             // storage unavailable: suggestions only fill unlabeled cues, so a reapply stays safe
         }
+    };
+
+    const handleSpeakerModeChange = (mode: DetectionMode) => {
+        setSpeakerMode(mode);
+        saveDetectionMode(project.id, mode);
     };
 
     const handleRunAuto = (force: boolean) => {
@@ -904,6 +931,7 @@ function EditorShell({ project }: { project: Project }) {
                         <CueListPanel
                             cues={doc.cues}
                             speakers={doc.speakers ?? []}
+                            speakerMode={speakerMode}
                             fps={fps}
                             playheadFrame={toFrame(fps, currentTime)}
                             selectedCueId={selectedCueId}
@@ -916,8 +944,8 @@ function EditorShell({ project }: { project: Project }) {
                             onEditText={handleEditText}
                             onAdd={handleAddCue}
                             onClearStyle={handleClearCueStyle}
-                            onInsertBefore={() => handleInsertCue('before')}
-                            onInsertAfter={() => handleInsertCue('after')}
+                            onInsertBefore={(id) => handleInsertCue('before', id)}
+                            onInsertAfter={(id) => handleInsertCue('after', id)}
                             autoEditId={autoEditId}
                             onDuplicate={handleDuplicateCue}
                             onDelete={handleDeleteCue}
@@ -986,6 +1014,11 @@ function EditorShell({ project }: { project: Project }) {
                             onReorder={handleReorder}
                             onDragEnd={handleDragEnd}
                             onCueTimes={handleSetTiming}
+                            onCueMove={handleCueRowMove}
+                            onInsertCue={handleInsertCue}
+                            onAddCue={handleAddCue}
+                            onDuplicate={handleDuplicateCue}
+                            onDelete={handleDeleteCue}
                             cueStyles={cueStyles}
                             className="min-h-0 flex-1"
                         />
@@ -1034,6 +1067,8 @@ function EditorShell({ project }: { project: Project }) {
                     projectId={project.id}
                     onClose={() => setShowTranscribe(false)}
                     onAccept={handleAcceptTranscript}
+                    speakerMode={speakerMode}
+                    diarizeStatus={diarizeStatus}
                 />
             )}
             {showExport && <ExportDialog projectId={project.id} onClose={() => setShowExport(false)} />}
@@ -1045,6 +1080,8 @@ function EditorShell({ project }: { project: Project }) {
                     onAssignAll={handleAssignAll}
                     selectedCueId={selectedCueId}
                     onClose={() => setShowSpeakers(false)}
+                    mode={speakerMode}
+                    onModeChange={handleSpeakerModeChange}
                     diarizeStatus={diarizeStatus}
                     suggestedCount={suggestedCount}
                     onRunAuto={handleRunAuto}

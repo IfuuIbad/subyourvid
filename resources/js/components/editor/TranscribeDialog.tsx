@@ -8,28 +8,31 @@ import { useT } from '../../i18n';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { timecode } from '../../../../lib/time';
 import type { SubtitleDoc } from '../../../../lib/subtitle';
+import type { DetectionMode, DiarizeStatus } from '../../../../lib/diarization';
 import {
     LANGUAGE_CHOICES,
     WHISPER_CHOICES,
+    shouldAutoChain,
+    audioDurationLabel,
     buildAcceptDoc,
     canRetryDownload,
     clampThreshold,
     defaultNoise,
+    detectingDone,
     downloadCommand,
     downloadPhase,
     downloadPercent,
-    etaSeconds,
     formatDuration,
     formatMegabytes,
     formatSpeed,
-    isStalled,
+    isFrozen,
     languageLabelKey,
     openPhase,
     phaseLabelKey,
     phaseOf,
+    progressDisplay,
     reviewRows,
     shouldAutoTranscribe,
-    showsPercent,
     startEnabled,
     startBody,
     type LanguageChoice,
@@ -50,11 +53,17 @@ const DOWNLOAD_INTENT_KEY = 'subyourvid.downloadIntent';
 interface TranscribeDialogProps {
     projectId: number;
     onClose: () => void;
-    /** The reviewed document is already PUT; this just lands it in the editor. */
-    onAccept: (doc: SubtitleDoc) => void;
+    /** The reviewed document is already PUT; this just lands it in the editor.
+     * `chainDiarize` (mode Otomatis x completed run) tells EditorPage to fire
+     * the chained auto speaker detection. */
+    onAccept: (doc: SubtitleDoc, chainDiarize: boolean) => void;
+    /** Otomatis: accepting the transcript chains into auto speaker detection
+     * (src/jobs/diarize.rs via EditorPage) before the dialog closes itself. */
+    speakerMode: DetectionMode;
+    diarizeStatus: DiarizeStatus | null;
 }
 
-export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDialogProps) {
+export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, diarizeStatus }: TranscribeDialogProps) {
     const t = useT();
     const [model, setModel] = useState<WhisperChoice>('small');
     const [language, setLanguage] = useState<LanguageChoice>('auto');
@@ -262,13 +271,28 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
         if (!loaded) return;
         const accepted = buildAcceptDoc(loaded, rows);
         setAcceptError(false);
+        // The auto-chain trigger matrix (mode x completion): only a finished
+        // run in mode Otomatis chains into speaker detection.
+        const chainDiarize = shouldAutoChain(speakerMode, status?.state);
         try {
             await saveSubtitleDoc(projectId, accepted);
-            onAccept(accepted);
+            onAccept(accepted, chainDiarize);
+            // Otomatis: stay open through the chained diarize run instead of
+            // closing immediately, so its progress reads as part of this flow.
+            if (chainDiarize) setPhase('detecting');
+            else onClose();
         } catch {
             setAcceptError(true);
         }
     };
+
+    // The chained diarize run (started by EditorPage's onAccept) closes the
+    // dialog itself once it reaches a terminal state.
+    useEffect(() => {
+        if (phase !== 'detecting') return;
+        if (detectingDone(diarizeStatus)) onClose();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [phase, diarizeStatus]);
 
     // Back to the picker so a finished run does not lock the dialog to its review.
     const startOver = () => {
@@ -292,8 +316,10 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
     const included = rows.filter((row) => row.included).length;
     const missingModel = status?.model ?? model;
     const running = phase === 'starting' || phase === 'queued' || phase === 'running';
-    const stalled = running && isStalled(lastProgressRef.current.at, Date.now());
-    const eta = etaSeconds(samples, status?.progress ?? 0);
+    const now = Date.now();
+    const frozen = running && status?.phase === 'transcribing' && isFrozen(lastProgressRef.current.at, now);
+    const progress = running ? progressDisplay(status, samples, lastProgressRef.current.at, now) : null;
+    const audioDuration = audioDurationLabel(status?.audioDurationSecs);
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
@@ -561,39 +587,61 @@ export function TranscribeDialog({ projectId, onClose, onAccept }: TranscribeDia
                             />
                             <span className="text-xs text-muted">
                                 {t(phaseLabelKey(status, phase))}
-                                {showsPercent(status) && !stalled && status
-                                    ? ` ${t('transcribe.progress', { percent: status.progress })}`
+                                {progress
+                                    ? ` ${t(progress.estimated ? 'transcribe.progress.estimate' : 'transcribe.progress', { percent: progress.percent })}`
                                     : ''}
                             </span>
-                            {stalled && (
+                            {progress?.etaSeconds != null && (
                                 <span className="ml-auto text-xs text-muted">
-                                    {t('transcribe.elapsed', {
-                                        time: formatDuration((Date.now() - lastProgressRef.current.at) / 1000),
+                                    {t(progress.estimated ? 'transcribe.eta.estimate' : 'transcribe.eta', {
+                                        time: formatDuration(progress.etaSeconds),
                                     })}
                                 </span>
                             )}
-                            {!stalled && eta !== null && (
-                                <span className="ml-auto text-xs text-muted">
-                                    {t('transcribe.eta', { time: formatDuration(eta) })}
-                                </span>
-                            )}
                         </div>
+                        {audioDuration && (
+                            <p className="text-[10px] text-muted">
+                                {t('transcribe.audioDuration', { duration: audioDuration })}
+                            </p>
+                        )}
                         <div
                             role="progressbar"
                             aria-label={t('transcribe.title')}
                             aria-valuemin={0}
                             aria-valuemax={100}
-                            {...(status && !stalled ? { 'aria-valuenow': status.progress } : {})}
+                            aria-valuenow={progress?.percent ?? 0}
                             className="h-1 w-full overflow-hidden rounded-full border border-line bg-surface"
                         >
-                            {status && !stalled ? (
-                                <div
-                                    className="h-full bg-accent transition-all duration-500"
-                                    style={{ width: `${status.progress}%` }}
-                                />
-                            ) : (
-                                <div className="h-full w-full animate-pulse bg-accent/40" />
-                            )}
+                            <div
+                                className="h-full bg-accent transition-all duration-500"
+                                style={{ width: `${progress?.percent ?? 0}%` }}
+                            />
+                        </div>
+                        {frozen && <p className="text-[10px] text-muted">{t('transcribe.frozenNotice')}</p>}
+                    </div>
+                )}
+
+                {phase === 'detecting' && (
+                    <div className="mt-4 space-y-2" data-transcribe-detecting>
+                        <div className="flex items-center gap-2">
+                            <span
+                                className="h-3 w-3 animate-spin rounded-full border border-muted border-t-accent"
+                                aria-hidden
+                            />
+                            <span className="text-xs text-muted">{t('transcribe.phase.detectingSpeakers')}</span>
+                        </div>
+                        <div
+                            role="progressbar"
+                            aria-label={t('transcribe.phase.detectingSpeakers')}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={diarizeStatus?.progress ?? 0}
+                            className="h-1 w-full overflow-hidden rounded-full border border-line bg-surface"
+                        >
+                            <div
+                                className="h-full bg-accent transition-all duration-500"
+                                style={{ width: `${diarizeStatus?.progress ?? 0}%` }}
+                            />
                         </div>
                     </div>
                 )}

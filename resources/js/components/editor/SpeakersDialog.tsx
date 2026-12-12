@@ -21,6 +21,10 @@ interface Props {
     onAssignAll: (speakerId: number | undefined) => void;
     selectedCueId: number | null;
     onClose: () => void;
+    /** Detection mode lives in the editor shell: the transcribe dialog's
+     * auto-chain needs it even when this menu isn't open. */
+    mode: DetectionMode;
+    onModeChange: (mode: DetectionMode) => void;
     /** Auto speaker detection: live run state plus the flow actions. */
     diarizeStatus: DiarizeStatus | null;
     /** Cues still carrying an unconfirmed auto label (the review badges). */
@@ -60,6 +64,8 @@ export function SpeakersDialog({
     onAssignAll,
     selectedCueId,
     onClose,
+    mode,
+    onModeChange,
     diarizeStatus,
     suggestedCount,
     onRunAuto,
@@ -68,7 +74,6 @@ export function SpeakersDialog({
 }: Props) {
     const t = useT();
     const presets = builtinPresets();
-    const [mode, setMode] = useState<DetectionMode>('manual');
     const [force, setForce] = useState(false);
     const step = stepOf(diarizeStatus);
     const busy = isBusy(step);
@@ -179,7 +184,7 @@ export function SpeakersDialog({
                             type="button"
                             data-detect-mode="manual"
                             aria-pressed={mode === 'manual'}
-                            onClick={() => setMode('manual')}
+                            onClick={() => onModeChange('manual')}
                             className={mode === 'manual' ? btnSecondary : btnGhost}
                         >
                             {t('speakers.detect.manual')}
@@ -188,7 +193,7 @@ export function SpeakersDialog({
                             type="button"
                             data-detect-mode="auto"
                             aria-pressed={mode === 'auto'}
-                            onClick={() => setMode('auto')}
+                            onClick={() => onModeChange('auto')}
                             className={mode === 'auto' ? btnSecondary : btnGhost}
                         >
                             {t('speakers.detect.auto')}

@@ -8,6 +8,7 @@ import {
     defaultSpeakers,
     removeSpeaker,
     resolveCueStyle,
+    speakerColorOf,
     speakerRows,
     speakerThemeOf,
     updateSpeaker,
@@ -103,6 +104,30 @@ describe('per-speaker theme write-through', () => {
         const speakers = defaultSpeakers();
         const style = resolveCueStyle(undefined, speakerThemeOf(speakers, undefined), base);
         expect(style.fontSize).toBe(base.fontSize);
+    });
+});
+
+describe('speaker color write-through', () => {
+    const base = defaultTextStyle();
+
+    it('the speaker color reaches its cues when the speaker has no theme', () => {
+        const speakers = updateSpeaker(defaultSpeakers(), 1, { color: '#ff0000' });
+        const style = resolveCueStyle(undefined, speakerThemeOf(speakers, 1), base, speakerColorOf(speakers, 1));
+        expect(style.primaryColor).toEqual({ red: 255, green: 0, blue: 0, alpha: 255 });
+    });
+
+    it("the speaker theme's primary color wins over the speaker color", () => {
+        const theme: CueStyle = { primaryColor: { red: 0, green: 0, blue: 255, alpha: 255 } };
+        const speakers = updateSpeaker(defaultSpeakers(), 1, { color: '#ff0000', theme });
+        const style = resolveCueStyle(undefined, speakerThemeOf(speakers, 1), base, speakerColorOf(speakers, 1));
+        expect(style.primaryColor).toEqual({ red: 0, green: 0, blue: 255, alpha: 255 });
+    });
+
+    it('a per-cue override wins over the speaker color', () => {
+        const speakers = updateSpeaker(defaultSpeakers(), 1, { color: '#ff0000' });
+        const override: CueStyle = { primaryColor: { red: 0, green: 255, blue: 0, alpha: 255 } };
+        const style = resolveCueStyle(override, speakerThemeOf(speakers, 1), base, speakerColorOf(speakers, 1));
+        expect(style.primaryColor).toEqual({ red: 0, green: 255, blue: 0, alpha: 255 });
     });
 });
 

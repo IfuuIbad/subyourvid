@@ -13,7 +13,7 @@ import { useT } from '../../i18n';
 import { btnPrimary, btnSecondary } from '../../lib/buttons';
 import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
 import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
-import { cueTiers, resolveCueStyle, speakerThemeOf } from '../../../../lib/speakers';
+import { cueTiers, resolveCueStyle, speakerColorOf, speakerThemeOf } from '../../../../lib/speakers';
 import { transitionAt } from '../../../../lib/transitions';
 import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
 import { rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
@@ -274,7 +274,12 @@ function drawOverlay(
         .filter((cue) => toFrame(fps, cue.start) <= frame && frame < toFrame(fps, cue.end))
         .sort((a, b) => toFrame(fps, a.start) - toFrame(fps, b.start) || a.id - b.id);
     for (const cue of active) {
-        const style = resolveCueStyle(cueStyles[cue.id], speakerThemeOf(speakers, cue.speakerId), baseStyle);
+        const style = resolveCueStyle(
+            cueStyles[cue.id],
+            speakerThemeOf(speakers, cue.speakerId),
+            baseStyle,
+            speakerColorOf(speakers, cue.speakerId),
+        );
         drawCue(ctx, cue, style, tiers[cue.id] ?? 0, frame, fps, width, height);
     }
 }

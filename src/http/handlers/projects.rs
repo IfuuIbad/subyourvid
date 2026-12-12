@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use laravel::http::{Created, UploadedFile};
 use laravel::model::{create, update};
@@ -43,6 +44,7 @@ pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created
     let destination = Path::new(&video_path);
     fs::create_dir_all(destination.parent().unwrap())?;
     fs::copy(input.video.path(), destination)?;
+    wait_until_readable(destination)?;
     update!(project { video_path }).await?;
 
     Ok(Created(json!({
@@ -82,6 +84,21 @@ fn body(project: &Project) -> Value {
         "videoUrl": format!("/api/projects/{}/video", project.id),
         "createdAt": project.created_at,
     })
+}
+
+/// Windows can briefly hold a just-written file open (antivirus or search indexing scanning the
+/// new video), so a GET for `/video` right after upload can race that lock. Retry opening it for
+/// read, so the file is confirmed released before the upload response is sent.
+fn wait_until_readable(path: &Path) -> std::io::Result<()> {
+    let mut last_error = None;
+    for _ in 0..20 {
+        match fs::File::open(path) {
+            Ok(_) => return Ok(()),
+            Err(error) => last_error = Some(error),
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err(last_error.unwrap())
 }
 
 struct VideoProbe {
@@ -133,4 +150,35 @@ fn probe_video(path: &Path) -> laravel::Result<VideoProbe> {
         height: height as i32,
         duration_frames: fps.to_frame(duration),
     })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::fs;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    use super::wait_until_readable;
+
+    /// Simulates a process (e.g. antivirus) holding an exclusive lock on a just-written file for a
+    /// short time, the same race that produced the `os error 32` 500s on `/video`.
+    #[test]
+    fn retries_past_a_transient_exclusive_lock() {
+        let path = std::env::temp_dir().join("syv_wait_until_readable_test.tmp");
+        fs::write(&path, b"data").unwrap();
+
+        let locked = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(locked);
+        });
+
+        assert!(
+            wait_until_readable(&path).is_ok(),
+            "should retry past the transient lock"
+        );
+
+        holder.join().unwrap();
+        let _ = fs::remove_file(&path);
+    }
 }

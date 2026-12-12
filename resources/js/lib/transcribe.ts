@@ -4,6 +4,7 @@
 
 import type { MessageKey } from '../i18n';
 import type { SubtitleDoc } from '../../../lib/subtitle';
+import { isBusy, stepOf, type DetectionMode, type DiarizeStatus } from '../../../lib/diarization';
 
 /** The three picker choices per the README model table; `small` is the default. */
 export const WHISPER_CHOICES = [
@@ -67,9 +68,13 @@ export interface TranscribeStatus {
     language?: string;
     phase?: TranscribePhase;
     error?: string;
+    /** Audio length (seconds), the estimate's denominator; absent on older status files. */
+    audioDurationSecs?: number;
+    /** Wall-clock run start (epoch ms), so elapsed time survives a reload. */
+    startedAtMs?: number;
 }
 
-export type Phase = 'pick' | 'starting' | 'queued' | 'running' | 'review' | 'failed' | 'missing-model';
+export type Phase = 'pick' | 'starting' | 'queued' | 'running' | 'review' | 'detecting' | 'failed' | 'missing-model';
 
 /** queued -> running -> review (done); errors split into retry vs download prompt. */
 export function phaseOf(status: TranscribeStatus): Phase {
@@ -89,6 +94,12 @@ export function isMissingModelError(error: string | undefined): boolean {
     return error !== undefined && error.includes('is not downloaded');
 }
 
+/** Auto-chain matrix (mode x completion): a completed transcription chains
+ * into auto speaker detection only in mode Otomatis. */
+export function shouldAutoChain(mode: DetectionMode, state: ServerState | undefined): boolean {
+    return mode === 'auto' && state === 'done';
+}
+
 /**
  * Phase the dialog opens at after its mount-time GET /transcribe check: re-attach
  * to the job a refresh left behind, or start fresh at the picker when none exists.
@@ -100,6 +111,12 @@ export function openPhase(status: TranscribeStatus | null | undefined): Phase {
 /** Start is only clickable at the picker, and only once the re-attach check resolved. */
 export function startEnabled(phase: Phase, checked: boolean): boolean {
     return checked && phase === 'pick';
+}
+
+/** The chained diarize run no longer needs the dialog open once it reaches a
+ * terminal state (done/error/cancelled); null means it hasn't started yet. */
+export function detectingDone(diarizeStatus: DiarizeStatus | null): boolean {
+    return diarizeStatus !== null && !isBusy(stepOf(diarizeStatus));
 }
 
 /** Terminal fallback for the rare case where the in-app download cannot run. */
@@ -174,6 +191,8 @@ export function stageKey(phase: Phase): MessageKey {
             return 'transcribe.stage.running';
         case 'review':
             return 'transcribe.stage.done';
+        case 'detecting':
+            return 'transcribe.phase.detectingSpeakers';
         case 'failed':
         case 'missing-model':
             return 'transcribe.stage.error';
@@ -194,16 +213,12 @@ export function phaseLabelKey(status: TranscribeStatus | null | undefined, phase
     }
 }
 
-/** Whisper reports a percent mid-transcription; extraction and parsing stay label-only. */
-export function showsPercent(status: TranscribeStatus | null | undefined): boolean {
-    return status?.phase === 'transcribing' || (status?.state === 'running' && status.phase === undefined);
-}
+/** Whisper's percent frozen this long reads as a hang; past this we say so, but
+ * keep showing a climbing bar (the elapsed/duration estimate) instead of going dead. */
+export const FROZEN_MS = 60_000;
 
-/** A bar frozen this long is indistinguishable from a hang: fall back to indeterminate + elapsed. */
-export const STALL_MS = 30_000;
-
-export function isStalled(lastProgressAt: number, now: number): boolean {
-    return now - lastProgressAt >= STALL_MS;
+export function isFrozen(lastProgressAt: number, now: number): boolean {
+    return now - lastProgressAt >= FROZEN_MS;
 }
 
 export interface ProgressSample {
@@ -221,6 +236,70 @@ export function etaSeconds(samples: ProgressSample[], progress: number): number 
     const rate = (last.progress - first.progress) / elapsed;
     if (elapsed <= 0 || rate <= 0) return null;
     return Math.round((100 - progress) / rate);
+}
+
+/** Whisper's own percent is silent for extract/parse, and routinely for whole
+ * transcribing runs on builds that don't print `progress = N%`; a bar that never
+ * moves reads as dead. This heuristic assumes decoding runs at roughly this
+ * multiple of the audio's own length, so a bare elapsed clock becomes a
+ * climbing (labeled) guess instead. */
+const ESTIMATE_REALTIME_FACTOR = 1.5;
+
+/** Seconds since the run's wall-clock start, or null when the server hasn't sent one. */
+export function elapsedSecs(startedAtMs: number | null | undefined, now: number): number | null {
+    return startedAtMs == null ? null : Math.max(0, (now - startedAtMs) / 1000);
+}
+
+/** Capped below 100 — it is a guess, and only the real `done` state may claim finished. */
+export function estimatePercent(elapsed: number, audioDurationSecs: number): number {
+    if (audioDurationSecs <= 0) return 0;
+    const percent = (elapsed / (audioDurationSecs * ESTIMATE_REALTIME_FACTOR)) * 100;
+    return Math.min(99, Math.max(0, Math.round(percent)));
+}
+
+export function estimateRemainingSecs(elapsed: number, audioDurationSecs: number): number | null {
+    if (audioDurationSecs <= 0) return null;
+    return Math.max(0, Math.round(audioDurationSecs * ESTIMATE_REALTIME_FACTOR - elapsed));
+}
+
+export interface ProgressDisplay {
+    percent: number;
+    /** True once we fell back to the elapsed/duration guess rather than whisper's own percent. */
+    estimated: boolean;
+    etaSeconds: number | null;
+}
+
+/**
+ * What the dialog should show for percent/ETA: whisper's live percent while it
+ * is fresh (transcribing phase, updated within `FROZEN_MS`), otherwise the
+ * elapsed/duration estimate when a duration is known, otherwise the last real
+ * percent rather than nothing — the bar never goes dead.
+ */
+export function progressDisplay(
+    status: TranscribeStatus | null | undefined,
+    samples: ProgressSample[],
+    lastProgressAt: number,
+    now: number,
+): ProgressDisplay | null {
+    if (!status || (status.state !== 'queued' && status.state !== 'running')) return null;
+    const live = status.phase === 'transcribing' && !isFrozen(lastProgressAt, now);
+    if (live) {
+        return { percent: status.progress, estimated: false, etaSeconds: etaSeconds(samples, status.progress) };
+    }
+    const elapsed = elapsedSecs(status.startedAtMs, now);
+    if (elapsed !== null && status.audioDurationSecs) {
+        return {
+            percent: estimatePercent(elapsed, status.audioDurationSecs),
+            estimated: true,
+            etaSeconds: estimateRemainingSecs(elapsed, status.audioDurationSecs),
+        };
+    }
+    return { percent: status.progress, estimated: false, etaSeconds: etaSeconds(samples, status.progress) };
+}
+
+/** The denominator text ("8m 42s" of) once the project's own frame count gives us one. */
+export function audioDurationLabel(audioDurationSecs: number | null | undefined): string | null {
+    return audioDurationSecs != null && audioDurationSecs > 0 ? formatDuration(audioDurationSecs) : null;
 }
 
 export function formatDuration(seconds: number): string {

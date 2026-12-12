@@ -3,11 +3,13 @@ import { type CSSProperties, useEffect, useState } from 'react';
 import { intlLocale, useT, type MessageKey } from '../../i18n';
 import { type Cue, duration } from '../../../../lib/subtitle';
 import type { Speaker } from '../../../../lib/subtitle';
+import type { DetectionMode } from '../../../../lib/diarization';
 import { isCueStyleEmpty, type CuePlacement, type CueStyle } from '../../../../lib/style';
 import { btnDanger, btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { formatNumber } from '../../lib/format';
 import { timecode } from '../../../../lib/time';
 import type { Fps } from '../../../../lib/time';
+import { ContextMenu } from './CueContextMenu';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -23,6 +25,8 @@ const placementIcons: Record<CuePlacement, string> = {
 interface Props {
     cues: Cue[];
     speakers: Speaker[];
+    /** Manual mode: cues missing a speaker show the drag/Alt+S hint. */
+    speakerMode: DetectionMode;
     fps: Fps;
     playheadFrame: number;
     selectedCueId: number | null;
@@ -36,8 +40,8 @@ interface Props {
     onAdd: () => void;
     /** Clear a cue's per-cue override ("kembalikan ke tema"). */
     onClearStyle: (id: number) => void;
-    onInsertBefore: () => void;
-    onInsertAfter: () => void;
+    onInsertBefore: (id: number) => void;
+    onInsertAfter: (id: number) => void;
     /** Newly inserted cue: enter text-edit mode on it so typing starts now. */
     autoEditId: number | null;
     onDuplicate: (id: number) => void;
@@ -52,6 +56,7 @@ interface Props {
 export function CueListPanel({
     cues,
     speakers,
+    speakerMode,
     fps,
     playheadFrame,
     selectedCueId,
@@ -78,6 +83,8 @@ export function CueListPanel({
     const t = useT();
     const [editingId, setEditingId] = useState<number | null>(null);
     const [preEdit, setPreEdit] = useState('');
+    // Right-click menu for a cue row (position + target cue).
+    const [menu, setMenu] = useState<{ x: number; y: number; cueId: number } | null>(null);
 
     const startEditing = (id: number, text: string) => {
         setPreEdit(text);
@@ -99,7 +106,11 @@ export function CueListPanel({
     const canShiftBack = cues.length > 0 && cues.every((cue) => cue.startFrame >= 1);
 
     return (
-        <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+        <section
+            className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`}
+            style={style}
+            onContextMenu={(event) => event.preventDefault()}
+        >
             <header className="flex items-center justify-between border-b border-line px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('cues.title')}</h2>
                 <span className="flex items-center gap-2 text-xs text-muted">
@@ -130,6 +141,12 @@ export function CueListPanel({
                     return (
                         <div
                             key={cue.id}
+                            onContextMenu={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onSelect(cue.id);
+                                setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
+                            }}
                             className={`relative border-b border-line ${selectedRow ? 'bg-accent/10' : active ? 'bg-accent/5' : ''}`}
                         >
                             {active && <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent" />}
@@ -174,6 +191,7 @@ export function CueListPanel({
                                         rows={2}
                                         value={cue.text}
                                         onChange={(event) => onEditText(cue.id, event.target.value)}
+                                        onContextMenu={(event) => event.stopPropagation()}
                                         onKeyDown={(event) => {
                                             if (event.key === 'Escape') {
                                                 event.preventDefault();
@@ -189,6 +207,7 @@ export function CueListPanel({
                             ) : (
                                 <button
                                     type="button"
+                                    data-cue-row={cue.id}
                                     onClick={() => onSelect(cue.id)}
                                     onDoubleClick={() => startEditing(cue.id, cue.text)}
                                     onKeyDown={(event) => {
@@ -216,6 +235,11 @@ export function CueListPanel({
                                                     {speaker.name}
                                                 </span>
                                             )}
+                                            {!speaker && speakers.length > 0 && speakerMode === 'manual' && (
+                                                <span data-speaker-hint={cue.id} className="ml-2 text-muted/60 italic">
+                                                    {t('cues.speakerHint')}
+                                                </span>
+                                            )}
                                             {cue.placement && (
                                                 <span
                                                     className="ml-1.5"
@@ -239,10 +263,10 @@ export function CueListPanel({
                 </button>
                 {selected !== undefined && (
                     <>
-                        <button type="button" onClick={onInsertBefore} className={btnSecondary}>
+                        <button type="button" onClick={() => onInsertBefore(selected.id)} className={btnSecondary}>
                             {t('cues.insertBefore')}
                         </button>
-                        <button type="button" onClick={onInsertAfter} className={btnSecondary}>
+                        <button type="button" onClick={() => onInsertAfter(selected.id)} className={btnSecondary}>
                             {t('cues.insertAfter')}
                         </button>
                     </>
@@ -288,6 +312,25 @@ export function CueListPanel({
                     {t('cues.shiftForward')}
                 </button>
             </div>
+
+            {menu && (
+                <ContextMenu
+                    x={menu.x}
+                    y={menu.y}
+                    label={t('cues.menu.label')}
+                    onClose={() => setMenu(null)}
+                    items={[
+                        { label: t('cues.menu.insertBefore'), onSelect: () => onInsertBefore(menu.cueId) },
+                        { label: t('cues.menu.insertAfter'), onSelect: () => onInsertAfter(menu.cueId) },
+                        {
+                            label: t('cues.menu.duplicate'),
+                            separatorBefore: true,
+                            onSelect: () => onDuplicate(menu.cueId),
+                        },
+                        { label: t('cues.menu.delete'), danger: true, onSelect: () => onDelete(menu.cueId) },
+                    ]}
+                />
+            )}
         </section>
     );
 }

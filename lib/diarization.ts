@@ -117,3 +117,31 @@ export function acceptSpeakerSuggestions(cues: Cue[]): Cue[] {
 export function suggestedCueIds(cues: Cue[]): number[] {
     return cues.filter((cue) => cue.speakerSuggested === true).map((cue) => cue.id);
 }
+
+interface StorageLike {
+    getItem(key: string): string | null;
+    setItem(key: string, value: string): void;
+}
+
+function defaultStorage(): StorageLike | null {
+    return typeof window === 'undefined' ? null : window.localStorage;
+}
+
+const detectionModeKey = (projectId: number) => `subyourvid.detectionMode.${projectId}`;
+
+/**
+ * Detection mode persists per project (per browser): the menu is opened and
+ * closed independently of the transcribe dialog, so the auto-chain needs the
+ * last pick even when the menu that set it isn't mounted.
+ */
+export function loadDetectionMode(projectId: number, storage: StorageLike | null = defaultStorage()): DetectionMode {
+    return storage?.getItem(detectionModeKey(projectId)) === 'auto' ? 'auto' : 'manual';
+}
+
+export function saveDetectionMode(
+    projectId: number,
+    mode: DetectionMode,
+    storage: StorageLike | null = defaultStorage(),
+): void {
+    storage?.setItem(detectionModeKey(projectId), mode);
+}

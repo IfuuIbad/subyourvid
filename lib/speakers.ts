@@ -6,7 +6,7 @@
 // speaker theme (see `resolveCueStyle`).
 
 import { type Cue, type Speaker } from './subtitle';
-import { resolve, type CueStyle, type TextStyle } from './style';
+import { resolve, rgbaFromHex, type CueStyle, type TextStyle } from './style';
 
 export const MIN_SPEAKERS = 2;
 export const MAX_SPEAKERS = 8;
@@ -109,16 +109,20 @@ export function cueTiers(cues: Array<{ id: number; startFrame: number; endFrame:
 }
 
 /**
- * Style chain: base <- speaker theme <- per-cue override. The speaker theme
- * writes through to its cues' rendering; a per-cue override wins; clearing the
- * override falls back to the speaker theme.
+ * Style chain: base <- speaker color <- speaker theme <- per-cue override. The
+ * speaker color/theme write through to its cues' rendering; a per-cue override
+ * wins; clearing the override falls back to the speaker theme/color.
  */
 export function resolveCueStyle(
     cueStyle: CueStyle | undefined,
     speakerTheme: CueStyle | undefined,
     base: TextStyle,
+    speakerColor?: string,
 ): TextStyle {
-    const speakerResolved = speakerTheme ? resolve(speakerTheme, base) : base;
+    const colorResolved = speakerColor
+        ? { ...base, primaryColor: rgbaFromHex(speakerColor) ?? base.primaryColor }
+        : base;
+    const speakerResolved = speakerTheme ? resolve(speakerTheme, colorResolved) : colorResolved;
     return cueStyle ? resolve(cueStyle, speakerResolved) : speakerResolved;
 }
 
@@ -126,4 +130,10 @@ export function resolveCueStyle(
 export function speakerThemeOf(speakers: Speaker[] | undefined, speakerId: number | undefined): CueStyle | undefined {
     if (!speakers || speakerId == null) return undefined;
     return speakers.find((speaker) => speaker.id === speakerId)?.theme;
+}
+
+/** Roster color of the cue's speaker, if any. */
+export function speakerColorOf(speakers: Speaker[] | undefined, speakerId: number | undefined): string | undefined {
+    if (!speakers || speakerId == null) return undefined;
+    return speakers.find((speaker) => speaker.id === speakerId)?.color;
 }

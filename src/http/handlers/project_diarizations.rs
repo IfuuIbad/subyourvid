@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use crate::jobs::Diarize;
 use crate::models::Project;
-use crate::support::diarization::{self, DiarizeState, DiarizationStatus};
+use crate::support::diarization::{self, DiarizationStatus, DiarizeState};
 
 /// Start an automatic speaker-detection run for the project. Idempotent:
 /// re-posting while a run is queued/running just re-attaches to it, while

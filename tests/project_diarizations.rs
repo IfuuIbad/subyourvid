@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use app::jobs::Diarize;
 use app::models::Project;
 use app::support::diarization::{
-    self, DiarizePhase, DiarizeSegment, DiarizeState, DiarizationStatus, ENGINE_MODEL_FILE,
+    self, DiarizationStatus, DiarizePhase, DiarizeSegment, DiarizeState, ENGINE_MODEL_FILE,
 };
 use laravel::process;
 use laravel::testing::prelude::*;
@@ -45,16 +45,46 @@ async fn diarizing_a_project_queues_the_diarize_job(app: Application) -> laravel
     Ok(())
 }
 
+/// The auto-chain (mode Otomatis) posts here once the transcript is accepted:
+/// the finished transcribe flow must hand off to a queued Diarize job, and a
+/// double-fired chain call before the worker picks it up re-attaches instead
+/// of stacking a second job.
+#[laravel::test]
+async fn the_transcribe_auto_chain_enqueues_the_diarize_job(app: Application) -> laravel::Result<()> {
+    let disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let project = Project::factory().create().await?;
+    let url = format!("/api/projects/{}/diarize", project.id);
+
+    // The transcribe run the chain follows (mode Otomatis chose it).
+    app.post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({ "model": "small" }))
+        .await
+        .assert_status(202);
+
+    // The chain call from the accept flow, then an accidental double-fire.
+    let response = app.post(&url).await;
+    response.assert_status(202);
+    assert!(response.json()["jobId"].is_string());
+    // The re-attach answer proves no second job was queued.
+    app.post(&url)
+        .await
+        .assert_json(json!({ "running": true, "state": "queued" }));
+
+    queue.assert_pushed_where::<Diarize>(|job| job.project.id == project.id);
+    let status = diarization::load(project.id).await?.unwrap();
+    assert_eq!(status.state, DiarizeState::Queued);
+    disk.assert_exists(&format!("projects/{}/diarization.json", project.id))
+        .await;
+    Ok(())
+}
+
 #[laravel::test]
 async fn diarize_reattaches_while_a_run_is_live_instead_of_double_queuing(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let queue = queue::fake();
     let project = Project::factory().create().await?;
-    diarization::save(
-        project.id,
-        &DiarizationStatus::running(DiarizePhase::Diarizing, 45),
-    )
-    .await?;
+    diarization::save(project.id, &DiarizationStatus::running(DiarizePhase::Diarizing, 45)).await?;
 
     let response = app.post(format!("/api/projects/{}/diarize", project.id)).await;
     response.assert_status(202);
@@ -70,11 +100,7 @@ async fn diarize_status_reports_progress_and_segments(app: Application) -> larav
     let url = format!("/api/projects/{}/diarize", project.id);
     app.get(&url).await.assert_status(404);
 
-    diarization::save(
-        project.id,
-        &DiarizationStatus::running(DiarizePhase::Downloading, 20),
-    )
-    .await?;
+    diarization::save(project.id, &DiarizationStatus::running(DiarizePhase::Downloading, 20)).await?;
     app.get(&url)
         .await
         .assert_ok()
@@ -108,11 +134,7 @@ async fn cancelling_a_diarize_run_writes_the_cancelled_state(app: Application) -
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;
     let url = format!("/api/projects/{}/diarize", project.id);
-    diarization::save(
-        project.id,
-        &DiarizationStatus::running(DiarizePhase::Diarizing, 30),
-    )
-    .await?;
+    diarization::save(project.id, &DiarizationStatus::running(DiarizePhase::Diarizing, 30)).await?;
 
     app.delete(&url).await.assert_ok();
     let status = diarization::load(project.id).await?.unwrap();
@@ -124,11 +146,7 @@ async fn cancelling_a_diarize_run_writes_the_cancelled_state(app: Application) -
 async fn the_diarize_failed_hook_closes_a_running_state_file(_app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;
-    diarization::save(
-        project.id,
-        &DiarizationStatus::running(DiarizePhase::Diarizing, 50),
-    )
-    .await?;
+    diarization::save(project.id, &DiarizationStatus::running(DiarizePhase::Diarizing, 50)).await?;
 
     // The worker's timeout death lands in `failed` with a JobTimedOut error.
     Diarize {

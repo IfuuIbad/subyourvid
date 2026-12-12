@@ -701,9 +701,9 @@ fn karaoke_boundaries(words: &[&str], total_cs: i64) -> Vec<i64> {
     boundaries
 }
 
-/// Resolved display style + tier offset in PlayRes px: base <- speaker theme
-/// <- per-cue override, then placement and overlap tier adjust. Mirrored by
-/// lib/speakers.ts (`resolveCueStyle`) and lib/placement.ts.
+/// Resolved display style + tier offset in PlayRes px: base <- speaker color
+/// <- speaker theme <- per-cue override, then placement and overlap tier
+/// adjust. Mirrored by lib/speakers.ts (`resolveCueStyle`) and lib/placement.ts.
 fn display_style(
     document: &SubtitleDocument,
     base_style: &TextStyle,
@@ -711,15 +711,19 @@ fn display_style(
     tier: i64,
     scale: f64,
 ) -> (TextStyle, f64) {
-    let speaker_theme = cue
+    let speaker = cue
         .speaker_id
         .zip(document.speakers.as_ref())
-        .and_then(|(id, speakers)| speakers.iter().find(|speaker| speaker.id == id))
-        .and_then(|speaker| speaker.theme.as_ref());
-    let mut style = match speaker_theme {
-        Some(theme) => theme.resolve(base_style),
-        None => base_style.clone(),
-    };
+        .and_then(|(id, speakers)| speakers.iter().find(|speaker| speaker.id == id));
+    let mut style = base_style.clone();
+    if let Some(speaker) = speaker {
+        if let Some(color) = Rgba::from_hex(&speaker.color) {
+            style.primary_color = color;
+        }
+        if let Some(theme) = speaker.theme.as_ref() {
+            style = theme.resolve(&style);
+        }
+    }
     if let Some(override_style) = &cue.style {
         style = override_style.resolve(&style);
     }
@@ -1516,5 +1520,84 @@ mod tests {
         // speaker theme reaches its cue; the per-cue override keeps only its own fields
         assert!(script.contains("Style: S0,Arial,64,&H000000FF"), "\n{script}");
         assert!(script.contains("Style: S1,Arial,30,&H000000FF"), "\n{script}");
+    }
+
+    #[test]
+    fn speaker_color_writes_through_when_speaker_has_no_theme() {
+        use crate::support::subtitle::document::Speaker;
+
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.speakers = Some(vec![Speaker {
+            id: 1,
+            name: "Pembicara A".to_string(),
+            color: "#ff0000".to_string(),
+            theme: None,
+        }]);
+        document.add_cue(0, 60, "merah").unwrap();
+        document.cues[0].speaker_id = Some(1);
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // speaker.color (#ff0000) must land as the primary color: &H000000FF (BGR, alpha 0)
+        assert!(script.contains("Style: S0,Arial,48,&H000000FF"), "\n{script}");
+    }
+
+    #[test]
+    fn speaker_theme_primary_color_wins_over_speaker_color() {
+        use crate::support::subtitle::document::Speaker;
+        use crate::support::subtitle::style::Rgba;
+
+        let blue = Rgba {
+            red: 0,
+            green: 0,
+            blue: 255,
+            alpha: 255,
+        };
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.speakers = Some(vec![Speaker {
+            id: 1,
+            name: "Pembicara A".to_string(),
+            color: "#ff0000".to_string(),
+            theme: Some(CueStyle {
+                primary_color: Some(blue),
+                ..CueStyle::default()
+            }),
+        }]);
+        document.add_cue(0, 60, "biru").unwrap();
+        document.cues[0].speaker_id = Some(1);
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // theme's blue (&H00FF0000) outranks the speaker color red
+        assert!(script.contains("Style: S0,Arial,48,&H00FF0000"), "\n{script}");
+    }
+
+    #[test]
+    fn cue_override_wins_over_speaker_color() {
+        use crate::support::subtitle::document::Speaker;
+
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.speakers = Some(vec![Speaker {
+            id: 1,
+            name: "Pembicara A".to_string(),
+            color: "#ff0000".to_string(),
+            theme: None,
+        }]);
+        document.add_cue(0, 60, "hijau").unwrap();
+        document.cues[0].speaker_id = Some(1);
+        document.cues[0].style = Some(CueStyle {
+            primary_color: Some(Rgba {
+                red: 0,
+                green: 255,
+                blue: 0,
+                alpha: 255,
+            }),
+            ..CueStyle::default()
+        });
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // per-cue override (green, &H0000FF00) outranks speaker.color (red)
+        assert!(script.contains("Style: S0,Arial,48,&H0000FF00"), "\n{script}");
     }
 }

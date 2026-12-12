@@ -71,7 +71,15 @@ async fn run(
     language: WhisperLanguage,
     config: &Whisper,
 ) -> laravel::Result<()> {
-    save_phase(project.id, model, language, TranscriptionPhase::Extracting, 0).await?;
+    let timing = RunTiming {
+        audio_duration_secs: transcription::audio_duration_secs(
+            project.duration_frames,
+            project.fps_num,
+            project.fps_den,
+        ),
+        started_at_ms: transcription::now_ms(),
+    };
+    save_phase(project.id, model, language, TranscriptionPhase::Extracting, 0, &timing).await?;
     let fps = Fps::new(
         project.fps_num.try_into().map_err(|_| WhisperError::InvalidFrameRate)?,
         project.fps_den.try_into().map_err(|_| WhisperError::InvalidFrameRate)?,
@@ -91,6 +99,7 @@ async fn run(
         language,
         TranscriptionPhase::Transcribing,
         EXTRACT_PROGRESS,
+        &timing,
     )
     .await?;
     // whisper streams percents into the channel while `save_progress` persists
@@ -98,11 +107,19 @@ async fn run(
     let (percents, updates) = unbounded_channel();
     let (segments, written) = tokio::join!(
         whisper::transcribe(config, model, language, &wav, &fps, &noise, percents),
-        save_progress(updates, project.id, model, language),
+        save_progress(updates, project.id, model, language, &timing),
     );
     let segments = segments?;
     written?;
-    save_phase(project.id, model, language, TranscriptionPhase::Parsing, PARSE_PROGRESS).await?;
+    save_phase(
+        project.id,
+        model,
+        language,
+        TranscriptionPhase::Parsing,
+        PARSE_PROGRESS,
+        &timing,
+    )
+    .await?;
     save_document(project.id, &whisper::build_document(fps, segments)).await?;
 
     let mut project = project.clone();
@@ -118,12 +135,21 @@ async fn save_progress(
     project_id: u64,
     model: WhisperModel,
     language: WhisperLanguage,
+    timing: &RunTiming,
 ) -> laravel::Result<()> {
     let mut last_write = (Instant::now(), EXTRACT_PROGRESS);
     while let Some(percent) = updates.recv().await {
         let progress = transcribing_progress(percent);
         if worth_writing(last_write.0.elapsed(), progress - last_write.1) {
-            save_phase(project_id, model, language, TranscriptionPhase::Transcribing, progress).await?;
+            save_phase(
+                project_id,
+                model,
+                language,
+                TranscriptionPhase::Transcribing,
+                progress,
+                timing,
+            )
+            .await?;
             last_write = (Instant::now(), progress);
         }
     }
@@ -139,16 +165,25 @@ fn worth_writing(since_last: Duration, delta: i32) -> bool {
     since_last >= Duration::from_secs(1) || delta.abs() >= 2
 }
 
+/// The run's audio length and wall-clock start, threaded through every phase
+/// write so the client can compute an estimate once whisper's own percent goes quiet.
+struct RunTiming {
+    audio_duration_secs: Option<f64>,
+    started_at_ms: u64,
+}
+
 async fn save_phase(
     project_id: u64,
     model: WhisperModel,
     language: WhisperLanguage,
     phase: TranscriptionPhase,
     progress: i32,
+    timing: &RunTiming,
 ) -> laravel::Result<()> {
     transcription::save(
         project_id,
-        &TranscriptionStatus::running(phase, progress, model, language),
+        &TranscriptionStatus::running(phase, progress, model, language)
+            .with_timing(timing.audio_duration_secs, timing.started_at_ms),
     )
     .await
 }
