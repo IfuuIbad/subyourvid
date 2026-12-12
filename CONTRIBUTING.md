@@ -19,14 +19,20 @@ Branch protection rule yang dimaksud (require pull request, require status check
 ## Jalankan sebelum buka PR
 
 ```sh
-cargo test                     # tes Rust
-cargo clippy --all-targets     # lint Rust
-npm run check                  # lint/format frontend
-npm run types:check            # typecheck frontend
-npm run e2e                    # end-to-end, kalau menyentuh UI/flow utama
+cargo test                                  # tes Rust
+cargo clippy --all-targets -- -D warnings   # lint Rust — WAJIB -D warnings
+npm run test                                # tes frontend
+npm run check                               # lint/format frontend
+npm run types:check                         # typecheck frontend
+npm run build                               # pastikan build frontend sukses
+npm run e2e                                 # end-to-end, kalau menyentuh UI/flow utama
 ```
 
-Semua ini juga yang dijalankan CI (`.github/workflows/ci.yml`) — jalankan dulu secara lokal supaya PR langsung hijau.
+Standar verifikasi — poin yang sudah pernah menjebak kita:
+
+- **CI menjalankan clippy dengan `-D warnings`: SEMUA warning = gagal.** `cargo clippy` yang lolos lokal **bukan** bukti hijau — jalankan versi `-D warnings`-nya. (Nyata: warning "by-design" di test di-approve lokal, CI merah.)
+- **Folder aset baru di root wajib masuk `COPY` di `Dockerfile`** (contoh nyata: `templates/` — build frontend lokal sukses, Docker gagal "module not found"). Local `npm run build` hijau **bukan** bukti Docker job hijau.
+- **Branch protection menolak merge selama CI belum hijau** — jalankan gate yang sama secara lokal supaya PR langsung lolos.
 
 ---
 
@@ -38,4 +44,5 @@ This project follows [GitHub Flow](https://docs.github.com/en/get-started/using-
 - Open a PR, keep CI green, get it reviewed by the project manager, then squash-merge.
 - Releases are tags, not direct pushes: `vX.Y.Z` or `vX.Y.Z-beta.N`. A pushed tag triggers a GitHub Release; the Windows portable build (`SubYourVid-win64.zip` + `.sha256` via `npm run make:portable`) is attached as a release asset.
 - Branch protection (require PR, require CI to pass before merge) is configured by the manager on GitHub — this doc describes the intended rule, it doesn't set it.
-- Before opening a PR, run: `cargo test`, `cargo clippy --all-targets`, `npm run check`, `npm run types:check`, and `npm run e2e` if your change touches the UI — same checks CI runs.
+- Before opening a PR, run the CI-equivalent gates: `cargo test`, **`cargo clippy --all-targets -- -D warnings`** (CI denies ALL warnings — a clean plain `clippy` is NOT proof), `npm run test`, `npm run check`, `npm run types:check`, `npm run build`, and `npm run e2e` if your change touches the UI.
+- New top-level asset directories (like `templates/`) must be added to the Dockerfile `COPY` list — a local green build does not prove the Docker job green.
