@@ -11,40 +11,37 @@ SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan
 
 ## Kenapa SubYourVid?
 
-- **Auto-subtitle lokal** — transkrip otomatis pakai Whisper, jalan di komputer sendiri.
+- **Auto-subtitle, akselerasi GPU** — transkrip otomatis pakai Whisper, jalan di komputer sendiri; GPU dipakai otomatis kalau terdeteksi.
 - **Deteksi pembicara** — bedain siapa ngomong apa secara otomatis.
 - **Potong video per-frame** — trim, split, susun ulang, tanpa render ulang berkali-kali.
 - **Efek, transisi & template subtitle** — gaya ala software editing profesional, tinggal pilih.
 - **Export Shorts (9:16) atau landscape (16:9)** — subtitle langsung di-burn ke video.
+- **Export langsung ke folder** — hasil render masuk ke `Videos\SubYourVid` (bisa diganti), tombol "Buka folder" langsung ke Explorer.
+- **Tur pemandu** — tur interaktif buat yang baru pertama kali pakai.
 - **Dark/light theme, Bahasa Indonesia & English** — pilih sendiri.
 
 ## Tampilan Aplikasi
 
-| Dashboard | Export |
-| --- | --- |
-| ![Dashboard proyek](docs/qa/baseline/dashboard-withprojects-dark.png) | ![Dialog export](docs/qa/baseline/editor-export-dialog-dark.png) |
+| Dashboard | Export | Tur Pemandu |
+| --- | --- | --- |
+| ![Dashboard proyek](docs/qa/baseline/dashboard-withprojects-dark.png) | ![Dialog export](docs/qa/baseline/editor-export-dialog-dark.png) | ![Tur pemandu](docs/qa/baseline/tour/welcome-splash-id.png) |
 
 ## Cara Pakai
 
 ### Windows — 30 detik, tanpa terminal
 
 1. **Unduh** `SubYourVid-win64.zip` dari halaman [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest).
-2. **Ekstrak** ke folder mana saja (Desktop, Downloads, dll).
+2. **Ekstrak** (klik kanan file zip → *Extract All*).
 3. **Klik dua kali `start.bat`.**
+4. Browser kebuka otomatis → splash → pakai.
 
-Browser terbuka otomatis ke SubYourVid. Gak perlu install Docker, gak perlu buka terminal.
+![Layar awal SubYourVid](docs/qa/firstrun/01-first-screen-welcome-splash.png)
+
+Butuh Windows 10 atau lebih baru, RAM ~2 GB. GPU opsional — driver GPU biasa udah cukup, **tidak perlu** install Vulkan SDK.
 
 > whisper-cli (transkripsi, dengan akselerasi GPU/Vulkan) sudah ada di dalam paket. Pertama kali jalan, SubYourVid mengunduh ffmpeg (~150 MB, sekali saja, butuh internet). Setelah itu, jalan tanpa koneksi internet.
 
-### Developer
-
-```sh
-git clone https://github.com/IfuuIbad/subyourvid.git
-cd subyourvid
-docker compose up --build
-```
-
-Panduan lengkap (requirement, setup tanpa Docker, konfigurasi `.env`, command development): [docs/development.md](docs/development.md).
+Ingin berkontribusi? Lihat [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Perbandingan
 
@@ -97,7 +94,7 @@ Ya. Open source, lisensi MIT, gak ada biaya tersembunyi atau langganan.
 Bisa — pilih `tiny` / `base` / `small` / `medium` / `large-v3` sesuai kecepatan vs akurasi yang kamu mau.
 
 **Jalan di Mac/Linux?**
-Belum ada paket siap-pakai untuk itu; pakai jalur developer (Docker atau `cargo run`) di [docs/development.md](docs/development.md).
+Belum ada paket siap-pakai untuk itu. Panduan developer ada di [docs/development.md](docs/development.md).
 
 **Butuh GPU?**
 Enggak. GPU itu opsional — kalau ada dan whisper-cli-nya mendukung Vulkan, transkripsi otomatis lebih cepat pakai GPU; tanpa GPU, CPU tetap jalan normal. Dialog transkripsi (bagian "Lanjutan") menunjukkan perangkat yang bakal dipakai, dan kamu bisa pindah ke CPU secara manual kapan saja.
@@ -114,8 +111,8 @@ Untuk arsitektur, struktur proyek, dan referensi API: lihat folder [docs/](docs/
 
 SubYourVid is a free, open-source, local-first subtitle studio: it transcribes your video with Whisper running on your own machine (no cloud upload), lets you edit subtitles frame-accurately, apply styles/effects/templates, then burns them into a Shorts (9:16) or landscape (16:9) export.
 
-- **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal, no Docker.
-- **Developer:** `git clone` + `docker compose up --build` (or run locally with `cargo run`) — see [docs/development.md](docs/development.md) for full setup, and [docs/architecture.md](docs/architecture.md) / [docs/structure.md](docs/structure.md) / [docs/api.md](docs/api.md) for the deeper reference.
+- **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal needed.
+- **Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and [docs/development.md](docs/development.md) for developer setup ([architecture.md](docs/architecture.md) / [structure.md](docs/structure.md) / [api.md](docs/api.md) for deeper reference).
 - **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
 - **Exports land directly in `Videos\SubYourVid`** (editable in the Export dialog) — no download step; "Open folder" jumps straight to the file in Explorer.
 

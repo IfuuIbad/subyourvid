@@ -131,6 +131,10 @@ cannot hallucinate subtitles there), **speech sensitivity** (`--vad-threshold`),
 **no-speech cutoff** (`--no-speech-thold`), and **denoise** (ffmpeg
 `afftdn=nr=12:tn=1` pre-filter on audio extract, off by default).
 
+## Git workflow
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the branch naming, PR, CI, review, and release-tag flow.
+
 ## Development commands
 
 | Command | What it does |
