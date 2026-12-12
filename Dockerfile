@@ -12,6 +12,7 @@ FROM ${NODE_IMAGE} AS frontend
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json vite.config.ts ./
 COPY resources ./resources
+COPY templates ./templates
 # pages import the root lib/ TS-mirror ('../../../lib/...'); needed before npm run build.
 COPY lib ./lib
 RUN npm ci && npm run build
