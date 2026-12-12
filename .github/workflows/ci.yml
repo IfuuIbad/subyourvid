@@ -89,8 +89,10 @@ jobs:
     docker:
         name: Docker build
         runs-on: ubuntu-latest
-        # Build the image only where it matters (main + release tags) to save CI minutes.
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        # Build on main, release tags, AND pull requests: PR runs are the only way to catch
+        # Dockerfile regressions (missing COPY) before merge — the templates/ bug shipped
+        # red for days because Docker never ran on PRs.
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         steps:
             - uses: actions/checkout@v7
 
