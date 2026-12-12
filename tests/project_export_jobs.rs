@@ -8,6 +8,21 @@ use laravel::testing::prelude::*;
 use laravel::{queue, storage};
 use serde_json::{Value, json};
 
+// `ExportVideo` writes straight to `storage/app/projects/{id}/exports/` on the
+// real disk, bypassing the storage facade `_disk` fakes, so a project id
+// shared with another test (including `tests/export_video.rs`, run as its
+// own `cargo test` process) would clobber that test's output. Give the
+// project an id no other process would pick.
+fn unique_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    millis * 1000 + COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
 #[laravel::test]
 async fn queueing_video_exports_creates_one_job_per_layout(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
@@ -54,6 +69,7 @@ async fn queued_exports_report_progress_and_produce_both_layouts(app: Applicatio
         "color=c=black:size=640x360:rate=30:duration=3",
     );
     let project = create!(Project {
+        id: unique_id(),
         name: "Export Jobs",
         video_path: source.to_string_lossy(),
         fps_num: 30,
@@ -146,7 +162,7 @@ async fn export_jobs_reject_bad_kinds_and_foreign_jobs(app: Application) -> lara
 
 /// Tiny real mp4 generated with ffmpeg so exports run against actual video bytes.
 fn fixture_mp4(name: &str, lavfi: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(name);
+    let path = std::env::temp_dir().join(format!("{}_{name}", unique_id()));
     let output = Command::new("ffmpeg")
         .args(["-y", "-f", "lavfi", "-i", lavfi, "-pix_fmt", "yuv420p"])
         .arg(&path)

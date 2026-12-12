@@ -106,7 +106,10 @@ pub fn diarize_with_hooks(
     let mut embedder = Embedder::new(model)?;
     let mut embeddings = Vec::with_capacity(windows.len());
     for (index, &(start, end)) in windows.iter().enumerate() {
-        if hooks.cancelled.is_some_and(|cancelled| cancelled.load(Ordering::Relaxed)) {
+        if hooks
+            .cancelled
+            .is_some_and(|cancelled| cancelled.load(Ordering::Relaxed))
+        {
             return Err(DiarizeError::Cancelled);
         }
         if let Some(updates) = hooks.updates {

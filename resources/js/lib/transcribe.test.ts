@@ -1,30 +1,36 @@
 import { describe, expect, it } from 'vitest';
 
 import { DOCUMENT_VERSION, newDoc, toJson, type SubtitleDoc } from '../../../lib/subtitle';
+import type { DiarizeStatus } from '../../../lib/diarization';
 import {
+    FROZEN_MS,
     LANGUAGE_CHOICES,
-    STALL_MS,
     WHISPER_CHOICES,
+    shouldAutoChain,
+    audioDurationLabel,
     buildAcceptDoc,
     canRetryDownload,
     clampThreshold,
     defaultNoise,
+    detectingDone,
     downloadCommand,
     downloadPhase,
     downloadPercent,
+    estimatePercent,
+    estimateRemainingSecs,
     etaSeconds,
     formatDuration,
     formatMegabytes,
     formatSpeed,
-    isStalled,
+    isFrozen,
     isMissingModelError,
     languageLabelKey,
     openPhase,
     phaseLabelKey,
     phaseOf,
+    progressDisplay,
     reviewRows,
     shouldAutoTranscribe,
-    showsPercent,
     stageKey,
     startBody,
     startEnabled,
@@ -65,6 +71,47 @@ describe('transcription state machine', () => {
         expect(stageKey('review')).toBe('transcribe.stage.done');
         expect(stageKey('failed')).toBe('transcribe.stage.error');
         expect(stageKey('missing-model')).toBe('transcribe.stage.error');
+    });
+});
+
+// Auto-chain: accepting the transcript under mode Otomatis chains into auto
+// speaker detection instead of closing; mode Manual keeps today's behavior.
+describe('auto-chain trigger matrix (mode x completion)', () => {
+    function diarize(state: DiarizeStatus['state']): DiarizeStatus {
+        return { state, progress: state === 'running' ? 50 : 100 };
+    }
+
+    it('chains into speaker detection only for a completed run in Otomatis', () => {
+        expect(shouldAutoChain('auto', 'done')).toBe(true);
+    });
+
+    it('never chains in Manual, whatever the run state', () => {
+        for (const state of ['queued', 'running', 'done', 'error'] as const) {
+            expect(shouldAutoChain('manual', state)).toBe(false);
+        }
+    });
+
+    it('never chains before the transcription is done', () => {
+        for (const state of ['queued', 'running', 'error'] as const) {
+            expect(shouldAutoChain('auto', state)).toBe(false);
+        }
+    });
+
+    it('an unknown run state (older server) never chains', () => {
+        expect(shouldAutoChain('auto', undefined)).toBe(false);
+        expect(shouldAutoChain('manual', undefined)).toBe(false);
+    });
+
+    it('stays open while the chained run is queued or running', () => {
+        expect(detectingDone(null)).toBe(false);
+        expect(detectingDone(diarize('queued'))).toBe(false);
+        expect(detectingDone(diarize('running'))).toBe(false);
+    });
+
+    it('closes once the chained run reaches a terminal state', () => {
+        expect(detectingDone(diarize('done'))).toBe(true);
+        expect(detectingDone(diarize('error'))).toBe(true);
+        expect(detectingDone(diarize('cancelled'))).toBe(true);
     });
 });
 
@@ -190,19 +237,77 @@ describe('live progress display', () => {
         expect(phaseLabelKey(null, 'queued')).toBe('transcribe.stage.queued');
     });
 
-    it('shows the percent only while whisper reports one', () => {
-        expect(showsPercent(phased('transcribing', 43))).toBe(true);
-        expect(showsPercent(phased('extracting', 3))).toBe(false);
-        expect(showsPercent(phased('parsing', 97))).toBe(false);
-        expect(showsPercent(status('running', 25))).toBe(true);
-        expect(showsPercent(status('queued', 0))).toBe(false);
-        expect(showsPercent(null)).toBe(false);
+    it('flags a bar frozen for 60 seconds', () => {
+        expect(isFrozen(1_000, 1_000 + FROZEN_MS - 1)).toBe(false);
+        expect(isFrozen(1_000, 1_000 + FROZEN_MS)).toBe(true);
+        expect(isFrozen(1_000, 1_000 + FROZEN_MS + 5_000)).toBe(true);
     });
 
-    it('flags a bar frozen for 30 seconds as stalled', () => {
-        expect(isStalled(1_000, 1_000 + STALL_MS - 1)).toBe(false);
-        expect(isStalled(1_000, 1_000 + STALL_MS)).toBe(true);
-        expect(isStalled(1_000, 1_000 + STALL_MS + 5_000)).toBe(true);
+    it('estimates percent from elapsed time over audio duration, capped below 100', () => {
+        expect(estimatePercent(0, 60)).toBe(0);
+        expect(estimatePercent(45, 60)).toBe(50); // 45 / (60 * 1.5)
+        expect(estimatePercent(90, 60)).toBe(99); // would be 100: clamped to 99, it's a guess
+        expect(estimatePercent(45, 0)).toBe(0);
+    });
+
+    it('estimates remaining seconds from elapsed time over audio duration', () => {
+        expect(estimateRemainingSecs(45, 60)).toBe(45); // 60*1.5 - 45
+        expect(estimateRemainingSecs(200, 60)).toBe(0); // never negative
+        expect(estimateRemainingSecs(45, 0)).toBeNull();
+    });
+
+    it('reports audio duration labels, folding away unknown durations', () => {
+        expect(audioDurationLabel(522)).toBe('8m 42s');
+        expect(audioDurationLabel(0)).toBeNull();
+        expect(audioDurationLabel(undefined)).toBeNull();
+        expect(audioDurationLabel(null)).toBeNull();
+    });
+
+    describe('progressDisplay', () => {
+        const withTiming = (status: TranscribeStatus, startedAtMs: number, audioDurationSecs: number) => ({
+            ...status,
+            startedAtMs,
+            audioDurationSecs,
+        });
+
+        it("shows whisper's own live percent while the transcribing phase is fresh", () => {
+            const samples = [
+                { at: 0, progress: 20 },
+                { at: 10_000, progress: 40 },
+            ];
+            const display = progressDisplay(withTiming(phased('transcribing', 40), 0, 60), samples, 10_000, 15_000);
+            expect(display).toEqual({ percent: 40, estimated: false, etaSeconds: etaSeconds(samples, 40) });
+        });
+
+        it('falls back to the elapsed/duration estimate once the live percent goes stale', () => {
+            const now = 70_000;
+            const lastProgressAt = now - FROZEN_MS; // frozen right at the threshold
+            const display = progressDisplay(withTiming(phased('transcribing', 40), 0, 60), [], lastProgressAt, now);
+            expect(display).toEqual({
+                percent: estimatePercent(70, 60),
+                estimated: true,
+                etaSeconds: estimateRemainingSecs(70, 60),
+            });
+        });
+
+        it('estimates through phases whisper never reports a percent for', () => {
+            const display = progressDisplay(withTiming(phased('extracting', 0), 0, 60), [], 0, 30_000);
+            expect(display).toEqual({
+                percent: estimatePercent(30, 60),
+                estimated: true,
+                etaSeconds: estimateRemainingSecs(30, 60),
+            });
+        });
+
+        it('falls back to the last real percent when no audio duration is known', () => {
+            const display = progressDisplay(phased('extracting', 5), [], 0, 30_000);
+            expect(display).toEqual({ percent: 5, estimated: false, etaSeconds: null });
+        });
+
+        it('shows nothing once the run is no longer queued or running', () => {
+            expect(progressDisplay(status('done', 100), [], 0, 0)).toBeNull();
+            expect(progressDisplay(null, [], 0, 0)).toBeNull();
+        });
     });
 
     it('estimates the remaining time from the rolling progress rate', () => {

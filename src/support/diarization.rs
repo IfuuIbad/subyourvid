@@ -122,10 +122,7 @@ impl DiarizationStatus {
 }
 
 pub async fn load(project_id: u64) -> laravel::Result<Option<DiarizationStatus>> {
-    match storage::disk("app")?
-        .json::<DiarizationStatus>(&path(project_id))
-        .await
-    {
+    match storage::disk("app")?.json::<DiarizationStatus>(&path(project_id)).await {
         Ok(status) => Ok(Some(status)),
         Err(error) if error.is::<NotFound>() => Ok(None),
         Err(error) => Err(error),
@@ -169,7 +166,8 @@ pub fn analyze(
 ) -> Result<Vec<DiarizeSegment>, AnalyzeError> {
     #[cfg(feature = "diarization")]
     {
-        let samples = crate::services::diarize::read_wav(wav).map_err(|error| AnalyzeError::Engine(error.to_string()))?;
+        let samples =
+            crate::services::diarize::read_wav(wav).map_err(|error| AnalyzeError::Engine(error.to_string()))?;
         let hooks = crate::services::diarize::Hooks {
             cancelled: Some(cancelled),
             updates: Some(updates),

@@ -6,6 +6,8 @@ import {
     canRunAuto,
     canStart,
     isBusy,
+    loadDetectionMode,
+    saveDetectionMode,
     speakerCountNeeded,
     stepOf,
     suggestedCueIds,
@@ -128,5 +130,27 @@ describe('clobber rules', () => {
         const rejected = assignSpeaker(cues, [1], undefined);
         expect(rejected[0].speakerId).toBeUndefined();
         expect(rejected[0].speakerSuggested).toBeUndefined();
+    });
+});
+
+function fakeStorage(): { getItem(key: string): string | null; setItem(key: string, value: string): void } {
+    const data = new Map<string, string>();
+    return {
+        getItem: (key) => data.get(key) ?? null,
+        setItem: (key, value) => data.set(key, value),
+    };
+}
+
+describe('detection mode persistence', () => {
+    it('defaults to manual when nothing was saved', () => {
+        expect(loadDetectionMode(1, fakeStorage())).toBe('manual');
+        expect(loadDetectionMode(1, null)).toBe('manual');
+    });
+
+    it('round-trips the saved mode, scoped per project', () => {
+        const storage = fakeStorage();
+        saveDetectionMode(1, 'auto', storage);
+        expect(loadDetectionMode(1, storage)).toBe('auto');
+        expect(loadDetectionMode(2, storage)).toBe('manual');
     });
 });

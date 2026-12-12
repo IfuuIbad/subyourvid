@@ -11,9 +11,7 @@ use crate::config::services::{Diarization, Whisper};
 use crate::models::Project;
 use crate::services::model_download::DownloadError;
 use crate::services::whisper::{self, WhisperError};
-use crate::support::diarization::{
-    self, AnalyzeError, DiarizePhase, DiarizeSegment, DiarizeState, DiarizationStatus,
-};
+use crate::support::diarization::{self, AnalyzeError, DiarizationStatus, DiarizePhase, DiarizeSegment, DiarizeState};
 
 /// Overall progress band: 0-40% fetch the embedding model when missing, 45%
 /// extract audio, 45-95% embedding windows + clustering, done closes at 100.
@@ -89,11 +87,7 @@ impl Diarize {
 
 /// Model fetch -> wav extract -> speaker detection, with a side task streaming
 /// live progress into the state file and watching it for a cancel request.
-async fn run(
-    project: &Project,
-    config: &Whisper,
-    engine: &Diarization,
-) -> Result<Vec<DiarizeSegment>, RunError> {
+async fn run(project: &Project, config: &Whisper, engine: &Diarization) -> Result<Vec<DiarizeSegment>, RunError> {
     // A cancel requested before the worker picked the job up wins outright.
     if let Some(status) = diarization::load(project.id).await? {
         if status.state == DiarizeState::Cancelled {
@@ -107,7 +101,14 @@ async fn run(
         let (updates, progress) = unbounded_channel();
         let (fetched, written) = tokio::join!(
             diarization::ensure_engine_model(config, &engine.model_url, &cancelled, &updates),
-            save_progress(progress, project.id, DiarizePhase::Downloading, 0, EXTRACT_PROGRESS, &cancelled),
+            save_progress(
+                progress,
+                project.id,
+                DiarizePhase::Downloading,
+                0,
+                EXTRACT_PROGRESS,
+                &cancelled
+            ),
         );
         written?;
         fetched?;
@@ -121,12 +122,18 @@ async fn run(
     let (updates, progress) = unbounded_channel();
     // The ONNX run is synchronous CPU work: keep it off the async runtime.
     let (wav_path, model_path, engine_cancelled) = (wav.clone(), model.clone(), Arc::clone(&cancelled));
-    let blocking = tokio::task::spawn_blocking(move || {
-        diarization::analyze(&wav_path, &model_path, &engine_cancelled, &updates)
-    });
+    let blocking =
+        tokio::task::spawn_blocking(move || diarization::analyze(&wav_path, &model_path, &engine_cancelled, &updates));
     let (segments, written) = tokio::join!(
         blocking,
-        save_progress(progress, project.id, DiarizePhase::Diarizing, EXTRACT_PROGRESS, DONE_PROGRESS, &cancelled),
+        save_progress(
+            progress,
+            project.id,
+            DiarizePhase::Diarizing,
+            EXTRACT_PROGRESS,
+            DONE_PROGRESS,
+            &cancelled
+        ),
     );
     written?;
     let segments = segments.map_err(|error| RunError::Laravel(laravel::Error::msg(error.to_string())))?;

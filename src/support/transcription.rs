@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use laravel::storage::{self, NotFound};
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +40,12 @@ pub struct TranscriptionStatus {
     pub phase: Option<TranscriptionPhase>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    // the UI's estimate denominator; absent when the project has no frame count yet
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_duration_secs: Option<f64>,
+    // wall-clock run start, so a reload can still compute elapsed time
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at_ms: Option<u64>,
 }
 
 impl TranscriptionStatus {
@@ -54,6 +62,8 @@ impl TranscriptionStatus {
             language,
             phase: None,
             error: None,
+            audio_duration_secs: None,
+            started_at_ms: None,
         }
     }
 
@@ -71,6 +81,8 @@ impl TranscriptionStatus {
             language,
             phase: Some(phase),
             error: None,
+            audio_duration_secs: None,
+            started_at_ms: None,
         }
     }
 
@@ -82,8 +94,34 @@ impl TranscriptionStatus {
             language,
             phase: None,
             error: Some(error.into()),
+            audio_duration_secs: None,
+            started_at_ms: None,
         }
     }
+
+    /// Attaches the run's audio length and wall-clock start, so the UI's
+    /// elapsed/duration estimate survives a reload instead of resetting.
+    pub fn with_timing(mut self, audio_duration_secs: Option<f64>, started_at_ms: u64) -> TranscriptionStatus {
+        self.audio_duration_secs = audio_duration_secs;
+        self.started_at_ms = Some(started_at_ms);
+        self
+    }
+}
+
+/// Audio length in seconds from the project's own frame count and rate — no
+/// probing needed, the project already carries both.
+pub fn audio_duration_secs(duration_frames: i64, fps_num: i32, fps_den: i32) -> Option<f64> {
+    if fps_num <= 0 || fps_den <= 0 || duration_frames <= 0 {
+        return None;
+    }
+    Some(duration_frames as f64 * fps_den as f64 / fps_num as f64)
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 pub async fn load(project_id: u64) -> laravel::Result<Option<TranscriptionStatus>> {
@@ -109,4 +147,23 @@ pub async fn save(project_id: u64, status: &TranscriptionStatus) -> laravel::Res
 
 fn path(project_id: u64) -> String {
     format!("projects/{project_id}/transcription.json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computes_audio_duration_from_frames_and_rate() {
+        assert_eq!(audio_duration_secs(900, 30, 1), Some(30.0));
+        assert_eq!(audio_duration_secs(30000, 30000, 1001), Some(1001.0)); // NTSC: 30000 frames at 29.97fps = 1001s
+    }
+
+    #[test]
+    fn has_no_duration_without_a_valid_frame_rate_or_length() {
+        assert_eq!(audio_duration_secs(0, 30, 1), None);
+        assert_eq!(audio_duration_secs(900, 0, 1), None);
+        assert_eq!(audio_duration_secs(900, 30, 0), None);
+        assert_eq!(audio_duration_secs(-1, 30, 1), None);
+    }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 
 import { useT } from '../../i18n';
 import { btnToggle } from '../../lib/buttons';
-import { dragFrame } from '../../lib/cueOps';
+import { cueMoveResult, dragFrame, type InsertSide } from '../../lib/cueOps';
 import { formatTime, formatTimeShort } from '../../lib/format';
 import type { Tool } from '../../lib/editorKeys';
 import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
@@ -11,6 +11,7 @@ import { speakerRows } from '../../../../lib/speakers';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { Edge, Segment } from '../../../../lib/timeline';
 import type { Cue, Selection } from '../../types/editor';
+import { ContextMenu } from './CueContextMenu';
 
 interface Props {
     segments: Segment[];
@@ -33,8 +34,16 @@ interface Props {
     onTrim: (id: number, edge: Edge, newSourceFrame: number) => void;
     onReorder: (id: number, newPos: number) => void;
     onDragEnd: () => void;
-    /** Commit a cue's [startFrame, endFrame) after a timeline drag. */
+    /** Commit a cue's [startFrame, endFrame) after a trim drag. */
     onCueTimes: (id: number, startFrame: number, endFrame: number) => void;
+    /** Commit a cue move: timing from the horizontal drag, speaker from the
+     * row it was dropped on (undefined = dropped on 'Tanpa pembicara'). */
+    onCueMove: (id: number, startFrame: number, endFrame: number, speakerId: number | undefined) => void;
+    /** Right-click menu actions on cue bars / empty timeline area. */
+    onInsertCue: (side: InsertSide, cueId: number) => void;
+    onAddCue: () => void;
+    onDuplicate: (id: number) => void;
+    onDelete: (id: number) => void;
     /** Per-cue style overrides; a cue with one shows an override dot on its bar. */
     cueStyles: Record<number, CueStyle>;
     className?: string;
@@ -68,6 +77,11 @@ type DragState =
           endFrame: number;
           pxPerFrame: number;
           neighborEdges: number[];
+          /** The cue's speaker/row when the drag began. */
+          originalSpeakerId: number | undefined;
+          originRowId: number | null;
+          /** Row currently under the pointer (starts equal to originRowId). */
+          dropRowId: number | null;
       }
     | {
           mode: 'cue-trim';
@@ -108,6 +122,11 @@ export function TimelinePanel(props: Props) {
         onReorder,
         onDragEnd,
         onCueTimes,
+        onCueMove,
+        onInsertCue,
+        onAddCue,
+        onDuplicate,
+        onDelete,
         cueStyles,
         className,
         style,
@@ -120,6 +139,18 @@ export function TimelinePanel(props: Props) {
     const [drag, setDrag] = useState<DragState | null>(null);
     const [cuePreview, setCuePreview] = useState<CuePreview | null>(null);
     const [dragPointer, setDragPointer] = useState<{ x: number; y: number } | null>(null);
+    // Right-click menu: cue bar (cueId set) or empty timeline area (cueId null).
+    const [menu, setMenu] = useState<{ x: number; y: number; cueId: number | null } | null>(null);
+    // Speaker row DOM rects, for hit-testing a cue-move drag's pointer Y
+    // against the row it's hovering (drag target highlight + drop decision).
+    const rowTrackRefs = useRef(new Map<number | null, HTMLDivElement>());
+    const rowSpeakerIdAt = (clientY: number): number | null | undefined => {
+        for (const [speakerId, el] of rowTrackRefs.current) {
+            const rect = el.getBoundingClientRect();
+            if (clientY >= rect.top && clientY < rect.bottom) return speakerId;
+        }
+        return undefined;
+    };
 
     // Scrub seeks are throttled to one per animation frame: the latest pointer
     // position wins, so the preview and the playhead line move frame-exactly.
@@ -253,6 +284,11 @@ export function TimelinePanel(props: Props) {
                     startFrame = dragFrame(drag.startFrame + deltaFrames, drag.neighborEdges, options);
                     startFrame = Math.max(0, startFrame);
                     endFrame = startFrame + length;
+                    if (speakerActive) {
+                        const hovered = rowSpeakerIdAt(event.clientY);
+                        if (hovered !== undefined && hovered !== drag.dropRowId)
+                            setDrag({ ...drag, dropRowId: hovered });
+                    }
                 } else if (drag.edge === 'in') {
                     startFrame = dragFrame(drag.startFrame + deltaFrames, drag.neighborEdges, options);
                     startFrame = Math.min(Math.max(0, startFrame), drag.endFrame - 1);
@@ -269,10 +305,24 @@ export function TimelinePanel(props: Props) {
                 if (from !== -1 && drag.dropIndex !== from) onReorder(drag.id, drag.dropIndex);
             }
             if (drag.mode === 'trim') onDragEnd();
-            if (drag.mode === 'cue-move' || drag.mode === 'cue-trim') {
+            if (drag.mode === 'cue-trim') {
                 setCuePreview((preview) => {
                     if (preview && (preview.startFrame !== drag.startFrame || preview.endFrame !== drag.endFrame)) {
                         onCueTimes(preview.id, preview.startFrame, preview.endFrame);
+                    }
+                    return null;
+                });
+            } else if (drag.mode === 'cue-move') {
+                setCuePreview((preview) => {
+                    if (preview) {
+                        const result = cueMoveResult(
+                            drag,
+                            preview,
+                            drag.originalSpeakerId,
+                            drag.originRowId,
+                            drag.dropRowId,
+                        );
+                        if (result) onCueMove(drag.id, result.startFrame, result.endFrame, result.speakerId);
                     }
                     return null;
                 });
@@ -358,7 +408,18 @@ export function TimelinePanel(props: Props) {
         onSelect({ kind: 'cue', id: cue.id });
         setCuePreview({ id: cue.id, startFrame, endFrame });
         const base = { id: cue.id, startClientX: event.clientX, startFrame, endFrame, pxPerFrame, neighborEdges };
-        setDrag(edge === null ? { mode: 'cue-move', ...base } : { mode: 'cue-trim', edge, ...base });
+        if (edge === null) {
+            const originRowId = rowIdOf(cue);
+            setDrag({
+                mode: 'cue-move',
+                ...base,
+                originalSpeakerId: cue.speakerId,
+                originRowId,
+                dropRowId: originRowId,
+            });
+        } else {
+            setDrag({ mode: 'cue-trim', edge, ...base });
+        }
     };
 
     const startSeek = (event: ReactPointerEvent) => {
@@ -401,9 +462,14 @@ export function TimelinePanel(props: Props) {
         backgroundImage: `repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px ${Math.max(4, (tickInterval * pxPerSecond) / 5)}px)`,
     };
     const areaCursor = tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'zoom' ? 'cursor-zoom-in' : '';
+    const menuCueId = menu?.cueId ?? null;
 
     return (
-        <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+        <section
+            className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`}
+            style={style}
+            onContextMenu={(event) => event.preventDefault()}
+        >
             <header className="flex items-center justify-between border-b border-line px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('timeline.title')}</h2>
                 <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
@@ -440,6 +506,11 @@ export function TimelinePanel(props: Props) {
                     ref={scrollRef}
                     className={`relative min-w-0 flex-1 overflow-x-auto overflow-y-hidden ${areaCursor}`}
                     onPointerDown={startAreaDrag}
+                    onContextMenu={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setMenu({ x: event.clientX, y: event.clientY, cueId: null });
+                    }}
                 >
                     <div
                         ref={contentRef}
@@ -505,77 +576,97 @@ export function TimelinePanel(props: Props) {
                             )}
                         </div>
 
-                        {rowDefs.map((row) => (
-                            <div
-                                key={row.key}
-                                data-speaker-track={row.key}
-                                className="relative h-20 border-b border-line"
-                                style={gridStyle}
-                            >
-                                {row.cues.map((cue) => {
-                                    const preview = cuePreview?.id === cue.id ? cuePreview : null;
-                                    const startFrame = preview ? preview.startFrame : toFrame(fps, cue.start);
-                                    const endFrame = preview ? preview.endFrame : toFrame(fps, cue.end);
-                                    const selected = selection?.kind === 'cue' && selection.id === cue.id;
-                                    const sameRowOverlap = speakerActive && overlapsSameRow(cue);
-                                    return (
-                                        <button
-                                            key={cue.id}
-                                            type="button"
-                                            onPointerDown={(event) => startCueDrag(event, cue, null)}
-                                            title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
-                                            className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${!preview && tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''} ${
-                                                selected
-                                                    ? 'border-accent bg-accent/15 text-ink'
-                                                    : 'border-line bg-surface text-muted hover:border-accent'
-                                            }`}
-                                            style={{
-                                                left: startFrame * pxPerFrame,
-                                                width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
-                                                ...(row.color && !selected ? barTint(row.color) : {}),
-                                            }}
-                                        >
-                                            <span className="pointer-events-none px-2">{cue.text}</span>
-                                            {!isCueStyleEmpty(cueStyles[cue.id]) && (
-                                                <span
-                                                    data-cue-override-dot={cue.id}
-                                                    title={t('cues.styled')}
-                                                    className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-accent"
+                        {rowDefs.map((row) => {
+                            const dropActive =
+                                speakerActive &&
+                                drag?.mode === 'cue-move' &&
+                                drag.dropRowId === row.speakerId &&
+                                drag.dropRowId !== drag.originRowId;
+                            return (
+                                <div
+                                    key={row.key}
+                                    data-speaker-track={row.key}
+                                    data-drop-active={dropActive ? 'true' : undefined}
+                                    ref={(el) => {
+                                        if (!speakerActive) return;
+                                        if (el) rowTrackRefs.current.set(row.speakerId, el);
+                                        else rowTrackRefs.current.delete(row.speakerId);
+                                    }}
+                                    className={`relative h-20 border-b border-line ${dropActive ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}
+                                    style={gridStyle}
+                                >
+                                    {row.cues.map((cue) => {
+                                        const preview = cuePreview?.id === cue.id ? cuePreview : null;
+                                        const startFrame = preview ? preview.startFrame : toFrame(fps, cue.start);
+                                        const endFrame = preview ? preview.endFrame : toFrame(fps, cue.end);
+                                        const selected = selection?.kind === 'cue' && selection.id === cue.id;
+                                        const sameRowOverlap = speakerActive && overlapsSameRow(cue);
+                                        return (
+                                            <button
+                                                key={cue.id}
+                                                type="button"
+                                                data-cue-bar={cue.id}
+                                                onPointerDown={(event) => startCueDrag(event, cue, null)}
+                                                onContextMenu={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    onSelect({ kind: 'cue', id: cue.id });
+                                                    setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
+                                                }}
+                                                title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
+                                                className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${!preview && tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''} ${
+                                                    selected
+                                                        ? 'border-accent bg-accent/15 text-ink'
+                                                        : 'border-line bg-surface text-muted hover:border-accent'
+                                                }`}
+                                                style={{
+                                                    left: startFrame * pxPerFrame,
+                                                    width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
+                                                    ...(row.color && !selected ? barTint(row.color) : {}),
+                                                }}
+                                            >
+                                                <span className="pointer-events-none px-2">{cue.text}</span>
+                                                {!isCueStyleEmpty(cueStyles[cue.id]) && (
+                                                    <span
+                                                        data-cue-override-dot={cue.id}
+                                                        title={t('cues.styled')}
+                                                        className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-accent"
+                                                    />
+                                                )}
+                                                {sameRowOverlap && (
+                                                    <span
+                                                        data-speaker-overlap={cue.id}
+                                                        title={t('timeline.speakerOverlap')}
+                                                        className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-red-500"
+                                                    />
+                                                )}
+                                                <CueHandle
+                                                    side="in"
+                                                    onPointerDown={(event) => startCueDrag(event, cue, 'in')}
                                                 />
-                                            )}
-                                            {sameRowOverlap && (
-                                                <span
-                                                    data-speaker-overlap={cue.id}
-                                                    title={t('timeline.speakerOverlap')}
-                                                    className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-red-500"
+                                                <CueHandle
+                                                    side="out"
+                                                    onPointerDown={(event) => startCueDrag(event, cue, 'out')}
                                                 />
-                                            )}
-                                            <CueHandle
-                                                side="in"
-                                                onPointerDown={(event) => startCueDrag(event, cue, 'in')}
+                                            </button>
+                                        );
+                                    })}
+                                    {/* Frame-snap feedback: highlight the snapped in/out lines while a cue moves. */}
+                                    {cuePreview && row.cues.some((cue) => cue.id === cuePreview.id) && (
+                                        <>
+                                            <div
+                                                className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
+                                                style={{ left: cuePreview.startFrame * pxPerFrame }}
                                             />
-                                            <CueHandle
-                                                side="out"
-                                                onPointerDown={(event) => startCueDrag(event, cue, 'out')}
+                                            <div
+                                                className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
+                                                style={{ left: cuePreview.endFrame * pxPerFrame }}
                                             />
-                                        </button>
-                                    );
-                                })}
-                                {/* Frame-snap feedback: highlight the snapped in/out lines while a cue moves. */}
-                                {cuePreview && row.cues.some((cue) => cue.id === cuePreview.id) && (
-                                    <>
-                                        <div
-                                            className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
-                                            style={{ left: cuePreview.startFrame * pxPerFrame }}
-                                        />
-                                        <div
-                                            className="pointer-events-none absolute inset-y-0 z-10 w-px bg-accent"
-                                            style={{ left: cuePreview.endFrame * pxPerFrame }}
-                                        />
-                                    </>
-                                )}
-                            </div>
-                        ))}
+                                        </>
+                                    )}
+                                </div>
+                            );
+                        })}
 
                         <div
                             className="absolute inset-y-0 z-10 w-px cursor-ew-resize bg-accent"
@@ -627,6 +718,34 @@ export function TimelinePanel(props: Props) {
                     {cuePreview.startFrame}–{cuePreview.endFrame} f
                 </div>
             )}
+
+            {menu &&
+                (menuCueId === null ? (
+                    <ContextMenu
+                        x={menu.x}
+                        y={menu.y}
+                        label={t('cues.menu.label')}
+                        onClose={() => setMenu(null)}
+                        items={[{ label: t('cues.menu.insertAtPlayhead'), onSelect: onAddCue }]}
+                    />
+                ) : (
+                    <ContextMenu
+                        x={menu.x}
+                        y={menu.y}
+                        label={t('cues.menu.label')}
+                        onClose={() => setMenu(null)}
+                        items={[
+                            { label: t('cues.menu.insertBefore'), onSelect: () => onInsertCue('before', menuCueId) },
+                            { label: t('cues.menu.insertAfter'), onSelect: () => onInsertCue('after', menuCueId) },
+                            {
+                                label: t('cues.menu.duplicate'),
+                                separatorBefore: true,
+                                onSelect: () => onDuplicate(menuCueId),
+                            },
+                            { label: t('cues.menu.delete'), danger: true, onSelect: () => onDelete(menuCueId) },
+                        ]}
+                    />
+                ))}
         </section>
     );
 
