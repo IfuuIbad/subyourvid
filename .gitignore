@@ -31,3 +31,4 @@ dist/
 
 # local runner binaries (manager copies)
 syv-run*.exe
+syv-noise-run.exe
