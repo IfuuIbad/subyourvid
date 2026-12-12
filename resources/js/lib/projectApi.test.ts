@@ -11,6 +11,7 @@ function payload(patch: Partial<ProjectPayload> = {}): ProjectPayload {
         height: 240,
         durationFrames: 150,
         videoUrl: '/api/projects/7/video',
+        thumbnailUrl: '/api/projects/7/thumbnail',
         createdAt: '2026-12-09T10:36:12.123456Z',
         ...patch,
     };
@@ -25,6 +26,11 @@ describe('toProject', () => {
         expect(project.height).toBe(240);
         expect(project.durationFrames).toBe(150);
         expect(project.videoSrc).toBe('/api/projects/7/video');
+        expect(project.thumbnailSrc).toBe('/api/projects/7/thumbnail');
+    });
+
+    it('passes through a null thumbnail for projects without one', () => {
+        expect(toProject(payload({ thumbnailUrl: null })).thumbnailSrc).toBeNull();
     });
 
     it('trims createdAt to the date-only form the UI displays', () => {

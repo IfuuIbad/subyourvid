@@ -23,6 +23,11 @@ export function CheatSheet({ open, onClose }: Props) {
                         {t('cheatsheet.close')}
                     </button>
                 </div>
+                <div data-quickstart className="mt-4 rounded-sm border border-line bg-surface/50 px-3 py-2">
+                    <h3 className="text-xs font-medium tracking-wide text-accent uppercase">{t('hint.title')}</h3>
+                    <p className="mt-1 text-xs text-muted">{t('hint.steps')}</p>
+                    <p className="text-xs text-muted">{t('hint.shortcuts')}</p>
+                </div>
                 <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
                     {keymapGroups.map(({ group, shortcuts }) => (
                         <div key={group}>

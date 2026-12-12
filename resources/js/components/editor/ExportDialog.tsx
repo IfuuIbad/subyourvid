@@ -3,12 +3,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { useT } from '../../i18n';
+import { useT, type MessageKey } from '../../i18n';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { failureKey } from '../../lib/errors';
 import {
     LAYOUTS,
     buildVideoExportBody,
+    defaultLayoutsFor,
     hasActiveJobs,
     isVideoKind,
     jobView,
@@ -25,6 +26,8 @@ const SUBTITLE_FORMATS: SubtitleFormat[] = ['srt', 'vtt', 'ass'];
 
 interface ExportDialogProps {
     projectId: number;
+    sourceWidth: number;
+    sourceHeight: number;
     onClose: () => void;
 }
 
@@ -117,10 +120,10 @@ function LayoutIcon({ kind }: { kind: VideoKind }) {
     );
 }
 
-export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
+export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: ExportDialogProps) {
     const t = useT();
     const [tab, setTab] = useState<'subtitles' | 'video'>('subtitles');
-    const [selected, setSelected] = useState<VideoKind[]>(['mp4_landscape', 'mp4_shorts']);
+    const [selected, setSelected] = useState<VideoKind[]>(() => defaultLayoutsFor(sourceWidth, sourceHeight));
     const [jobs, setJobs] = useState<ExportJob[]>([]);
     const [startFailStatus, setStartFailStatus] = useState<number | null | undefined>(undefined);
     const inFlightRef = useRef(false);
@@ -244,14 +247,14 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
                     <p className="mt-3 text-xs text-muted">{t('export.subtitles.hint')}</p>
                     <div className="mt-2 flex gap-2">
                         {SUBTITLE_FORMATS.map((format) => (
-                            <a
-                                key={format}
-                                href={subtitleDownloadUrl(projectId, format)}
-                                download
-                                className={btnSecondary}
-                            >
-                                {t('export.downloadFormat', { format: format.toUpperCase() })}
-                            </a>
+                            <div key={format} className="flex flex-col items-start gap-1">
+                                <a href={subtitleDownloadUrl(projectId, format)} download className={btnSecondary}>
+                                    {t('export.downloadFormat', { format: format.toUpperCase() })}
+                                </a>
+                                <span className="text-[10px] text-muted">
+                                    {t(`export.format.${format}.hint` as MessageKey)}
+                                </span>
+                            </div>
                         ))}
                     </div>
                 </div>
@@ -273,8 +276,11 @@ export function ExportDialog({ projectId, onClose }: ExportDialogProps) {
                                     className="mt-1"
                                     aria-label={t(layout.labelKey)}
                                 />
-                                <span className="text-muted">
+                                <span className="flex flex-col items-center gap-1 text-muted">
                                     <LayoutIcon kind={layout.kind} />
+                                    <span className="font-mono text-[9px] whitespace-nowrap">
+                                        {`${layout.width}×${layout.height}`}
+                                    </span>
                                 </span>
                                 <span className="min-w-0">
                                     <span className="block text-xs font-medium">{t(layout.labelKey)}</span>

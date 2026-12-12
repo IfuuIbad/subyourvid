@@ -6,10 +6,12 @@ import { FirstRunHint } from '../components/FirstRunHint';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { ResizeHandle } from '../components/ResizeHandle';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { CommandPalette } from '../components/editor/CommandPalette';
 import { CueListPanel, type SaveState } from '../components/editor/CueListPanel';
 import { ExportDialog } from '../components/editor/ExportDialog';
 import { PreviewPanel, type PlayerHandle } from '../components/editor/PreviewPanel';
 import { PropertiesPanel } from '../components/editor/PropertiesPanel';
+import { SaveStatus } from '../components/editor/SaveStatus';
 import { SpeakersDialog } from '../components/editor/SpeakersDialog';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
 import { TimingInspector } from '../components/editor/TimingInspector';
@@ -61,7 +63,7 @@ import {
     type DiarizeStatus,
 } from '../../../lib/diarization';
 import { defaultTextStyle, type CuePlacement, type CueStyle, type TextStyle } from '../../../lib/style';
-import { addSpeaker, assignSpeaker, defaultSpeakers, MAX_SPEAKERS } from '../../../lib/speakers';
+import { addSpeaker, assignSpeaker, defaultSpeakers, MAX_SPEAKERS, updateSpeaker } from '../../../lib/speakers';
 import { outputToSource, totalFrames } from '../../../lib/timeline';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
 import { cancelDiarize, loadDiarizeStatus, startDiarize } from '../lib/diarizeApi';
@@ -72,9 +74,11 @@ import { loadProject } from '../lib/projectApi';
 import { defaultScopeFor, nextScope, overridePositions, type StyleScope } from '../lib/styleScope';
 import { timecode, toFrame, toSeconds, type Fps } from '../../../lib/time';
 import { emptyStack, push, redo, undo, type UndoStack } from '../../../lib/undo';
+import { TimeoutError, withTimeout } from '../lib/withTimeout';
 import type { Cue, Project, Selection } from '../types/editor';
 
 const COALESCE_MS = 800;
+const BOOT_TIMEOUT_MS = 15000;
 
 function EditorShell({ project }: { project: Project }) {
     const t = useT();
@@ -92,6 +96,9 @@ function EditorShell({ project }: { project: Project }) {
     const [currentTime, setCurrentTime] = useState(0);
     // Default scope rule: a cue is selected -> 'Item ini saja', nothing -> 'Semua subtitle'.
     const [styleScope, setStyleScope] = useState<StyleScope>(() => defaultScopeFor(true));
+    // Speaker targeted by the 'speaker' scope; set by the scope button or the
+    // speakers dialog's "Gaya" jump, independent of the current cue selection.
+    const [styleSpeakerId, setStyleSpeakerId] = useState<number | null>(null);
     const [pendingTheme, setPendingTheme] = useState<TextStyle | null>(null);
     const [showTranscribe, setShowTranscribe] = useState(false);
     const [showHint, setShowHint] = useState(false);
@@ -322,7 +329,8 @@ function EditorShell({ project }: { project: Project }) {
         applyCueOp('clear cue style', (draft) => setStyle(draft, id, undefined));
 
     // Theme applies: 'Item ini saja' merges into the selected cue's override;
-    // 'Semua subtitle' wipes per-cue work, so it goes through the confirm dialog.
+    // 'Pembicara ini' merges into the targeted speaker's theme; 'Semua subtitle'
+    // wipes per-cue work, so it goes through the confirm dialog.
     const handleApplyTheme = (theme: TextStyle) => {
         if (styleScope === 'cue' && selectedCueId !== null) {
             const id = selectedCueId;
@@ -333,7 +341,33 @@ function EditorShell({ project }: { project: Project }) {
             });
             return;
         }
+        if (styleScope === 'speaker' && styleSpeakerId !== null) {
+            const before = docRef.current;
+            const speakers = before.speakers ?? [];
+            const speaker = speakers.find((candidate) => candidate.id === styleSpeakerId);
+            if (speaker) {
+                applyOp('apply style to speaker', {
+                    ...before,
+                    speakers: updateSpeaker(speakers, styleSpeakerId, { theme: { ...speaker.theme, ...theme } }),
+                });
+            }
+            return;
+        }
         setPendingTheme(theme);
+    };
+
+    // Scope button / SpeakersDialog "Gaya" jump: target this speaker's theme.
+    const handleEditSpeakerStyle = (speakerId: number) => {
+        setStyleSpeakerId(speakerId);
+        setStyleScope('speaker');
+    };
+
+    const handleSpeakerThemeChange = (next: CueStyle) => {
+        if (styleSpeakerId === null) return;
+        applyOp('set speaker theme', {
+            ...docRef.current,
+            speakers: updateSpeaker(docRef.current.speakers ?? [], styleSpeakerId, { theme: next }),
+        });
     };
 
     const confirmThemeAll = () => {
@@ -887,6 +921,7 @@ function EditorShell({ project }: { project: Project }) {
                             {t('editor.back')}
                         </Link>
                         <h1 className="text-sm font-medium">{project.name}</h1>
+                        <SaveStatus state={saveState} onRetry={retrySave} />
                         <span className="text-xs text-muted">
                             {project.width}×{project.height} · {formatFps(fps)} ·{' '}
                             {timecode(fps, project.durationFrames)}
@@ -1055,6 +1090,9 @@ function EditorShell({ project }: { project: Project }) {
                         onCuePlacement={(placement) =>
                             selectedCueId !== null && handleSetPlacement(selectedCueId, placement)
                         }
+                        editingSpeakerId={styleSpeakerId}
+                        onEditSpeaker={handleEditSpeakerStyle}
+                        onSpeakerThemeChange={handleSpeakerThemeChange}
                         segmentReadout={segmentReadout}
                         style={{ width: sizes.propertiesWidth }}
                         className="shrink-0"
@@ -1071,7 +1109,14 @@ function EditorShell({ project }: { project: Project }) {
                     diarizeStatus={diarizeStatus}
                 />
             )}
-            {showExport && <ExportDialog projectId={project.id} onClose={() => setShowExport(false)} />}
+            {showExport && (
+                <ExportDialog
+                    projectId={project.id}
+                    sourceWidth={project.width}
+                    sourceHeight={project.height}
+                    onClose={() => setShowExport(false)}
+                />
+            )}
             {showSpeakers && (
                 <SpeakersDialog
                     speakers={doc.speakers ?? defaultSpeakers()}
@@ -1080,6 +1125,10 @@ function EditorShell({ project }: { project: Project }) {
                     onAssignAll={handleAssignAll}
                     selectedCueId={selectedCueId}
                     onClose={() => setShowSpeakers(false)}
+                    onEditStyle={(speakerId) => {
+                        handleEditSpeakerStyle(speakerId);
+                        setShowSpeakers(false);
+                    }}
                     mode={speakerMode}
                     onModeChange={handleSpeakerModeChange}
                     diarizeStatus={diarizeStatus}
@@ -1090,19 +1139,47 @@ function EditorShell({ project }: { project: Project }) {
                 />
             )}
             {showPalette && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
-                    <div
-                        role="dialog"
-                        aria-label={t('palette.title')}
-                        className="w-full max-w-sm rounded-md border border-line bg-panel p-6 text-ink shadow-lg"
-                    >
-                        <h2 className="text-sm font-medium">{t('palette.title')}</h2>
-                        <p className="mt-2 text-xs text-muted">{t('palette.stub')}</p>
-                        <button type="button" onClick={() => setShowPalette(false)} className={`mt-4 ${btnSecondary}`}>
-                            {t('cheatsheet.close')}
-                        </button>
-                    </div>
-                </div>
+                <CommandPalette
+                    onClose={() => setShowPalette(false)}
+                    commands={[
+                        { id: 'undo', label: t('palette.cmd.undo'), run: applyUndo },
+                        { id: 'redo', label: t('palette.cmd.redo'), run: applyRedo },
+                        { id: 'export', label: t('palette.cmd.export'), run: () => setShowExport(true) },
+                        { id: 'transcribe', label: t('palette.cmd.transcribe'), run: () => setShowTranscribe(true) },
+                        { id: 'speakers', label: t('palette.cmd.speakers'), run: () => setShowSpeakers(true) },
+                        {
+                            id: 'templates',
+                            label: t('palette.cmd.templates'),
+                            run: () => {
+                                const section =
+                                    document.querySelector<HTMLDetailsElement>('[data-section="templates"]');
+                                section?.scrollIntoView({ block: 'center' });
+                                if (section) section.open = true;
+                            },
+                        },
+                        {
+                            id: 'import',
+                            label: t('palette.cmd.import'),
+                            run: () => {
+                                const section =
+                                    document.querySelector<HTMLDetailsElement>('[data-section="templates"]');
+                                if (section) section.open = true;
+                                document.querySelector<HTMLButtonElement>('[data-template-import-button]')?.click();
+                            },
+                        },
+                        {
+                            id: 'theme',
+                            label: t('palette.cmd.theme'),
+                            // Dispatch the real shortcut rather than duplicating ThemeToggle's cycle logic,
+                            // so its displayed label stays in sync.
+                            run: () =>
+                                window.dispatchEvent(
+                                    new KeyboardEvent('keydown', { key: 'L', ctrlKey: true, shiftKey: true }),
+                                ),
+                        },
+                        { id: 'shortcuts', label: t('palette.cmd.shortcuts'), run: () => setShowCheatSheet(true) },
+                    ]}
+                />
             )}
             {pendingTheme && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
@@ -1159,28 +1236,38 @@ export default function EditorPage() {
     const t = useT();
     const [project, setProject] = useState<Project | null>(null);
     const [missing, setMissing] = useState(false);
+    const [timedOut, setTimedOut] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     // The upload flow navigates here with ?project=<id>.
     const projectId = Number(new URLSearchParams(usePage().url.split('?')[1] ?? '').get('project'));
 
+    // A hung fetch leaves the skeleton pulsing forever (F-15): fall back to a
+    // retryable error after BOOT_TIMEOUT_MS instead of waiting indefinitely.
     useEffect(() => {
         if (!Number.isInteger(projectId) || projectId <= 0) {
             setMissing(true);
             return;
         }
         let cancelled = false;
-        loadProject(projectId)
+        setTimedOut(false);
+        withTimeout(loadProject(projectId), BOOT_TIMEOUT_MS)
             .then((loaded) => {
                 if (!cancelled) setProject(loaded);
             })
-            .catch(() => {
-                if (!cancelled) setMissing(true);
+            .catch((error) => {
+                if (cancelled) return;
+                if (error instanceof TimeoutError) setTimedOut(true);
+                else setMissing(true);
             });
         return () => {
             cancelled = true;
         };
-    }, [projectId]);
+    }, [projectId, attempt]);
 
     if (missing) return <EditorNotice message={t('editor.notFound')} />;
+    if (timedOut) {
+        return <EditorNotice message={t('editor.loadTimeout')} onRetry={() => setAttempt((current) => current + 1)} />;
+    }
     if (!project) return <EditorSkeleton />;
     return <EditorShell key={project.id} project={project} />;
 }
@@ -1204,14 +1291,21 @@ function EditorSkeleton() {
     );
 }
 
-function EditorNotice({ message }: { message: string }) {
+export function EditorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
     const t = useT();
     return (
         <div className="flex h-screen flex-col items-center justify-center gap-3 bg-surface text-ink">
             <p className="text-sm text-muted">{message}</p>
-            <Link href="/dashboard" className="text-xs text-muted hover:text-ink">
-                {t('editor.back')}
-            </Link>
+            <div className="flex items-center gap-3">
+                {onRetry && (
+                    <button type="button" data-boot-retry onClick={onRetry} className={btnSecondary}>
+                        {t('error.retry')}
+                    </button>
+                )}
+                <Link href="/dashboard" className="text-xs text-muted hover:text-ink">
+                    {t('editor.back')}
+                </Link>
+            </div>
         </div>
     );
 }

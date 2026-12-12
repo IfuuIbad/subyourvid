@@ -104,6 +104,44 @@ async fn serving_the_source_video_delivers_the_uploaded_file(app: Application) -
     Ok(())
 }
 
+#[laravel::test]
+async fn uploading_a_video_generates_a_thumbnail(app: Application) -> laravel::Result<()> {
+    let bytes = fixture_mp4("syv_fixture_thumbnail.mp4", "testsrc=duration=2:size=320x240:rate=30");
+    let created = app
+        .post("/api/projects")
+        .attach("video", Attachment::from_data(bytes, "clip.mp4"))
+        .await
+        .assert_status(201)
+        .json();
+    let id = created["id"].as_u64().unwrap();
+
+    let body = app.get(format!("/api/projects/{id}")).await.assert_ok().json();
+    assert_eq!(body["thumbnailUrl"], json!(format!("/api/projects/{id}/thumbnail")));
+
+    app.get(format!("/api/projects/{id}/thumbnail"))
+        .await
+        .assert_ok()
+        .assert_header("content-type", "image/jpeg");
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_old_project_without_a_thumbnail_404s(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["thumbnailUrl"], json!(null));
+
+    app.get(format!("/api/projects/{}/thumbnail", project.id))
+        .await
+        .assert_status(404);
+    Ok(())
+}
+
 /// Tiny real mp4 generated with ffmpeg so probing runs against actual video bytes.
 fn fixture_mp4(name: &str, lavfi: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(name);

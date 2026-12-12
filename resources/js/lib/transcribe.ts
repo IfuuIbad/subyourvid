@@ -42,6 +42,17 @@ export function clampThreshold(value: number): number {
     return Math.min(1, Math.max(0, value));
 }
 
+/** True once any noise knob has moved off its default, for the collapsed summary badge. */
+export function isCustomNoise(noise: NoiseSettings): boolean {
+    const base = defaultNoise();
+    return (
+        noise.vadEnabled !== base.vadEnabled ||
+        noise.vadThreshold !== base.vadThreshold ||
+        noise.noSpeechThreshold !== base.noSpeechThreshold ||
+        noise.denoise !== base.denoise
+    );
+}
+
 /** The POST body for a transcribe run: chosen model + pinned language + noise knobs. */
 export function startBody(
     model: string,

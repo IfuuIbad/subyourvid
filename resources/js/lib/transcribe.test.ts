@@ -22,6 +22,7 @@ import {
     formatDuration,
     formatMegabytes,
     formatSpeed,
+    isCustomNoise,
     isFrozen,
     isMissingModelError,
     languageLabelKey,
@@ -417,5 +418,16 @@ describe('noise settings', () => {
         expect(clampThreshold(-0.2)).toBe(0);
         expect(clampThreshold(1.4)).toBe(1);
         expect(clampThreshold(0.35)).toBe(0.35);
+    });
+
+    it('is not custom at the defaults', () => {
+        expect(isCustomNoise(defaultNoise())).toBe(false);
+    });
+
+    it('flags custom once any single knob moves off its default', () => {
+        expect(isCustomNoise({ ...defaultNoise(), vadEnabled: false })).toBe(true);
+        expect(isCustomNoise({ ...defaultNoise(), vadThreshold: 0.25 })).toBe(true);
+        expect(isCustomNoise({ ...defaultNoise(), noSpeechThreshold: 0.8 })).toBe(true);
+        expect(isCustomNoise({ ...defaultNoise(), denoise: true })).toBe(true);
     });
 });

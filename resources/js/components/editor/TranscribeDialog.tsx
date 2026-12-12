@@ -25,6 +25,7 @@ import {
     formatDuration,
     formatMegabytes,
     formatSpeed,
+    isCustomNoise,
     isFrozen,
     languageLabelKey,
     openPhase,
@@ -347,16 +348,21 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                                 const percent = downloadPercent(progress);
                                 return (
                                     <div key={choice.model} className="space-y-1">
-                                        <label className="flex cursor-pointer items-center gap-2 rounded-sm border border-line px-3 py-2 hover:border-accent">
+                                        <label className="flex cursor-pointer items-start gap-2 rounded-sm border border-line px-3 py-2 hover:border-accent">
                                             <input
                                                 type="radio"
                                                 name="whisper-model"
                                                 value={choice.model}
                                                 checked={model === choice.model}
                                                 onChange={() => setModel(choice.model)}
+                                                className="mt-0.5"
                                             />
-                                            <span className="text-sm">whisper {choice.model}</span>
-                                            <span className="ml-auto text-xs text-muted">{t(choice.hintKey)}</span>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block text-sm">whisper {choice.model}</span>
+                                                <span className="block text-[10px] text-muted">
+                                                    {t(choice.hintKey)}
+                                                </span>
+                                            </span>
                                             {installed ? (
                                                 <span className="rounded-sm border border-accent px-1.5 py-0.5 text-[10px] text-accent">
                                                     {t('transcribe.model.installed')}
@@ -476,6 +482,11 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                         <details className="mt-3 rounded-sm border border-line px-3 py-2">
                             <summary className="cursor-pointer text-xs font-medium text-muted">
                                 {t('transcribe.advanced')}
+                                {isCustomNoise(noise) && (
+                                    <span className="ml-2 rounded-sm border border-accent px-1.5 py-0.5 text-[10px] text-accent">
+                                        {t('transcribe.advanced.custom')}
+                                    </span>
+                                )}
                             </summary>
                             <div className="mt-3 space-y-3">
                                 <label className="flex items-start gap-2">

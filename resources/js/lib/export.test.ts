@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     LAYOUTS,
     buildVideoExportBody,
+    defaultLayoutsFor,
     hasActiveJobs,
     jobView,
     kindLabelKey,
@@ -57,6 +58,20 @@ describe('layout cards', () => {
     it('maps every layout and subtitle kind to a label key', () => {
         const kinds: ExportKind[] = ['mp4_landscape', 'mp4_shorts', 'srt', 'vtt', 'ass'];
         for (const kind of kinds) expect(kindLabelKey(kind)).toBe(`export.kind.${kind}`);
+    });
+});
+
+describe('default layout by source aspect', () => {
+    it('defaults a portrait source to Shorts only', () => {
+        expect(defaultLayoutsFor(1080, 1920)).toEqual(['mp4_shorts']);
+    });
+
+    it('defaults a landscape source to Landscape only', () => {
+        expect(defaultLayoutsFor(1920, 1080)).toEqual(['mp4_landscape']);
+    });
+
+    it('defaults a square source to Landscape', () => {
+        expect(defaultLayoutsFor(1000, 1000)).toEqual(['mp4_landscape']);
     });
 });
 

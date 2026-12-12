@@ -14,6 +14,7 @@ pub struct Project {
     pub height: i32,
     pub duration_frames: i64,
     pub subtitle_doc_path: Option<String>,
+    pub thumbnail_path: Option<String>,
     #[default]
     pub whisper_model: WhisperModel,
     pub whisper_language: Option<WhisperLanguage>,

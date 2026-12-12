@@ -22,6 +22,8 @@ export interface Project {
     durationFrames: number;
     /** URL serving the source video (range requests supported, so seeking works). */
     videoSrc: string;
+    /** URL serving the first-frame thumbnail, or null for projects uploaded before it existed. */
+    thumbnailSrc: string | null;
     /** Date-only ISO (YYYY-MM-DD). */
     createdAt: string;
 }

@@ -51,65 +51,90 @@ function UploadDropzone() {
     };
 
     return (
-        <label
-            className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-6 py-10 text-center transition-colors ${
-                dragging ? 'border-accent bg-accent/5' : 'border-line hover:border-muted'
-            }`}
-            onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => {
-                event.preventDefault();
-                setDragging(false);
-                const file = event.dataTransfer.files?.[0];
-                if (file) upload(file);
-            }}
-        >
-            <input
-                type="file"
-                accept="video/*"
-                className="sr-only"
-                onChange={(event) => {
-                    const file = event.target.files?.[0];
+        <div className="space-y-2">
+            <label
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-6 py-10 text-center transition-colors ${
+                    dragging ? 'border-accent bg-accent/5' : 'border-line hover:border-muted'
+                }`}
+                onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    setDragging(false);
+                    const file = event.dataTransfer.files?.[0];
                     if (file) upload(file);
                 }}
-            />
-            {progress === null ? (
-                <>
-                    <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
-                    <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
-                    {failStatus !== undefined && (
-                        <div className="mt-1 space-y-1">
-                            <p className="text-xs font-medium text-red-500">{t('dashboard.uploadError')}</p>
-                            <p className="text-xs text-muted">{t(failureKey(failStatus))}</p>
-                            {lastFileRef.current && (
-                                <button
-                                    type="button"
-                                    onClick={(event) => {
-                                        // inside the label: don't re-open the file picker
-                                        event.preventDefault();
-                                        event.stopPropagation();
-                                        upload(lastFileRef.current!);
-                                    }}
-                                    className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                                >
-                                    {t('dashboard.uploadRetry')}
-                                </button>
-                            )}
+            >
+                <input
+                    type="file"
+                    accept="video/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) upload(file);
+                    }}
+                />
+                {progress === null ? (
+                    <>
+                        <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
+                        <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
+                    </>
+                ) : (
+                    <>
+                        <p className="text-sm font-medium text-ink">
+                            {t('dashboard.uploading', { percent: progress })}
+                        </p>
+                        <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
+                            <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
                         </div>
+                    </>
+                )}
+            </label>
+
+            {progress === null && failStatus !== undefined && (
+                <div className="space-y-1 rounded-md border border-line bg-panel px-4 py-3 text-center">
+                    <p className="text-xs font-medium text-red-500">{t('dashboard.uploadError')}</p>
+                    <p className="text-xs text-muted">{t(failureKey(failStatus))}</p>
+                    {lastFileRef.current && (
+                        <button
+                            type="button"
+                            onClick={() => upload(lastFileRef.current!)}
+                            className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                        >
+                            {t('dashboard.uploadRetry')}
+                        </button>
                     )}
-                </>
-            ) : (
-                <>
-                    <p className="text-sm font-medium text-ink">{t('dashboard.uploading', { percent: progress })}</p>
-                    <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
-                        <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
-                    </div>
-                </>
+                </div>
             )}
-        </label>
+        </div>
+    );
+}
+
+export function ProjectThumbnail({ project }: { project: Project }) {
+    const [broken, setBroken] = useState(false);
+
+    if (!project.thumbnailSrc || broken) {
+        return (
+            <div className="flex aspect-video items-center justify-center rounded-sm bg-line/40 text-muted">
+                <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <rect x="3" y="5" width="18" height="14" rx="1.5" />
+                    <path d="M8 9.5v5l4.5-2.5z" fill="currentColor" stroke="none" />
+                </svg>
+            </div>
+        );
+    }
+
+    return (
+        <img
+            src={project.thumbnailSrc}
+            alt=""
+            loading="lazy"
+            className="aspect-video w-full rounded-sm object-cover"
+            onError={() => setBroken(true)}
+        />
     );
 }
 
@@ -206,7 +231,8 @@ export default function Dashboard() {
                                     href={`/editor?project=${project.id}`}
                                     className="group rounded-md border border-line bg-panel p-4 hover:border-accent"
                                 >
-                                    <h2 className="text-sm font-medium group-hover:text-accent">{project.name}</h2>
+                                    <ProjectThumbnail project={project} />
+                                    <h2 className="mt-3 text-sm font-medium group-hover:text-accent">{project.name}</h2>
                                     <p className="mt-2 text-xs text-muted">
                                         {formatTimeShort(toSeconds(project.fps, project.durationFrames))} ·{' '}
                                         {project.width}×{project.height}

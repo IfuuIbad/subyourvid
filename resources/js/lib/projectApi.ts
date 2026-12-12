@@ -11,6 +11,7 @@ export interface ProjectPayload {
     height: number;
     durationFrames: number;
     videoUrl: string;
+    thumbnailUrl: string | null;
     createdAt: string;
 }
 
@@ -25,6 +26,7 @@ export function toProject(payload: ProjectPayload): Project {
         height: payload.height,
         durationFrames: payload.durationFrames,
         videoSrc: payload.videoUrl,
+        thumbnailSrc: payload.thumbnailUrl,
         createdAt: payload.createdAt.slice(0, 10),
     };
 }
