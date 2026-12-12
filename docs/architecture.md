@@ -193,9 +193,15 @@ No relational tables for editing state — projects are the only aggregate row
 | `storage/app/projects/{id}/subtitle.json` | subtitle document |
 | `storage/app/projects/{id}/timeline.json` | EDL |
 | `storage/app/projects/{id}/transcription.json` | transcription status |
-| `storage/app/projects/{id}/exports/` | burned `shorts.mp4` / `landscape.mp4` + ASS |
+| `storage/app/settings.json` | app-wide settings (export folder) |
 | `storage/app/models/` | downloaded `ggml-*.bin` whisper models |
 | `storage/app/database.sqlite` | projects, export jobs, sessions, cache, queue |
+
+Video exports (`{id}-shorts.mp4` / `{id}-landscape.mp4` + their ASS) are the
+one exception: they write directly to the user-configured export folder
+(`support::settings`, default `<user>/Videos/SubYourVid`), not under
+`storage/app/`, so the finished file is already where the user wants it —
+no separate download step.
 
 Long-running work (transcription, video burn-in) runs as queued jobs
 (`src/jobs/`, `cargo run -- queue:work`) with progress persisted so the HTTP

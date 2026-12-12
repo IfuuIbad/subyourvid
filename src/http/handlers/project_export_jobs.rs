@@ -71,10 +71,23 @@ pub async fn download(project: Project, export_job: ExportJob) -> laravel::Resul
     let export_job = owned(&project, export_job)?;
     let ready = export_job.status == ExportStatus::Done;
     let path = if ready { export_job.output_path } else { None }.or_abort(404)?;
+    let path = within_export_dir(&path).await.or_abort(404)?;
     Ok(File::download(path))
 }
 
-fn owned(project: &Project, export_job: ExportJob) -> laravel::Result<ExportJob> {
+/// Resolves `path` and confirms it still sits inside the configured export
+/// folder, so a stale or tampered `output_path` can never serve a file from
+/// elsewhere on disk.
+async fn within_export_dir(path: &str) -> Option<std::path::PathBuf> {
+    let canonical = tokio::fs::canonicalize(path).await.ok()?;
+    let settings = crate::support::settings::load().await.ok()?;
+    let root = tokio::fs::canonicalize(crate::support::settings::export_dir(&settings))
+        .await
+        .ok()?;
+    canonical.starts_with(&root).then_some(canonical)
+}
+
+pub(crate) fn owned(project: &Project, export_job: ExportJob) -> laravel::Result<ExportJob> {
     (export_job.project_id == project.id)
         .then_some(export_job)
         .or_abort(404)

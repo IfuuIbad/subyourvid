@@ -10,20 +10,22 @@ use crate::support::subtitle::style::TextStyle;
 use crate::support::timeline::Timeline;
 
 /// Burn the timeline's cut list into a video export, reporting ffmpeg
-/// progress on `job` and closing it out as done or failed.
+/// progress on `job` and closing it out as done or failed. `output_dir` is
+/// the user-configured export folder (see `support::settings`).
 pub async fn run(
     job: &mut ExportJob,
     project: &Project,
     timeline: &Timeline,
     document: &SubtitleDocument,
     base_style: &TextStyle,
+    output_dir: &Path,
 ) -> laravel::Result<()> {
     update!(job {
         status: ExportStatus::Running,
         progress: 0,
     })
     .await?;
-    match encode(job, project, timeline, document, base_style).await {
+    match encode(job, project, timeline, document, base_style, output_dir).await {
         Ok(output_path) => {
             update!(job {
                 status: ExportStatus::Done,
@@ -48,12 +50,14 @@ pub async fn run(
 enum ExportError {
     #[error("export kind {0:?} is not a video export")]
     NotVideo(ExportKind),
+    #[error("can't write to the export folder {path}: {source}")]
+    OutputDir { path: String, source: std::io::Error },
     #[error("ffmpeg failed: {0}")]
     Ffmpeg(String),
 }
 
-/// ffmpeg names the exports `shorts.mp4` / `landscape.mp4` under
-/// `storage/app/projects/{id}/exports/`, alongside the burned ASS.
+/// ffmpeg names the exports `{project_id}-shorts.mp4` / `{project_id}-landscape.mp4`
+/// directly under the configured export folder, alongside the burned ASS.
 fn video_target(kind: ExportKind) -> Result<(AssLayout, &'static str), ExportError> {
     match kind {
         ExportKind::Mp4Shorts => Ok((AssLayout::SHORTS_1080X1920, "shorts")),
@@ -68,14 +72,17 @@ async fn encode(
     timeline: &Timeline,
     document: &SubtitleDocument,
     base_style: &TextStyle,
+    output_dir: &Path,
 ) -> laravel::Result<String> {
     let (layout, name) = video_target(job.kind)?;
     let source = std::path::absolute(&project.video_path)?;
-    let output = format!("storage/app/projects/{}/exports/{name}.mp4", project.id);
-    let output_dir = std::path::absolute(Path::new(&output).parent().unwrap())?;
-    std::fs::create_dir_all(&output_dir)?;
+    std::fs::create_dir_all(output_dir).map_err(|source| ExportError::OutputDir {
+        path: output_dir.display().to_string(),
+        source,
+    })?;
 
-    let ass_name = format!("{name}.ass");
+    let stem = format!("{}-{name}", project.id);
+    let ass_name = format!("{stem}.ass");
     std::fs::write(output_dir.join(&ass_name), ass::render(document, base_style, layout))?;
 
     let full_source = timeline.segments.len() == 1
@@ -98,8 +105,8 @@ async fn encode(
     };
     let total_seconds = source_seconds(project, timeline.total_frames());
 
-    let output_path = std::path::absolute(&output)?;
-    let log_path = output_dir.join(format!("{name}.log"));
+    let output_path = output_dir.join(format!("{stem}.mp4"));
+    let log_path = output_dir.join(format!("{stem}.log"));
     let mut command = tokio::process::Command::new("ffmpeg");
     command
         .arg("-y")
@@ -122,7 +129,7 @@ async fn encode(
         .args(["-progress", "pipe:1", "-nostats"])
         // A job timeout drops this future; kill ffmpeg instead of orphaning it.
         .kill_on_drop(true)
-        .current_dir(&output_dir)
+        .current_dir(output_dir)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::from(std::fs::File::create(&log_path)?))
         .arg(&output_path);
@@ -149,7 +156,7 @@ async fn encode(
         return Err(ExportError::Ffmpeg(stderr_tail(&log_path)?).into());
     }
     let _ = std::fs::remove_file(&log_path);
-    Ok(output)
+    Ok(output_path.to_string_lossy().into_owned())
 }
 
 /// A single full-source segment needs no cutting: keep the pass-through path.

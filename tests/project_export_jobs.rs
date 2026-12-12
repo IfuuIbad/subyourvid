@@ -1,18 +1,22 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use app::jobs::ExportVideo;
-use app::models::{ExportJob, ExportKind, Project};
+use app::models::{ExportJob, ExportKind, ExportStatus, Project};
+use app::support::settings::{self, AppSettings};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::{queue, storage};
 use serde_json::{Value, json};
 
-// `ExportVideo` writes straight to `storage/app/projects/{id}/exports/` on the
-// real disk, bypassing the storage facade `_disk` fakes, so a project id
-// shared with another test (including `tests/export_video.rs`, run as its
-// own `cargo test` process) would clobber that test's output. Give the
-// project an id no other process would pick.
+// `ExportVideo` writes straight to the configured export folder on the real
+// disk (ffmpeg needs a real path), bypassing the storage facade `_disk`
+// fakes, so a project id shared with another test (including
+// `tests/export_video.rs`, run as its own `cargo test` process) would
+// clobber that test's output. Give the project an id no other process would
+// pick, and point every test that actually runs a job at its own temp
+// folder, via `set_export_dir`, so none of them ever touch the real
+// `<user>/Videos/SubYourVid` default.
 fn unique_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -21,6 +25,19 @@ fn unique_id() -> u64 {
         .unwrap()
         .as_millis() as u64;
     millis * 1000 + COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+fn test_export_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("syv_export_jobs_test_{}", unique_id()))
+}
+
+/// Settings live on the `app` disk, so this needs that test's own `storage::fake("app")`.
+async fn set_export_dir(dir: &Path) {
+    settings::save(&AppSettings {
+        export_dir: Some(dir.to_string_lossy().into_owned()),
+    })
+    .await
+    .unwrap();
 }
 
 #[laravel::test]
@@ -64,6 +81,8 @@ async fn queueing_video_exports_creates_one_job_per_layout(app: Application) -> 
 async fn queued_exports_report_progress_and_produce_both_layouts(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let _queue = queue::fake();
+    let export_dir = test_export_dir();
+    set_export_dir(&export_dir).await;
     let source = fixture_mp4(
         "syv_jobs_acceptance.mp4",
         "color=c=black:size=640x360:rate=30:duration=3",
@@ -115,8 +134,12 @@ async fn queued_exports_report_progress_and_produce_both_layouts(app: Applicatio
 
         let output = ExportJob::find_or_fail(id).await?.output_path.unwrap();
         assert!(
-            output.ends_with(&format!("exports/{name}.mp4")),
+            output.ends_with(&format!("{}-{name}.mp4", project.id)),
             "unexpected output path: {output}"
+        );
+        assert!(
+            Path::new(&output).starts_with(&export_dir),
+            "export must land directly in the configured folder, got {output}"
         );
         let (duration, probed_width, probed_height) = probe(&output);
         assert_eq!((probed_width, probed_height), (width, height));
@@ -128,8 +151,37 @@ async fn queued_exports_report_progress_and_produce_both_layouts(app: Applicatio
         app.get(format!("{url}/download"))
             .await
             .assert_ok()
-            .assert_download(&format!("{name}.mp4"));
+            .assert_download(&format!("{}-{name}.mp4", project.id));
+
+        // "Buka folder": the primary action once an export is done.
+        let opened = app.post(format!("{url}/open-folder")).await;
+        opened.assert_ok();
+        let body = opened.json();
+        assert_eq!(body["path"], output);
+        assert_eq!(body["opened"], cfg!(windows));
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn downloading_refuses_a_file_outside_the_configured_export_folder(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    set_export_dir(&test_export_dir()).await;
+    let project = Project::factory().create().await?;
+
+    let outside = std::env::temp_dir().join(format!("syv_outside_export_{}.mp4", unique_id()));
+    std::fs::write(&outside, b"not really a video").unwrap();
+    let job = create!(ExportJob::factory() {
+        project: &project,
+        kind: ExportKind::Mp4Landscape,
+        status: ExportStatus::Done,
+        output_path: Some(outside.to_string_lossy().into_owned()),
+    })
+    .await?;
+
+    app.get(format!("/api/projects/{}/export-jobs/{}/download", project.id, job.id))
+        .await
+        .assert_status(404);
     Ok(())
 }
 

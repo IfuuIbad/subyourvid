@@ -11,12 +11,15 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-// `export_video::run` writes straight to `storage/app/projects/{id}/exports/`
-// on the real disk, bypassing the storage facade, so a project id shared with
-// any other test (in this binary, in `project_export_jobs.rs`, or in another
-// `cargo test` process) would clobber that test's output. Give every project
-// here an id no other process would pick: wall-clock ms is already unique
-// across concurrent processes almost always, and the counter breaks ties.
+// `export_video::run` writes straight to its given `output_dir` on the real
+// disk (ffmpeg needs a real path), bypassing the storage facade, so a
+// project id shared with any other test (in this binary, in
+// `project_export_jobs.rs`, or in another `cargo test` process) would clobber
+// that test's output. Give every project here an id no other process would
+// pick: wall-clock ms is already unique across concurrent processes almost
+// always, and the counter breaks ties. Each test also gets its own
+// `output_dir` under the OS temp dir, so exports never touch the real
+// configured export folder or collide with each other.
 fn unique_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -25,6 +28,10 @@ fn unique_id() -> u64 {
         .unwrap()
         .as_millis() as u64;
     millis * 1000 + COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+fn output_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("syv_export_video_test_{}", unique_id()))
 }
 
 #[laravel::test]
@@ -53,20 +60,21 @@ async fn cut_list_export_trims_concatenates_and_burns_subtitles_at_output_time(
     document.add_cue(120, 150, "momen output").unwrap();
     let style = TextStyle::default();
 
+    let output_dir = output_dir();
     let outputs = [
         (ExportKind::Mp4Shorts, "shorts", 1080, 1920),
         (ExportKind::Mp4Landscape, "landscape", 1920, 1080),
     ];
     for (kind, name, width, height) in outputs {
         let mut job = create!(ExportJob::factory() { project: &project, kind }).await?;
-        export_video::run(&mut job, &project, &timeline, &document, &style).await?;
+        export_video::run(&mut job, &project, &timeline, &document, &style, &output_dir).await?;
 
         let job = ExportJob::find_or_fail(job.id).await?;
         assert_eq!(job.status, ExportStatus::Done);
         assert_eq!(job.progress, 100);
         let output = job.output_path.unwrap();
         assert!(Path::new(&output).exists(), "output missing: {output}");
-        assert!(output.ends_with(&format!("exports/{name}.mp4")));
+        assert!(output.ends_with(&format!("{}-{name}.mp4", project.id)));
 
         let (duration, probed_width, probed_height) = probe(&output);
         assert!(
@@ -112,7 +120,15 @@ async fn an_untouched_project_exports_the_whole_source(_app: Application) -> lar
         .unwrap();
 
     let mut job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Landscape }).await?;
-    export_video::run(&mut job, &project, &timeline, &document, &TextStyle::default()).await?;
+    export_video::run(
+        &mut job,
+        &project,
+        &timeline,
+        &document,
+        &TextStyle::default(),
+        &output_dir(),
+    )
+    .await?;
 
     let job = ExportJob::find_or_fail(job.id).await?;
     assert_eq!(job.status, ExportStatus::Done);
@@ -126,7 +142,13 @@ async fn an_untouched_project_exports_the_whole_source(_app: Application) -> lar
     assert_eq!((width, height), (1920, 1080));
 
     // The styled cue must reach the ASS ffmpeg actually burns.
-    let burned = std::fs::read_to_string(Path::new(&output).parent().unwrap().join("landscape.ass")).unwrap();
+    let burned = std::fs::read_to_string(
+        Path::new(&output)
+            .parent()
+            .unwrap()
+            .join(format!("{}-landscape.ass", project.id)),
+    )
+    .unwrap();
     assert!(
         burned.contains("Style: S0,Arial,48,&H000000FF"),
         "red cue style missing:\n{burned}"
@@ -152,6 +174,7 @@ async fn a_failed_encode_marks_the_job_failed_with_the_stderr_tail(_app: Applica
         &timeline,
         &SubtitleDocument::new(Fps::integer(30).unwrap()),
         &TextStyle::default(),
+        &output_dir(),
     )
     .await
     .unwrap_err();
@@ -160,6 +183,42 @@ async fn a_failed_encode_marks_the_job_failed_with_the_stderr_tail(_app: Applica
     let job = ExportJob::find_or_fail(job.id).await?;
     assert_eq!(job.status, ExportStatus::Failed);
     assert!(!job.error.unwrap().trim().is_empty(), "stderr tail expected");
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unwritable_export_folder_fails_the_job_with_the_attempted_path(_app: Application) -> laravel::Result<()> {
+    let source = fixture_mp4(
+        "syv_blocked_export.mp4",
+        "color=c=black:size=640x360:rate=30:duration=1",
+    );
+    let project = project_with_source(&source, 30).await?;
+    let timeline = Timeline::default_from(30).unwrap();
+
+    // A plain file in the way: `create_dir_all` can't turn it into a folder.
+    let blocked_file = std::env::temp_dir().join(format!("syv_blocked_{}", unique_id()));
+    std::fs::write(&blocked_file, b"not a directory").unwrap();
+    let blocked_dir = blocked_file.join("exports");
+
+    let mut job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Shorts }).await?;
+    let error = export_video::run(
+        &mut job,
+        &project,
+        &timeline,
+        &SubtitleDocument::new(Fps::integer(30).unwrap()),
+        &TextStyle::default(),
+        &blocked_dir,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains(&blocked_dir.display().to_string()),
+        "error should name the folder it tried to write to: {error}"
+    );
+
+    let job = ExportJob::find_or_fail(job.id).await?;
+    assert_eq!(job.status, ExportStatus::Failed);
+    assert!(job.error.unwrap().contains(&blocked_dir.display().to_string()));
     Ok(())
 }
 
@@ -198,13 +257,27 @@ async fn fade_and_wipe_transitions_burn_in_progressively(_app: Application) -> l
         .unwrap();
 
     let mut job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Landscape }).await?;
-    export_video::run(&mut job, &project, &timeline, &document, &TextStyle::default()).await?;
+    export_video::run(
+        &mut job,
+        &project,
+        &timeline,
+        &document,
+        &TextStyle::default(),
+        &output_dir(),
+    )
+    .await?;
     let job = ExportJob::find_or_fail(job.id).await?;
     assert_eq!(job.status, ExportStatus::Done);
     let output = job.output_path.unwrap();
 
     // The transition tags must reach the ASS ffmpeg actually burns.
-    let burned = std::fs::read_to_string(Path::new(&output).parent().unwrap().join("landscape.ass")).unwrap();
+    let burned = std::fs::read_to_string(
+        Path::new(&output)
+            .parent()
+            .unwrap()
+            .join(format!("{}-landscape.ass", project.id)),
+    )
+    .unwrap();
     assert!(
         burned.contains("{\\fad(333,0)}momen fade"),
         "fade transition missing:\n{burned}"

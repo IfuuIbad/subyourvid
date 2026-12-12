@@ -206,6 +206,31 @@ from the project's orientation (portrait → Shorts 1080×1920, landscape →
 curl -OJ "http://127.0.0.1:8000/api/projects/1/export?format=srt"
 ```
 
+## Export folder setting
+
+| Method | Path | Handler |
+| --- | --- | --- |
+| GET | `/api/export-settings` | `export_settings::show` |
+| PUT | `/api/export-settings` | `export_settings::update` |
+
+App-wide (not per-project), persisted in `storage/app/settings.json`.
+
+### GET /api/export-settings
+
+```json
+{ "path": "C:\\Users\\me\\Videos\\SubYourVid", "isDefault": true, "defaultPath": "C:\\Users\\me\\Videos\\SubYourVid" }
+```
+
+`path` is the folder currently in effect; `defaultPath` is always
+`<user>/Videos/SubYourVid` regardless of the current setting.
+
+### PUT /api/export-settings
+
+Body: `{"path": "D:\\Clips"}` — must be an absolute, writable path, or the
+request is rejected with `422` (`errors.path`) and the previous setting is
+kept. An empty `path` resets to the default. Response is the same shape as
+GET.
+
 ## Export — video burn-in (queued jobs)
 
 | Method | Path | Handler |
@@ -214,6 +239,7 @@ curl -OJ "http://127.0.0.1:8000/api/projects/1/export?format=srt"
 | GET | `/api/projects/{project}/export-jobs` | `project_export_jobs::index` |
 | GET | `/api/projects/{project}/export-jobs/{export_job}` | `project_export_jobs::show` |
 | GET | `/api/projects/{project}/export-jobs/{export_job}/download` | `project_export_jobs::download` |
+| POST | `/api/projects/{project}/export-jobs/{export_job}/open-folder` | `project_export_job_folders::store` |
 
 ### POST /api/projects/{project}/export-jobs
 
@@ -266,8 +292,22 @@ Single job object; poll `progress` until `done` or `failed`.
 ### GET /api/projects/{project}/export-jobs/{export_job}/download
 
 Serves the burned mp4 as a download. `404` while the job is still
-queued/running or when it failed. Job ids belonging to a different project also
-return `404`.
+queued/running or when it failed, when the job id belongs to a different
+project, or when the stored output no longer resolves inside the
+currently configured export folder.
+
+### POST /api/projects/{project}/export-jobs/{export_job}/open-folder
+
+Opens the OS file manager with the finished export selected — the primary
+way to get to a video, since it already landed in the user's chosen folder.
+`404` under the same conditions as `download`.
+
+```json
+{ "opened": true, "path": "C:\\Users\\me\\Videos\\SubYourVid\\1-landscape.mp4" }
+```
+
+`opened` is `true` only on Windows (`explorer.exe /select,<path>`); other
+platforms return `false` and the client shows `path` as text instead.
 
 ## Misc
 

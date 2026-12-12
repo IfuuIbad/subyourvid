@@ -296,6 +296,13 @@ export const id: typeof en = {
     'export.format.ass.hint': 'ASS — bergaya, untuk editor video.',
     'export.progress': '{percent}%',
     'export.retry': 'Coba lagi',
+    'export.folder.label': 'Folder hasil export',
+    'export.folder.explain': 'Hasil export disimpan langsung di folder ini - tidak perlu unduh lagi: {path}',
+    'export.folder.defaultHint': 'Bawaan: {path}',
+    'export.folder.save': 'Simpan',
+    'export.folder.invalid': 'Gak bisa pakai folder itu — cek lagi path-nya lalu coba lagi.',
+    'export.openFolder': 'Buka folder',
+    'export.openFolder.fallback': 'Tersimpan di: {path}',
 
     // Palet perintah
     'palette.title': 'Palet perintah',

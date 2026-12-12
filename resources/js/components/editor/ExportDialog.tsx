@@ -14,8 +14,10 @@ import {
     isVideoKind,
     jobView,
     kindLabelKey,
+    openFolderUrl,
     subtitleDownloadUrl,
     type ExportJob,
+    type ExportSettings,
     type SubtitleFormat,
     type VideoKind,
 } from '../../lib/export';
@@ -34,10 +36,12 @@ interface ExportDialogProps {
 interface JobListProps {
     jobs: readonly ExportJob[];
     onRetry: (job: ExportJob) => void;
+    onOpenFolder: (job: ExportJob) => void;
+    openFolderFallback: { jobId: number; path: string } | null;
 }
 
-/** One row per queued export: stage text, progress bar, download / retry action. */
-export function JobList({ jobs, onRetry }: JobListProps) {
+/** One row per queued export: stage text, progress bar, open-folder / download / retry action. */
+export function JobList({ jobs, onRetry, onOpenFolder, openFolderFallback }: JobListProps) {
     const t = useT();
     return (
         <ul className="mt-2 space-y-2">
@@ -54,9 +58,14 @@ export function JobList({ jobs, onRetry }: JobListProps) {
                                 </span>
                             )}
                             {view.action === 'download' && (
-                                <a href={job.outputUrl} download className={`ml-auto ${btnSecondary}`}>
-                                    {t('export.download')}
-                                </a>
+                                <div className="ml-auto flex items-center gap-1.5">
+                                    <button type="button" onClick={() => onOpenFolder(job)} className={btnPrimary}>
+                                        {t('export.openFolder')}
+                                    </button>
+                                    <a href={job.outputUrl} download className={btnSecondary}>
+                                        {t('export.download')}
+                                    </a>
+                                </div>
                             )}
                             {view.action === 'retry' && (
                                 <button
@@ -68,6 +77,11 @@ export function JobList({ jobs, onRetry }: JobListProps) {
                                 </button>
                             )}
                         </div>
+                        {openFolderFallback?.jobId === job.id && (
+                            <p className="mt-1 font-mono text-[10px] text-muted">
+                                {t('export.openFolder.fallback', { path: openFolderFallback.path })}
+                            </p>
+                        )}
                         {view.showProgress && (
                             <div
                                 role="progressbar"
@@ -126,9 +140,33 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
     const [selected, setSelected] = useState<VideoKind[]>(() => defaultLayoutsFor(sourceWidth, sourceHeight));
     const [jobs, setJobs] = useState<ExportJob[]>([]);
     const [startFailStatus, setStartFailStatus] = useState<number | null | undefined>(undefined);
+    const [settings, setSettings] = useState<ExportSettings | null>(null);
+    const [folderDraft, setFolderDraft] = useState('');
+    const [savingFolder, setSavingFolder] = useState(false);
+    const [folderError, setFolderError] = useState<string | null>(null);
+    const [openFallback, setOpenFallback] = useState<{ jobId: number; path: string } | null>(null);
     const inFlightRef = useRef(false);
     const jobsRef = useRef(jobs);
     jobsRef.current = jobs;
+
+    // The export folder setting: best-effort, the dialog still works with the
+    // baked-in default if this fails to load.
+    useEffect(() => {
+        let cancelled = false;
+        fetch('/api/export-settings')
+            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+            .then((body: ExportSettings) => {
+                if (cancelled) return;
+                setSettings(body);
+                setFolderDraft(body.isDefault ? '' : body.path);
+            })
+            .catch(() => {
+                /* settings are best-effort; the baked-in default still applies server-side */
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     // History for this project, newest first; also seeds the rows we poll below.
     useEffect(() => {
@@ -211,6 +249,41 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
         if (isVideoKind(job.kind)) void start([job.kind]);
     };
 
+    const saveFolder = async () => {
+        setSavingFolder(true);
+        setFolderError(null);
+        try {
+            const response = await fetch('/api/export-settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: folderDraft.trim() }),
+            });
+            if (!response.ok) {
+                setFolderError(response.status === 422 ? t('export.folder.invalid') : t(failureKey(response.status)));
+                return;
+            }
+            const body: ExportSettings = await response.json();
+            setSettings(body);
+            setFolderDraft(body.isDefault ? '' : body.path);
+        } catch {
+            setFolderError(t('error.network'));
+        } finally {
+            setSavingFolder(false);
+        }
+    };
+
+    const handleOpenFolder = async (job: ExportJob) => {
+        setOpenFallback(null);
+        try {
+            const response = await fetch(openFolderUrl(projectId, job.id), { method: 'POST' });
+            if (!response.ok) return;
+            const body: { opened: boolean; path: string } = await response.json();
+            if (!body.opened) setOpenFallback({ jobId: job.id, path: body.path });
+        } catch {
+            /* best-effort: the download link next to it still works */
+        }
+    };
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
             <div
@@ -261,6 +334,37 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
 
                 <div role="tabpanel" hidden={tab !== 'video'}>
                     <p className="mt-3 text-xs text-muted">{t('export.video.hint')}</p>
+
+                    <div className="mt-2 rounded-sm border border-line p-3">
+                        <label htmlFor="export-folder" className="block text-xs font-medium">
+                            {t('export.folder.label')}
+                        </label>
+                        <p className="mt-1 text-[10px] text-muted">
+                            {t('export.folder.explain', { path: settings?.path ?? '…' })}
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                            <input
+                                id="export-folder"
+                                type="text"
+                                value={folderDraft}
+                                onChange={(event) => setFolderDraft(event.target.value)}
+                                placeholder={
+                                    settings ? t('export.folder.defaultHint', { path: settings.defaultPath }) : ''
+                                }
+                                className="min-w-0 grow rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => void saveFolder()}
+                                disabled={savingFolder}
+                                className={btnSecondary}
+                            >
+                                {t('export.folder.save')}
+                            </button>
+                        </div>
+                        {folderError && <p className="mt-1 text-xs font-medium text-red-500">{folderError}</p>}
+                    </div>
+
                     <div className="mt-2 grid grid-cols-2 gap-2">
                         {LAYOUTS.map((layout) => (
                             <label
@@ -309,7 +413,12 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                     {jobs.length === 0 ? (
                         <p className="mt-2 text-xs text-muted">{t('export.jobs.empty')}</p>
                     ) : (
-                        <JobList jobs={jobs} onRetry={handleRetry} />
+                        <JobList
+                            jobs={jobs}
+                            onRetry={handleRetry}
+                            onOpenFolder={(job) => void handleOpenFolder(job)}
+                            openFolderFallback={openFallback}
+                        />
                     )}
                 </div>
             </div>

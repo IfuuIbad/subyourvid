@@ -50,6 +50,18 @@ export function subtitleDownloadUrl(projectId: number, format: SubtitleFormat): 
     return `/api/projects/${projectId}/export?format=${format}`;
 }
 
+/** POST endpoint that opens Explorer with a finished export selected. */
+export function openFolderUrl(projectId: number, jobId: number): string {
+    return `/api/projects/${projectId}/export-jobs/${jobId}/open-folder`;
+}
+
+/** The export folder setting: `GET`/`PUT /api/export-settings`. */
+export interface ExportSettings {
+    path: string;
+    isDefault: boolean;
+    defaultPath: string;
+}
+
 export type ExportJobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export interface ExportJob {

@@ -87,6 +87,9 @@ Cuma sekali, saat pertama kali jalan (unduh ffmpeg + model AI, ~150 MB — whisp
 **Data video & subtitle aku disimpan di mana?**
 Di komputer kamu sendiri, folder `%LOCALAPPDATA%\SubYourVid`. Gak pernah diupload ke server mana pun.
 
+**Hasil export video-nya ke mana?**
+Langsung ke folder `Videos\SubYourVid` di komputer kamu (bisa diganti di dialog Export) — gak perlu diunduh lagi, tombol "Buka folder" langsung buka Explorer ke file-nya.
+
 **Beneran gratis?**
 Ya. Open source, lisensi MIT, gak ada biaya tersembunyi atau langganan.
 
@@ -114,6 +117,7 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
 - **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal, no Docker.
 - **Developer:** `git clone` + `docker compose up --build` (or run locally with `cargo run`) — see [docs/development.md](docs/development.md) for full setup, and [docs/architecture.md](docs/architecture.md) / [docs/structure.md](docs/structure.md) / [docs/api.md](docs/api.md) for the deeper reference.
 - **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
+- **Exports land directly in `Videos\SubYourVid`** (editable in the Export dialog) — no download step; "Open folder" jumps straight to the file in Explorer.
 
   | Model | RAM/VRAM while transcribing | Notes |
   | --- | --- | --- |

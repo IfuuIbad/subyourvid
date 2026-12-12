@@ -293,6 +293,13 @@ export const en = {
     'export.format.ass.hint': 'ASS — styled, for video editors.',
     'export.progress': '{percent}%',
     'export.retry': 'Retry',
+    'export.folder.label': 'Export folder',
+    'export.folder.explain': 'Exports save straight into this folder — no download needed: {path}',
+    'export.folder.defaultHint': 'Default: {path}',
+    'export.folder.save': 'Save',
+    'export.folder.invalid': "Can't use that folder — check the path and try again.",
+    'export.openFolder': 'Open folder',
+    'export.openFolder.fallback': 'Saved at: {path}',
 
     // Command palette
     'palette.title': 'Command palette',

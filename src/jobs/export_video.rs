@@ -4,6 +4,7 @@ use laravel::queue::{Queueable, job};
 use crate::http::handlers::{project_subtitles, project_timelines};
 use crate::models::{ExportJob, ExportStatus, Project};
 use crate::services::export_video;
+use crate::support::settings;
 
 #[derive(Queueable)]
 pub struct ExportVideo {
@@ -20,7 +21,16 @@ impl ExportVideo {
         let timeline = project_timelines::load_timeline(&project).await?;
         let document = project_subtitles::load_document(&project).await?;
         let base_style = document.base_style.clone().unwrap_or_default();
-        export_video::run(&mut export_job, &project, &timeline, &document, &base_style).await
+        let output_dir = settings::export_dir(&settings::load().await?);
+        export_video::run(
+            &mut export_job,
+            &project,
+            &timeline,
+            &document,
+            &base_style,
+            &output_dir,
+        )
+        .await
     }
 
     /// Closes the row when the attempt dies before `run` can, e.g. on timeout.
