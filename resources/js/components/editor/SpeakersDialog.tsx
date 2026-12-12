@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useT, type MessageKey } from '../../i18n';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
+import { PresetChip } from './PropertiesPanel';
 import { addSpeaker, removeSpeaker, updateSpeaker } from '../../../../lib/speakers';
 import { builtinPresets, rgbaFromHex, type CueStyle } from '../../../../lib/style';
 import type { Speaker } from '../../../../lib/subtitle';
@@ -21,6 +22,8 @@ interface Props {
     onAssignAll: (speakerId: number | undefined) => void;
     selectedCueId: number | null;
     onClose: () => void;
+    /** Jump to the style panel with scope preselected to this speaker's theme. */
+    onEditStyle: (speakerId: number) => void;
     /** Detection mode lives in the editor shell: the transcribe dialog's
      * auto-chain needs it even when this menu isn't open. */
     mode: DetectionMode;
@@ -64,6 +67,7 @@ export function SpeakersDialog({
     onAssignAll,
     selectedCueId,
     onClose,
+    onEditStyle,
     mode,
     onModeChange,
     diarizeStatus,
@@ -94,56 +98,88 @@ export function SpeakersDialog({
                         <div
                             key={speaker.id}
                             data-speaker-row={speaker.id}
-                            className="flex flex-wrap items-center gap-2 rounded-sm border border-line px-2 py-2"
+                            className="space-y-2 rounded-sm border border-line px-2 py-2"
                         >
-                            <input
-                                type="color"
-                                aria-label={t('speakers.color')}
-                                data-speaker-color={speaker.id}
-                                value={speaker.color.slice(0, 7)}
-                                onChange={(event) => {
-                                    const parsed = rgbaFromHex(event.target.value);
-                                    if (parsed) {
-                                        onChange(updateSpeaker(speakers, speaker.id, { color: event.target.value }));
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="color"
+                                    aria-label={t('speakers.color')}
+                                    data-speaker-color={speaker.id}
+                                    value={speaker.color.slice(0, 7)}
+                                    onChange={(event) => {
+                                        const parsed = rgbaFromHex(event.target.value);
+                                        if (parsed) {
+                                            onChange(
+                                                updateSpeaker(speakers, speaker.id, { color: event.target.value }),
+                                            );
+                                        }
+                                    }}
+                                    className="h-7 w-10 shrink-0 cursor-pointer rounded-sm border border-line bg-surface"
+                                />
+                                <input
+                                    type="text"
+                                    aria-label={t('speakers.name')}
+                                    data-speaker-name={speaker.id}
+                                    value={speaker.name}
+                                    onChange={(event) =>
+                                        onChange(updateSpeaker(speakers, speaker.id, { name: event.target.value }))
                                     }
-                                }}
-                                className="h-7 w-10 cursor-pointer rounded-sm border border-line bg-surface"
-                            />
-                            <input
-                                type="text"
-                                aria-label={t('speakers.name')}
-                                data-speaker-name={speaker.id}
-                                value={speaker.name}
-                                onChange={(event) =>
-                                    onChange(updateSpeaker(speakers, speaker.id, { name: event.target.value }))
-                                }
-                                className="w-36 rounded-sm border border-line bg-surface px-2 py-1 text-sm text-ink"
-                            />
-                            <select
+                                    className="min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 py-1 text-sm text-ink"
+                                />
+                            </div>
+
+                            <div
+                                role="group"
                                 aria-label={t('speakers.theme')}
                                 data-speaker-theme={speaker.id}
-                                value={presetIdOf(speaker.theme)}
-                                onChange={(event) => {
-                                    const preset = presets.find((candidate) => candidate.id === event.target.value);
-                                    onChange(
-                                        updateSpeaker(speakers, speaker.id, {
-                                            theme: preset ? { ...preset.style } : undefined,
-                                        }),
-                                    );
-                                }}
-                                className="rounded-sm border border-line bg-surface px-2 py-1 text-xs text-ink"
+                                className="flex items-center gap-1 overflow-x-auto pb-1"
                             >
-                                <option value="">{t('speakers.themeNone')}</option>
+                                <button
+                                    type="button"
+                                    data-speaker-theme-none={speaker.id}
+                                    onClick={() => onChange(updateSpeaker(speakers, speaker.id, { theme: undefined }))}
+                                    className={`shrink-0 rounded-sm border px-2 py-1.5 text-xs ${
+                                        presetIdOf(speaker.theme) === ''
+                                            ? 'border-accent text-accent'
+                                            : 'border-line text-muted'
+                                    }`}
+                                >
+                                    {t('speakers.themeNone')}
+                                </button>
                                 {presets.map((preset) => (
-                                    <option key={preset.id} value={preset.id}>
-                                        {t(`preset.${preset.id}` as MessageKey)}
-                                    </option>
+                                    <div key={preset.id} className="shrink-0">
+                                        <PresetChip
+                                            preset={preset}
+                                            selected={presetIdOf(speaker.theme) === preset.id}
+                                            onApply={() =>
+                                                onChange(
+                                                    updateSpeaker(speakers, speaker.id, {
+                                                        theme: { ...preset.style },
+                                                    }),
+                                                )
+                                            }
+                                        />
+                                    </div>
                                 ))}
                                 {presetIdOf(speaker.theme) === 'custom' && (
-                                    <option value="custom">{t('speakers.themeCustom')}</option>
+                                    <span
+                                        data-speaker-theme-custom={speaker.id}
+                                        className="shrink-0 rounded-sm border border-accent px-2 py-1.5 text-xs text-accent"
+                                    >
+                                        {t('speakers.themeCustom')}
+                                    </span>
                                 )}
-                            </select>
-                            <span className="ml-auto flex items-center gap-1">
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                    type="button"
+                                    data-speaker-style={speaker.id}
+                                    onClick={() => onEditStyle(speaker.id)}
+                                    className={btnGhost}
+                                >
+                                    {t('speakers.style')}
+                                </button>
                                 <button
                                     type="button"
                                     data-speaker-assign-cue={speaker.id}
@@ -167,11 +203,11 @@ export function SpeakersDialog({
                                     disabled={speakers.length <= 2}
                                     title={speakers.length <= 2 ? t('speakers.limitRemove') : undefined}
                                     onClick={() => onChange(removeSpeaker(speakers, speaker.id))}
-                                    className={btnGhost}
+                                    className={`ml-auto ${btnGhost}`}
                                 >
                                     {t('speakers.remove')}
                                 </button>
-                            </span>
+                            </div>
                         </div>
                     ))}
                 </div>

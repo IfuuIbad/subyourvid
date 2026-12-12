@@ -15,6 +15,7 @@ export function ResizeHandle({ orientation, label, onDelta }: Props) {
             role="separator"
             aria-label={label}
             aria-orientation={orientation}
+            title={label}
             className={
                 orientation === 'vertical'
                     ? 'w-1 shrink-0 cursor-col-resize bg-line hover:bg-accent focus-visible:bg-accent'

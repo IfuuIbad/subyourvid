@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 
 import { useT, type MessageKey } from '../../i18n';
+import { btnPrimary, btnSecondary } from '../../lib/buttons';
 import { type TextStyle, type Transition } from '../../../../lib/style';
 import {
     classifySubtitleImport,
@@ -127,7 +128,7 @@ export function ImportPreviewDialog({ preview, error, onApply, onClose }: Dialog
                                     type="button"
                                     data-template-dialog-apply
                                     onClick={onApply}
-                                    className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                    className={btnPrimary}
                                 >
                                     {t('template.apply')}
                                 </button>
@@ -135,7 +136,7 @@ export function ImportPreviewDialog({ preview, error, onApply, onClose }: Dialog
                                     type="button"
                                     data-template-dialog-cancel
                                     onClick={onClose}
-                                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                                    className={btnSecondary}
                                 >
                                     {t('template.dialog.cancel')}
                                 </button>
@@ -216,19 +217,14 @@ export function SubtitleImportDialog({ preview, error, onApply, onClose }: Subti
                                 {t('import.cues.replace')}
                             </div>
                             <div className="flex gap-2 pt-2">
-                                <button
-                                    type="button"
-                                    data-import-cues-apply
-                                    onClick={onApply}
-                                    className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                                >
+                                <button type="button" data-import-cues-apply onClick={onApply} className={btnPrimary}>
                                     {t('import.cues.apply')}
                                 </button>
                                 <button
                                     type="button"
                                     data-import-cues-cancel
                                     onClick={onClose}
-                                    className="rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                                    className={btnSecondary}
                                 >
                                     {t('template.dialog.cancel')}
                                 </button>
@@ -339,13 +335,7 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
 
     return (
         <div>
-            <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                {t('template.title')}
-                <span data-scope-echo className="font-normal tracking-normal text-accent normal-case">
-                    {scope === 'cue' ? t('properties.scope.cue') : t('properties.scope.base')}
-                </span>
-            </h3>
-            <div className="mt-2 flex gap-1">
+            <div className="flex gap-1">
                 <button
                     type="button"
                     data-template-import-button

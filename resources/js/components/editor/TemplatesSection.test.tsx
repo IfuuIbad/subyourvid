@@ -57,6 +57,18 @@ describe('<ImportPreviewDialog>', () => {
         expect(html).toContain('data-template-dialog-apply');
     });
 
+    it('uses the shared button classes (visible focus ring) for apply/cancel', () => {
+        const html = renderToString(
+            <ImportPreviewDialog
+                preview={{ pack: builtinTemplatePacks()[0].pack, unmapped: [] }}
+                error={null}
+                onApply={noop}
+                onClose={noop}
+            />,
+        );
+        expect(html).toContain('focus-visible:ring-2');
+    });
+
     it('shows the bilingual unsupported error with a link to docs, and no apply button', () => {
         const html = renderToString(
             <ImportPreviewDialog preview={null} error="template.error.unsupported" onApply={noop} onClose={noop} />,
@@ -96,6 +108,7 @@ describe('<SubtitleImportDialog>', () => {
         expect(html).toContain(en['import.cues.replace']);
         expect(html).toContain('data-import-cues-apply');
         expect(html).toContain('data-import-cues-cancel');
+        expect(html).toContain('focus-visible:ring-2');
     });
 
     it('shows the bilingual error naming what was found/expected, and no apply button', () => {

@@ -7,7 +7,7 @@ import { formatTime, formatTimeShort } from '../../lib/format';
 import type { Tool } from '../../lib/editorKeys';
 import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
 import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
-import { speakerRows } from '../../../../lib/speakers';
+import { cueTiers, speakerRows } from '../../../../lib/speakers';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { Edge, Segment } from '../../../../lib/timeline';
 import type { Cue, Selection } from '../../types/editor';
@@ -587,6 +587,9 @@ export function TimelinePanel(props: Props) {
                                     key={row.key}
                                     data-speaker-track={row.key}
                                     data-drop-active={dropActive ? 'true' : undefined}
+                                    title={
+                                        speakerActive ? t('timeline.track.dropHint', { name: row.label }) : undefined
+                                    }
                                     ref={(el) => {
                                         if (!speakerActive) return;
                                         if (el) rowTrackRefs.current.set(row.speakerId, el);
@@ -595,62 +598,75 @@ export function TimelinePanel(props: Props) {
                                     className={`relative h-20 border-b border-line ${dropActive ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}
                                     style={gridStyle}
                                 >
-                                    {row.cues.map((cue) => {
-                                        const preview = cuePreview?.id === cue.id ? cuePreview : null;
-                                        const startFrame = preview ? preview.startFrame : toFrame(fps, cue.start);
-                                        const endFrame = preview ? preview.endFrame : toFrame(fps, cue.end);
-                                        const selected = selection?.kind === 'cue' && selection.id === cue.id;
-                                        const sameRowOverlap = speakerActive && overlapsSameRow(cue);
-                                        return (
-                                            <button
-                                                key={cue.id}
-                                                type="button"
-                                                data-cue-bar={cue.id}
-                                                onPointerDown={(event) => startCueDrag(event, cue, null)}
-                                                onContextMenu={(event) => {
-                                                    event.preventDefault();
-                                                    event.stopPropagation();
-                                                    onSelect({ kind: 'cue', id: cue.id });
-                                                    setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
-                                                }}
-                                                title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
-                                                className={`absolute top-2 h-14 overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${!preview && tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''} ${
-                                                    selected
-                                                        ? 'border-accent bg-accent/15 text-ink'
-                                                        : 'border-line bg-surface text-muted hover:border-accent'
-                                                }`}
-                                                style={{
-                                                    left: startFrame * pxPerFrame,
-                                                    width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
-                                                    ...(row.color && !selected ? barTint(row.color) : {}),
-                                                }}
-                                            >
-                                                <span className="pointer-events-none px-2">{cue.text}</span>
-                                                {!isCueStyleEmpty(cueStyles[cue.id]) && (
-                                                    <span
-                                                        data-cue-override-dot={cue.id}
-                                                        title={t('cues.styled')}
-                                                        className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-accent"
-                                                    />
-                                                )}
-                                                {sameRowOverlap && (
-                                                    <span
-                                                        data-speaker-overlap={cue.id}
-                                                        title={t('timeline.speakerOverlap')}
-                                                        className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-red-500"
-                                                    />
-                                                )}
-                                                <CueHandle
-                                                    side="in"
-                                                    onPointerDown={(event) => startCueDrag(event, cue, 'in')}
-                                                />
-                                                <CueHandle
-                                                    side="out"
-                                                    onPointerDown={(event) => startCueDrag(event, cue, 'out')}
-                                                />
-                                            </button>
+                                    {(() => {
+                                        const lanes = laneLayout(
+                                            row.cues.map((cue) => ({
+                                                id: cue.id,
+                                                startFrame: toFrame(fps, cue.start),
+                                                endFrame: toFrame(fps, cue.end),
+                                            })),
                                         );
-                                    })}
+                                        return row.cues.map((cue) => {
+                                            const preview = cuePreview?.id === cue.id ? cuePreview : null;
+                                            const startFrame = preview ? preview.startFrame : toFrame(fps, cue.start);
+                                            const endFrame = preview ? preview.endFrame : toFrame(fps, cue.end);
+                                            const selected = selection?.kind === 'cue' && selection.id === cue.id;
+                                            const sameRowOverlap = speakerActive && overlapsSameRow(cue);
+                                            const { lane, laneCount } = lanes[cue.id] ?? { lane: 0, laneCount: 1 };
+                                            const rect = laneRect(lane, laneCount);
+                                            return (
+                                                <button
+                                                    key={cue.id}
+                                                    type="button"
+                                                    data-cue-bar={cue.id}
+                                                    onPointerDown={(event) => startCueDrag(event, cue, null)}
+                                                    onContextMenu={(event) => {
+                                                        event.preventDefault();
+                                                        event.stopPropagation();
+                                                        onSelect({ kind: 'cue', id: cue.id });
+                                                        setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
+                                                    }}
+                                                    title={`${formatTime(cue.start)} – ${formatTime(cue.end)} ${cue.text}`}
+                                                    className={`absolute overflow-hidden rounded-sm border text-left text-xs whitespace-nowrap ${!preview && tool === 'select' ? 'cursor-grab active:cursor-grabbing' : ''} ${
+                                                        selected
+                                                            ? 'border-accent bg-accent/15 text-ink'
+                                                            : 'border-line bg-surface text-muted hover:border-accent'
+                                                    }`}
+                                                    style={{
+                                                        left: startFrame * pxPerFrame,
+                                                        width: Math.max(2, (endFrame - startFrame) * pxPerFrame),
+                                                        top: rect.top,
+                                                        height: rect.height,
+                                                        ...(row.color && !selected ? barTint(row.color) : {}),
+                                                    }}
+                                                >
+                                                    <span className="pointer-events-none px-2">{cue.text}</span>
+                                                    {!isCueStyleEmpty(cueStyles[cue.id]) && (
+                                                        <span
+                                                            data-cue-override-dot={cue.id}
+                                                            title={t('cues.styled')}
+                                                            className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-accent"
+                                                        />
+                                                    )}
+                                                    {sameRowOverlap && (
+                                                        <span
+                                                            data-speaker-overlap={cue.id}
+                                                            title={t('timeline.speakerOverlap')}
+                                                            className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-red-500"
+                                                        />
+                                                    )}
+                                                    <CueHandle
+                                                        side="in"
+                                                        onPointerDown={(event) => startCueDrag(event, cue, 'in')}
+                                                    />
+                                                    <CueHandle
+                                                        side="out"
+                                                        onPointerDown={(event) => startCueDrag(event, cue, 'out')}
+                                                    />
+                                                </button>
+                                            );
+                                        });
+                                    })()}
                                     {/* Frame-snap feedback: highlight the snapped in/out lines while a cue moves. */}
                                     {cuePreview && row.cues.some((cue) => cue.id === cuePreview.id) && (
                                         <>
@@ -765,6 +781,33 @@ export function TimelinePanel(props: Props) {
 /** Speaker row tint: bar border + translucent fill in the speaker color. */
 function barTint(color: string): CSSProperties {
     return { borderColor: color, backgroundColor: `${color}26` };
+}
+
+const LANE_BAND_TOP = 8; // px — matches the old fixed `top-2`
+const LANE_BAND_HEIGHT = 56; // px — matches the old fixed `h-14`
+const LANE_GAP = 2; // px between stacked lanes
+
+/**
+ * Lane per cue within a row: overlapping cues stack vertically instead of
+ * sharing the same rect, so every bar keeps an independently clickable area
+ * (fixes F-2 — the old 1-lane layout let the topmost DOM bar swallow clicks
+ * meant for the one underneath). Reuses `cueTiers`' overlap math (same rule
+ * the burned ASS stacks text with) as the lane index.
+ */
+export function laneLayout(
+    cues: Array<{ id: number; startFrame: number; endFrame: number }>,
+): Record<number, { lane: number; laneCount: number }> {
+    const tiers = cueTiers(cues);
+    const laneCount = cues.length ? Math.max(...Object.values(tiers)) + 1 : 1;
+    const layout: Record<number, { lane: number; laneCount: number }> = {};
+    for (const cue of cues) layout[cue.id] = { lane: tiers[cue.id], laneCount };
+    return layout;
+}
+
+/** Pixel rect for a lane: splits the bar's old fixed band evenly, topmost lane first. */
+export function laneRect(lane: number, laneCount: number): { top: number; height: number } {
+    const height = Math.max(10, (LANE_BAND_HEIGHT - LANE_GAP * (laneCount - 1)) / laneCount);
+    return { top: LANE_BAND_TOP + lane * (height + LANE_GAP), height };
 }
 
 /** Dedicated cue trim handle: 12px hit area with a grip mark on each cue edge. */

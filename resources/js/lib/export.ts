@@ -35,6 +35,11 @@ export const LAYOUTS: readonly LayoutChoice[] = [
     },
 ];
 
+/** The layout card matching the source's own aspect starts checked; the other doesn't. */
+export function defaultLayoutsFor(sourceWidth: number, sourceHeight: number): VideoKind[] {
+    return sourceHeight > sourceWidth ? ['mp4_shorts'] : ['mp4_landscape'];
+}
+
 /** POST /api/projects/{id}/export-jobs body from the checked layout cards. */
 export function buildVideoExportBody(selected: VideoKind[]): { kinds: VideoKind[] } {
     return { kinds: [...new Set(selected)] };

@@ -22,6 +22,12 @@ describe('scope defaulting rule', () => {
         expect(nextScope('base', true, true)).toBe('base');
         expect(nextScope('cue', false, false)).toBe('cue');
     });
+
+    it('keeps an explicit speaker pick sticky regardless of cue selection changes', () => {
+        expect(nextScope('speaker', true, false)).toBe('speaker');
+        expect(nextScope('speaker', false, true)).toBe('speaker');
+        expect(nextScope('speaker', true, true)).toBe('speaker');
+    });
 });
 
 describe('override-count warning math', () => {

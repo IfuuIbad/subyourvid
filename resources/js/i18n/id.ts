@@ -38,6 +38,7 @@ export const id: typeof en = {
     'editor.autoSubtitle': 'Subjudul otomatis',
     'editor.loading': 'Memuat proyek…',
     'editor.notFound': 'Proyek tidak ditemukan.',
+    'editor.loadTimeout': 'Ini butuh waktu lebih lama dari biasanya.',
 
     // Speakers (baris & tema per pembicara)
     'speakers.title': 'Pembicara',
@@ -45,9 +46,10 @@ export const id: typeof en = {
         'Setiap pembicara punya baris garis waktu dan tema sendiri. Tugaskan cue lewat menu ini atau editor cue.',
     'speakers.name': 'Nama',
     'speakers.color': 'Warna baris',
-    'speakers.theme': 'Tema',
+    'speakers.theme': 'Gaya cepat',
     'speakers.themeNone': 'Tanpa tema',
     'speakers.themeCustom': 'Kustom',
+    'speakers.style': 'Gaya',
     'speakers.add': 'Tambah pembicara',
     'speakers.remove': 'Hapus',
     'speakers.assignCue': 'Tugaskan cue',
@@ -138,6 +140,7 @@ export const id: typeof en = {
     'timeline.track.cues': 'Takarir',
     'timeline.track.unassigned': 'Tanpa pembicara',
     'timeline.speakerOverlap': 'Bertumpuk dengan cue pembicara yang sama',
+    'timeline.track.dropHint': 'Seret cue ke sini untuk menugaskannya ke {name}',
     'timeline.zoom': 'Zoom',
     'timeline.snap': 'Snap',
     'timeline.frameGrid': 'Kisi frame',
@@ -161,9 +164,14 @@ export const id: typeof en = {
     'properties.scope': 'Terapkan ke',
     'properties.scope.base': 'Semua subtitle',
     'properties.scope.cue': 'Item ini saja',
+    'properties.scope.speaker': 'Pembicara ini',
+    'properties.scope.speakerDisabled': 'Pilih cue dengan pembicara untuk mengubah gaya pembicara itu',
     'properties.scope.clear': 'Kembalikan ke tema',
     'properties.scope.hint':
         'Default "Item ini saja" saat takarir dipilih, "Semua subtitle" saat tidak ada yang dipilih.',
+    'properties.editing.cue': 'Mengedit gaya: cue ini',
+    'properties.editing.speaker': 'Mengedit gaya: {name}',
+    'properties.editing.base': 'Mengedit gaya: tema semua',
     // Konfirmasi ganda terapkan-ke-semua
     'confirm.themeAll.title': 'Ganti tema SEMUA subtitle?',
     'confirm.themeAll.affected': '{count} subtitle akan berubah',
@@ -283,12 +291,25 @@ export const id: typeof en = {
     'export.stage.error': 'Ekspor gagal',
     'export.download': 'Unduh',
     'export.downloadFormat': 'Unduh {format}',
+    'export.format.srt.hint': 'SRT — teks biasa, berjalan di mana saja.',
+    'export.format.vtt.hint': 'VTT — teks biasa, untuk web.',
+    'export.format.ass.hint': 'ASS — bergaya, untuk editor video.',
     'export.progress': '{percent}%',
     'export.retry': 'Coba lagi',
 
-    // Dialog stub (hook untuk palet perintah)
+    // Palet perintah
     'palette.title': 'Palet perintah',
-    'palette.stub': 'Palet perintah akan terbuka di sini.',
+    'palette.placeholder': 'Ketik perintah…',
+    'palette.empty': 'Tidak ada perintah yang cocok',
+    'palette.cmd.undo': 'Urungkan',
+    'palette.cmd.redo': 'Ulangi',
+    'palette.cmd.export': 'Ekspor',
+    'palette.cmd.transcribe': 'Subtitle otomatis',
+    'palette.cmd.speakers': 'Pembicara',
+    'palette.cmd.templates': 'Template',
+    'palette.cmd.import': 'Impor subtitle',
+    'palette.cmd.theme': 'Ganti tema',
+    'palette.cmd.shortcuts': 'Tampilkan pintasan',
     'editor.snapshotSaved': 'Snapshot tersimpan',
 
     // Shortcut groups
@@ -382,6 +403,7 @@ export const id: typeof en = {
     'transcribe.model.downloadFailed': 'Unduhan model gagal.',
     'transcribe.model.terminalFallback': 'atau jalankan di terminal',
     'transcribe.advanced': 'Lanjutan',
+    'transcribe.advanced.custom': 'Kustom',
     'transcribe.noise.vad': 'Lewati hening & musik (VAD)',
     'transcribe.noise.vadHint': 'Cegah sub ngarang dari hening/musik.',
     'transcribe.noise.vadThreshold': 'Sensitivitas suara',

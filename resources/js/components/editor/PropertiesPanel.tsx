@@ -1,7 +1,8 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TemplatesSection } from './TemplatesSection';
 import { useT, type MessageKey } from '../../i18n';
+import { readOpenSections, saveOpenSections, type SectionId } from '../../lib/propertiesSections';
 import type { ImportedCue } from '../../lib/subtitleImport';
 import type { StyleScope } from '../../lib/styleScope';
 import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
@@ -40,7 +41,7 @@ interface Props {
     onBaseChange: (style: TextStyle) => void;
     cueStyle: CueStyle | undefined;
     onCueChange: (style: CueStyle) => void;
-    /** Theme apply (preset/template): per-cue merge or the confirm-all batch. */
+    /** Theme apply (preset/template): per-cue merge, speaker merge, or the confirm-all batch. */
     onApplyTheme: (style: TextStyle) => void;
     onImportCues: (cues: ImportedCue[]) => void;
     speakers: Speaker[];
@@ -48,6 +49,11 @@ interface Props {
     selectedCue?: { speakerId?: number; placement?: CuePlacement };
     onCueSpeaker: (speakerId: number | undefined) => void;
     onCuePlacement: (placement: CuePlacement) => void;
+    /** Speaker targeted by the 'speaker' scope; null until one is chosen. */
+    editingSpeakerId?: number | null;
+    /** Scope button / SpeakersDialog "Gaya" jump: target this speaker's theme. */
+    onEditSpeaker: (speakerId: number) => void;
+    onSpeakerThemeChange: (style: CueStyle) => void;
     segmentReadout?: SegmentReadout;
     className?: string;
     style?: CSSProperties;
@@ -106,9 +112,70 @@ function numberOr(value: number, fallback: number): number {
 /** Small always-on marker of which scope the section's applies target. */
 function ScopeEcho({ scope }: { scope: StyleScope }) {
     const t = useT();
+    const key =
+        scope === 'cue'
+            ? 'properties.scope.cue'
+            : scope === 'speaker'
+              ? 'properties.scope.speaker'
+              : 'properties.scope.base';
     return (
         <span data-scope-echo className="font-normal tracking-normal text-accent normal-case">
-            {scope === 'cue' ? t('properties.scope.cue') : t('properties.scope.base')}
+            {t(key)}
+        </span>
+    );
+}
+
+/**
+ * Collapsible panel group; open state persists per-browser via `lib/propertiesSections`.
+ * `open` only seeds the initial render — after that the browser owns it natively.
+ * Re-deriving it from React state on every render would fight the DOM: current
+ * Chromium fires `toggle` on *any* assignment to `.open` (not just user clicks),
+ * so a controlled `open` prop re-applied each commit loops forever.
+ */
+function Section({
+    id,
+    title,
+    echo,
+    defaultOpen,
+    children,
+}: {
+    id: SectionId;
+    title: string;
+    echo?: StyleScope;
+    defaultOpen: boolean;
+    children: ReactNode;
+}) {
+    const onToggle = (event: { currentTarget: HTMLDetailsElement }) => {
+        const open = readOpenSections();
+        if (event.currentTarget.open) open.add(id);
+        else open.delete(id);
+        saveOpenSections(open);
+    };
+    return (
+        <details data-section={id} open={defaultOpen} onToggle={onToggle} className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase marker:content-none [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-1.5">
+                    <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
+                        ▸
+                    </span>
+                    {title}
+                </span>
+                {echo && <ScopeEcho scope={echo} />}
+            </summary>
+            <div className="mt-2">{children}</div>
+        </details>
+    );
+}
+
+/** 3x3 dot grid mirroring the selected ASS `\an` position; digits stay for a11y only. */
+function AlignmentDot({ entry }: { entry: Alignment }) {
+    const row = entry.startsWith('Top') ? 0 : entry.startsWith('Middle') ? 1 : 2;
+    const col = entry.endsWith('Left') ? 0 : entry.endsWith('Center') ? 1 : 2;
+    return (
+        <span aria-hidden className="grid h-4 w-4 grid-cols-3 grid-rows-3 gap-0.5">
+            {Array.from({ length: 9 }, (_, index) => (
+                <span key={index} className={`rounded-full ${index === row * 3 + col ? 'bg-ink' : 'bg-line'}`} />
+            ))}
         </span>
     );
 }
@@ -117,7 +184,15 @@ const PREVIEW_FPS: Fps = { numerator: 30, denominator: 1 };
 const PREVIEW_CUE_MS = 1200;
 const PREVIEW_TEXT = 'Aa';
 
-function PresetChip({ preset, onApply }: { preset: StylePreset; onApply: () => void }) {
+export function PresetChip({
+    preset,
+    onApply,
+    selected,
+}: {
+    preset: StylePreset;
+    onApply: () => void;
+    selected?: boolean;
+}) {
     const t = useT();
     const [hovering, setHovering] = useState(false);
     const [elapsed, setElapsed] = useState(0);
@@ -160,7 +235,9 @@ function PresetChip({ preset, onApply }: { preset: StylePreset; onApply: () => v
                 setHovering(false);
                 setElapsed(0);
             }}
-            className="flex flex-col gap-1 border border-line px-2 py-1.5 text-left hover:border-accent"
+            className={`flex flex-col gap-1 border px-2 py-1.5 text-left hover:border-accent ${
+                selected ? 'border-accent ring-1 ring-accent' : 'border-line'
+            }`}
         >
             <span
                 aria-hidden
@@ -223,6 +300,19 @@ function ColorField({ label, value, onChange }: ColorFieldProps) {
         <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted">{label}</span>
             <div className="flex items-center gap-1.5">
+                <span
+                    aria-hidden
+                    data-alpha-preview
+                    className="h-6 w-6 shrink-0 rounded-sm border border-line"
+                    style={{
+                        backgroundImage:
+                            'linear-gradient(45deg, #808080 25%, transparent 25%, transparent 75%, #808080 75%), linear-gradient(45deg, #808080 25%, transparent 25%, transparent 75%, #808080 75%)',
+                        backgroundSize: '8px 8px',
+                        backgroundPosition: '0 0, 4px 4px',
+                    }}
+                >
+                    <span className="block h-full w-full rounded-sm" style={{ backgroundColor: rgbaToCss(value) }} />
+                </span>
                 <input
                     type="color"
                     aria-label={label}
@@ -268,15 +358,26 @@ export function PropertiesPanel({
     selectedCue,
     onCueSpeaker,
     onCuePlacement,
+    editingSpeakerId,
+    onEditSpeaker,
+    onSpeakerThemeChange,
     segmentReadout,
     className,
     style,
 }: Props) {
     const t = useT();
+    // Read once: seeds each <details>'s initial open/closed state. The browser
+    // owns it natively after that (see Section's onToggle for why).
+    const [initialOpen] = useState(() => readOpenSections());
     const cueMode = scope === 'cue';
-    const resolved = resolve(cueMode ? cueStyle : undefined, baseStyle);
+    const speakerMode = scope === 'speaker';
+    const editingSpeaker = speakers.find((speaker) => speaker.id === editingSpeakerId);
+    const speakerTheme = editingSpeaker?.theme;
+    const resolved = resolve(speakerMode ? speakerTheme : cueMode ? cueStyle : undefined, baseStyle);
     const patch = (fields: Partial<TextStyle>) => {
-        if (cueMode) onCueChange({ ...cueStyle, ...fields });
+        if (speakerMode) {
+            if (editingSpeaker) onSpeakerThemeChange({ ...speakerTheme, ...fields });
+        } else if (cueMode) onCueChange({ ...cueStyle, ...fields });
         else onBaseChange({ ...baseStyle, ...fields });
     };
 
@@ -317,20 +418,52 @@ export function PropertiesPanel({
                 <div className="flex gap-1" data-scope-toggle>
                     <button
                         type="button"
-                        data-scope="base"
-                        onClick={() => onScopeChange('base')}
-                        className={`flex-1 border border-line px-2 py-1 text-xs ${!cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                    >
-                        {t('properties.scope.base')}
-                    </button>
-                    <button
-                        type="button"
                         data-scope="cue"
                         onClick={() => onScopeChange('cue')}
                         className={`flex-1 border border-line px-2 py-1 text-xs ${cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
                     >
                         {t('properties.scope.cue')}
                     </button>
+                    <button
+                        type="button"
+                        data-scope="speaker"
+                        disabled={selectedCue?.speakerId === undefined}
+                        title={selectedCue?.speakerId === undefined ? t('properties.scope.speakerDisabled') : undefined}
+                        onClick={() => selectedCue?.speakerId !== undefined && onEditSpeaker(selectedCue.speakerId)}
+                        className={`flex-1 border border-line px-2 py-1 text-xs disabled:opacity-40 ${speakerMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                    >
+                        {t('properties.scope.speaker')}
+                    </button>
+                    <button
+                        type="button"
+                        data-scope="base"
+                        onClick={() => onScopeChange('base')}
+                        className={`flex-1 border border-line px-2 py-1 text-xs ${scope === 'base' ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                    >
+                        {t('properties.scope.base')}
+                    </button>
+                </div>
+                <div
+                    data-scope-banner
+                    className="flex items-center gap-1.5 rounded-sm border border-line px-2 py-1 text-xs"
+                    style={speakerMode && editingSpeaker ? { borderColor: editingSpeaker.color } : undefined}
+                >
+                    {speakerMode && editingSpeaker ? (
+                        <>
+                            <span
+                                aria-hidden
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: editingSpeaker.color }}
+                            />
+                            <span className="truncate text-ink">
+                                {t('properties.editing.speaker', { name: editingSpeaker.name })}
+                            </span>
+                        </>
+                    ) : (
+                        <span className="text-muted">
+                            {t(cueMode ? 'properties.editing.cue' : 'properties.editing.base')}
+                        </span>
+                    )}
                 </div>
                 {cueMode && (
                     <button
@@ -348,11 +481,8 @@ export function PropertiesPanel({
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
                 {selectedCue && (
-                    <div data-cue-speakers>
-                        <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
-                            {t('properties.cueProps')}
-                        </h3>
-                        <label className="mt-2 block">
+                    <Section id="cueProps" title={t('properties.cueProps')} defaultOpen={initialOpen.has('cueProps')}>
+                        <label className="block">
                             <span className="text-xs text-muted">{t('properties.speaker')}</span>
                             <select
                                 data-speaker-select
@@ -394,14 +524,11 @@ export function PropertiesPanel({
                                 })}
                             </div>
                         </div>
-                    </div>
+                    </Section>
                 )}
                 {segmentReadout && (
-                    <div>
-                        <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
-                            {t('properties.segment')}
-                        </h3>
-                        <dl className="mt-2 space-y-1 text-xs">
+                    <Section id="segment" title={t('properties.segment')} defaultOpen={initialOpen.has('segment')}>
+                        <dl className="space-y-1 text-xs">
                             {(
                                 [
                                     ['properties.segment.sourceIn', segmentReadout.sourceIn],
@@ -416,14 +543,10 @@ export function PropertiesPanel({
                                 </div>
                             ))}
                         </dl>
-                    </div>
+                    </Section>
                 )}
-                <div>
-                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                        {t('properties.style')}
-                        <ScopeEcho scope={scope} />
-                    </h3>
-                    <div className="mt-2 space-y-2">
+                <Section id="style" title={t('properties.style')} echo={scope} defaultOpen={initialOpen.has('style')}>
+                    <div className="space-y-2">
                         <div>
                             <span className="text-xs text-muted">{t('properties.preset')}</span>
                             <div className="mt-1 grid grid-cols-2 gap-1">
@@ -527,21 +650,29 @@ export function PropertiesPanel({
                             </button>
                         </div>
                     </div>
-                </div>
+                </Section>
 
-                <TemplatesSection
-                    scope={scope}
-                    resolved={resolved}
-                    onImportCues={onImportCues}
-                    onApply={onApplyTheme}
-                />
+                <Section
+                    id="templates"
+                    title={t('template.title')}
+                    echo={scope === 'base' ? 'base' : 'cue'}
+                    defaultOpen={initialOpen.has('templates')}
+                >
+                    <TemplatesSection
+                        scope={scope === 'base' ? 'base' : 'cue'}
+                        resolved={resolved}
+                        onImportCues={onImportCues}
+                        onApply={onApplyTheme}
+                    />
+                </Section>
 
-                <div>
-                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                        {t('properties.colors')}
-                        <ScopeEcho scope={scope} />
-                    </h3>
-                    <div className="mt-2 space-y-2">
+                <Section
+                    id="colors"
+                    title={t('properties.colors')}
+                    echo={scope}
+                    defaultOpen={initialOpen.has('colors')}
+                >
+                    <div className="space-y-2">
                         <ColorField
                             label={t('properties.color.primary')}
                             value={resolved.primaryColor}
@@ -558,36 +689,35 @@ export function PropertiesPanel({
                             onChange={(backColor) => patch({ backColor })}
                         />
                     </div>
-                </div>
+                </Section>
 
-                <div>
-                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                        {t('properties.align')}
-                        <ScopeEcho scope={scope} />
-                    </h3>
-                    <div className="mt-2 grid w-24 grid-cols-3">
+                <Section id="align" title={t('properties.align')} echo={scope} defaultOpen={initialOpen.has('align')}>
+                    <div className="grid w-24 grid-cols-3" data-alignment-picker>
                         {alignmentGrid.map((entry, index) => (
                             <button
                                 key={entry}
                                 type="button"
+                                data-align={entry}
                                 aria-label={t(`properties.align.${entry}`)}
+                                title={t(`properties.align.${entry}`)}
                                 onClick={() => patch({ alignment: entry })}
-                                className={`border border-line text-xs ${resolved.alignment === entry ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'} ${
+                                className={`flex items-center justify-center border border-line py-1.5 ${resolved.alignment === entry ? 'bg-accent/15' : 'hover:bg-surface'} ${
                                     index % 3 === 0 ? 'rounded-l-sm' : ''
                                 } ${index % 3 === 2 ? 'rounded-r-sm' : ''} ${index < 3 ? 'rounded-t-sm' : ''} ${index > 5 ? 'rounded-b-sm' : ''}`}
                             >
-                                {index < 3 ? index + 7 : index < 6 ? index - 2 : index - 8}
+                                <AlignmentDot entry={entry} />
                             </button>
                         ))}
                     </div>
-                </div>
+                </Section>
 
-                <div>
-                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                        {t('properties.transitions')}
-                        <ScopeEcho scope={scope} />
-                    </h3>
-                    <div className="mt-2 space-y-2">
+                <Section
+                    id="transitions"
+                    title={t('properties.transitions')}
+                    echo={scope}
+                    defaultOpen={initialOpen.has('transitions')}
+                >
+                    <div className="space-y-2">
                         {(['in', 'out'] as const).map((side) => {
                             const current = side === 'in' ? resolved.inTransition : resolved.outTransition;
                             const label = t(side === 'in' ? 'properties.transition.in' : 'properties.transition.out');
@@ -641,14 +771,15 @@ export function PropertiesPanel({
                             );
                         })}
                     </div>
-                </div>
+                </Section>
 
-                <div>
-                    <h3 className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted uppercase">
-                        {t('properties.effects')}
-                        <ScopeEcho scope={scope} />
-                    </h3>
-                    <div className="mt-2 space-y-2">
+                <Section
+                    id="effects"
+                    title={t('properties.effects')}
+                    echo={scope}
+                    defaultOpen={initialOpen.has('effects')}
+                >
+                    <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                             <button
                                 type="button"
@@ -811,7 +942,7 @@ export function PropertiesPanel({
                             </label>
                         )}
                     </div>
-                </div>
+                </Section>
             </div>
         </section>
     );

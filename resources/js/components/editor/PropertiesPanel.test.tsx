@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest';
 import { PropertiesPanel } from './PropertiesPanel';
 import { en } from '../../i18n/en';
 import { type MessageKey } from '../../i18n';
+import type { StyleScope } from '../../lib/styleScope';
 import { builtinPresets, defaultTextStyle, type CuePlacement, type CueStyle } from '../../../../lib/style';
 import { defaultSpeakers } from '../../../../lib/speakers';
 
 const noop = () => {};
 
 function panelHtml(
-    scope: 'base' | 'cue' = 'base',
+    scope: StyleScope = 'base',
     cueStyle?: CueStyle,
     selectedCue?: { speakerId?: number; placement?: CuePlacement },
+    editingSpeakerId?: number | null,
 ): string {
     return renderToString(
         <PropertiesPanel
@@ -28,6 +30,9 @@ function panelHtml(
             selectedCue={selectedCue}
             onCueSpeaker={noop}
             onCuePlacement={noop}
+            editingSpeakerId={editingSpeakerId}
+            onEditSpeaker={noop}
+            onSpeakerThemeChange={noop}
         />,
     );
 }
@@ -68,6 +73,23 @@ describe('<PropertiesPanel> scope control', () => {
         expect(cleared).toContain('disabled=""');
         expect(panelHtml('cue', { italic: true })).toContain('data-scope-clear');
     });
+
+    it('gains a speaker scope button, disabled with a tooltip until the selected cue has a speaker', () => {
+        const html = panelHtml('base');
+        expect(html).toContain('data-scope="speaker"');
+        expect(html).toContain(en['properties.scope.speakerDisabled']);
+        const withSpeaker = panelHtml('base', undefined, { speakerId: 1 });
+        expect(withSpeaker).not.toContain(en['properties.scope.speakerDisabled']);
+    });
+
+    it('shows a context banner naming who is being edited, per scope', () => {
+        const speakers = defaultSpeakers();
+        expect(panelHtml('base')).toContain(en['properties.editing.base']);
+        expect(panelHtml('cue')).toContain(en['properties.editing.cue']);
+        const speakerHtml = panelHtml('speaker', undefined, { speakerId: speakers[1].id }, speakers[1].id);
+        expect(speakerHtml).toContain(en['properties.editing.speaker'].replace('{name}', speakers[1].name));
+        expect(speakerHtml).toContain(speakers[1].color);
+    });
 });
 
 describe('<PropertiesPanel> transition pickers', () => {
@@ -89,6 +111,34 @@ describe('<PropertiesPanel> transition pickers', () => {
         const html = panelHtml();
         expect(html).not.toContain('aria-label="In Frames"');
         expect(html).not.toContain('aria-label="Out Frames"');
+    });
+});
+
+describe('<PropertiesPanel> alignment picker', () => {
+    it('renders a dot-grid button for each of the 9 \\an positions with its aria-label unchanged', () => {
+        const html = panelHtml();
+        const positions = [
+            'TopLeft',
+            'TopCenter',
+            'TopRight',
+            'MiddleLeft',
+            'MiddleCenter',
+            'MiddleRight',
+            'BottomLeft',
+            'BottomCenter',
+            'BottomRight',
+        ] as const;
+        expect(html).toContain('data-alignment-picker');
+        for (const entry of positions) {
+            expect(html, entry).toContain(`data-align="${entry}"`);
+            expect(html, entry).toContain(`aria-label="${en[`properties.align.${entry}` as MessageKey]}"`);
+        }
+    });
+
+    it('marks BottomCenter (the default alignment) as the active button', () => {
+        const html = panelHtml();
+        const match = html.match(/data-align="BottomCenter"[^>]*class="([^"]*)"/);
+        expect(match?.[1]).toContain('bg-accent/15');
     });
 });
 

@@ -7,6 +7,9 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const BASE = 'http://127.0.0.1:8000';
+// /editor requires ?project=<id> (added with the F-15 boot-timeout fix); 78 is the
+// same seeded id scripts/capture-baseline.mjs defaults to.
+const PROJECT_ID = 78;
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const SHOTS = path.join(os.tmpdir(), 'hermes-shots', 'qa-ui-regression');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -33,9 +36,23 @@ const parseDict = (file) => {
 const en = parseDict('resources/js/i18n/en.ts');
 const id = parseDict('resources/js/i18n/id.ts');
 // A leak = an EN string that ID translates differently but is still rendered.
-const leakyEntries = [...en.entries()].filter(
-    ([key, value]) => id.has(key) && id.get(key) !== value && value.length > 3,
+// A value kept identical in both locales under some *other* key (e.g. the transition
+// option 'properties.transition.fade': 'Fade' stays 'Fade' in id.ts, an intentional
+// loanword) makes that exact string ambiguous: it can no longer tell a real leak of a
+// *different* key (e.g. 'preset.fade': 'Fade' vs id's 'Pudar') apart from the loanword
+// rendering correctly elsewhere on the same page. Drop those values rather than flag them.
+const sameAcrossLocales = new Set(
+    [...en.entries()].filter(([key, value]) => id.get(key) === value).map(([, value]) => value),
 );
+const leakyEntries = [...en.entries()].filter(
+    ([key, value]) => id.has(key) && id.get(key) !== value && value.length > 3 && !sameAcrossLocales.has(value),
+);
+// Exact text-node match, not a substring-of-joined-page-text match: an EN dictionary
+// value like "Speaker" is short enough to also be a substring of unrelated content (a
+// speaker's own name "Speaker A") — only a text node that equals the EN value outright
+// is a real leak.
+const findLeaks = (texts) =>
+    leakyEntries.filter(([, value]) => texts.includes(value)).map(([key, value]) => `${key}="${value}"`);
 
 const RAW_KEY_RE =
     /\b(?:shortcut|keymap|dashboard|editor|cues|timeline|preview|properties|inspector|theme|language|cheatsheet|export|palette|status|resize|mock)\.[A-Za-z0-9][A-Za-z0-9._-]*/g;
@@ -52,7 +69,23 @@ process.on('uncaughtException', async (error) => {
 });
 
 const consoleIssues = [];
+// Three GET endpoints 404 by design when there's nothing to report yet: thumbnail (no
+// thumbnail generated, see tests/projects.rs::an_old_project_without_a_thumbnail_404s —
+// ProjectThumbnail falls back to a placeholder icon), and diarize/transcribe status polls
+// before any job has been started (project_diarizations::show / project_transcriptions::show,
+// both `.or_abort(404)`). Not real failures. The browser's own "Failed to load resource:
+// ... 404" console entry carries no URL in msg.text(), so track these via the response
+// instead and net exactly that many generic 404 entries back out below.
+let expected404Count = 0;
 const page = await browser.newPage();
+page.on('response', (response) => {
+    if (
+        response.status() === 404 &&
+        /\/api\/projects\/\d+\/(thumbnail|diarize|transcribe)$/.test(new URL(response.url()).pathname)
+    ) {
+        expected404Count++;
+    }
+});
 page.on('console', (msg) => {
     const text = msg.text();
     if (msg.type() === 'error' || text.includes('[i18n] missing key')) consoleIssues.push(text);
@@ -82,10 +115,11 @@ const goto = async (route, locale, theme) => {
             // first navigation: storage not reachable yet, seed below after the first load
         }
     }
+    const url = route === '/editor' ? `${route}?project=${PROJECT_ID}` : route;
     let lastError;
     for (let attempt = 0; attempt < 8; attempt++) {
         try {
-            await page.goto(BASE + route, { waitUntil: 'networkidle2', timeout: 60000 });
+            await page.goto(BASE + url, { waitUntil: 'networkidle2', timeout: 60000 });
             lastError = null;
             break;
         } catch (error) {
@@ -104,7 +138,7 @@ const textScan = () =>
         let node;
         while ((node = walker.nextNode())) {
             const el = node.parentElement;
-            if (!el) continue;
+            if (!el || el.closest('[aria-hidden="true"]')) continue;
             const style = getComputedStyle(el);
             if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
             const value = node.textContent.trim();
@@ -160,7 +194,7 @@ const contrastAudit = () =>
         let node;
         while ((node = walker.nextNode())) {
             const el = node.parentElement;
-            if (!el) continue;
+            if (!el || el.closest('[aria-hidden="true"]')) continue;
             const text = node.textContent.trim();
             if (!text) continue;
             const style = getComputedStyle(el);
@@ -223,9 +257,7 @@ for (const route of ['/dashboard', '/editor']) {
         const rawKeys = joined.match(RAW_KEY_RE) ?? [];
         check(`${name}: no raw i18n keys rendered`, rawKeys.length === 0, rawKeys.slice(0, 5).join(', '));
         if (locale === 'id') {
-            const leaks = leakyEntries
-                .filter(([, value]) => joined.includes(value))
-                .map(([key, value]) => `${key}="${value}"`);
+            const leaks = findLeaks(texts);
             check(
                 `${name}: no English dictionary strings visible in ID mode`,
                 leaks.length === 0,
@@ -268,9 +300,7 @@ await page.evaluate(() => {
 await sleep(400);
 const editorId = await textScan();
 check('editor: language toggle changes rendered text', JSON.stringify(editorEn) !== JSON.stringify(editorId));
-const editorLeaks = leakyEntries
-    .filter(([, value]) => editorId.join('\n').includes(value))
-    .map(([key, value]) => `${key}="${value}"`);
+const editorLeaks = findLeaks(editorId);
 check(
     'editor (ID): no English dictionary strings visible',
     editorLeaks.length === 0,
@@ -440,8 +470,148 @@ check(
     JSON.stringify(s6),
 );
 
+// ================= 4. newly landed surfaces =================
+// Speaker tracks, templates/transitions, properties collapse groups, the
+// speakers/transcribe/export dialogs, the cue context menu, and the command
+// palette all landed after the 2026-12-09 i18n/contrast gate and were never
+// exercised by sections 1-3 (those only visit the default dashboard/editor
+// view). See ui-audit.md F-20/F-23.
+const surfaceI18n = async (name, locale) => {
+    const texts = await textScan();
+    const joined = texts.join('\n');
+    const rawKeys = joined.match(RAW_KEY_RE) ?? [];
+    check(`${name} (${locale}): no raw i18n keys rendered`, rawKeys.length === 0, rawKeys.slice(0, 5).join(', '));
+    if (locale === 'id') {
+        const leaks = findLeaks(texts);
+        check(`${name} (id): no English dictionary strings visible`, leaks.length === 0, leaks.slice(0, 8).join('; '));
+    }
+};
+const surfaceContrast = async (name, theme) => {
+    const offenders = await contrastAudit();
+    check(
+        `${name} (${theme}): WCAG AA contrast on all visible text`,
+        offenders.length === 0,
+        offenders
+            .slice(0, 6)
+            .map((o) => `${o.ratio}:1 "${o.text}" ${o.color} on ${o.bg}`)
+            .join(' | '),
+    );
+};
+
+for (const [locale, theme] of [
+    ['en', 'light'],
+    ['id', 'dark'],
+]) {
+    await goto('/editor', locale, theme);
+    await waitForPage('/editor');
+
+    // Properties panel: selecting a cue reveals templates/transitions/speaker-style/collapse groups.
+    const hasCue = await page.evaluate(() => {
+        const bar = document.querySelector('[data-cue-bar]');
+        if (!(bar instanceof HTMLElement)) return false;
+        bar.click();
+        return true;
+    });
+    check(`properties panel (${locale}/${theme}): cue bar found and selectable`, hasCue);
+    await sleep(200);
+    await surfaceI18n('properties-panel', locale);
+    await surfaceContrast('properties-panel', theme);
+    await shot(`properties-panel-${locale}-${theme}`);
+
+    // Cue context menu: right-click the selected cue bar.
+    const cueBox = await page.evaluate(() => {
+        const bar = document.querySelector('[data-cue-bar]');
+        if (!bar) return null;
+        const r = bar.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    if (cueBox) {
+        await page.mouse.click(cueBox.x, cueBox.y, { button: 'right' });
+        await sleep(150);
+        const menuOpen = await page.evaluate(() => !!document.querySelector('[data-context-menu]'));
+        check(`context menu (${locale}/${theme}): opens on right-click`, menuOpen);
+        await surfaceI18n('context-menu', locale);
+        await surfaceContrast('context-menu', theme);
+        await shot(`context-menu-${locale}-${theme}`);
+        await page.keyboard.press('Escape');
+        await sleep(150);
+    } else {
+        check(`context menu (${locale}/${theme}): opens on right-click`, false, 'no cue bar found');
+    }
+
+    // Speakers dialog.
+    const speakersOpened = await page.evaluate(() => {
+        const button = document.querySelector('[data-speakers-open]');
+        if (!(button instanceof HTMLElement)) return false;
+        button.click();
+        return true;
+    });
+    await sleep(200);
+    check(`speakers dialog (${locale}/${theme}): opens`, speakersOpened);
+    await surfaceI18n('speakers-dialog', locale);
+    await surfaceContrast('speakers-dialog', theme);
+    await shot(`speakers-dialog-${locale}-${theme}`);
+    await page.evaluate(() => {
+        const button = document.querySelector('[data-speakers-close]');
+        if (button instanceof HTMLElement) button.click();
+    });
+    await sleep(150);
+
+    // Transcribe dialog (not on the shared Escape listener — close via its own header button).
+    const transcribeOpened = await page.evaluate(() => {
+        const button = [...document.querySelectorAll('button')].find((b) =>
+            /Auto-subtitle|Subjudul otomatis/.test(b.textContent ?? ''),
+        );
+        if (!button) return false;
+        button.click();
+        return true;
+    });
+    await sleep(200);
+    check(`transcribe dialog (${locale}/${theme}): opens`, transcribeOpened);
+    await surfaceI18n('transcribe-dialog', locale);
+    await surfaceContrast('transcribe-dialog', theme);
+    await shot(`transcribe-dialog-${locale}-${theme}`);
+    await page.evaluate(() => {
+        const button = document.querySelector('[role="dialog"] button');
+        if (button instanceof HTMLElement) button.click();
+    });
+    await sleep(150);
+
+    // Export dialog (Ctrl+E).
+    await page.keyboard.down('Control');
+    await page.keyboard.press('E');
+    await page.keyboard.up('Control');
+    await sleep(200);
+    const exportOpened = await page.evaluate(() => !!document.querySelector('[role="dialog"]'));
+    check(`export dialog (${locale}/${theme}): opens via Ctrl+E`, exportOpened);
+    await surfaceI18n('export-dialog', locale);
+    await surfaceContrast('export-dialog', theme);
+    await shot(`export-dialog-${locale}-${theme}`);
+    await page.keyboard.press('Escape');
+    await sleep(150);
+
+    // Command palette (Ctrl+K) — must show a real command list, not the old F-1 stub.
+    await page.keyboard.down('Control');
+    await page.keyboard.press('K');
+    await page.keyboard.up('Control');
+    await sleep(200);
+    const commandCount = await page.evaluate(() => document.querySelectorAll('[data-palette-command]').length);
+    check(
+        `command palette (${locale}/${theme}): lists real commands, not a stub`,
+        commandCount > 0,
+        `${commandCount} commands`,
+    );
+    await surfaceI18n('command-palette', locale);
+    await surfaceContrast('command-palette', theme);
+    await shot(`command-palette-${locale}-${theme}`);
+    await page.keyboard.press('Escape');
+    await sleep(150);
+}
+
 // ================= console =================
-check('no console errors during sweep', consoleIssues.length === 0, consoleIssues.slice(0, 6).join(' | '));
+const genericResourceFailures = consoleIssues.filter((c) => c.includes('Failed to load resource') && c.includes('404'));
+const unexplainedConsoleIssues = consoleIssues.length - Math.min(expected404Count, genericResourceFailures.length);
+check('no console errors during sweep', unexplainedConsoleIssues === 0, consoleIssues.slice(0, 6).join(' | '));
 
 console.log('\nCONTRAST SUMMARY');
 for (const [k, v] of Object.entries(themeResults)) console.log(`  ${k}: ${v.length} offenders`);

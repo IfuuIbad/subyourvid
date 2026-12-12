@@ -30,7 +30,8 @@
     --line: #e0dfdb;
     --ink: #1b1b18;
     --muted: #6c6b67;
-    --accent: #e02d04;
+    /* #d52b04, not the brand #e02d04: text-accent on bg-surface was 4.19:1, just under WCAG AA 4.5:1. */
+    --accent: #d52b04;
     color-scheme: light;
 }
 
@@ -42,4 +43,12 @@
     --muted: #a3a29c;
     --accent: #ff6b3d;
     color-scheme: dark;
+}
+
+/* Raw buttons/selects/grids (outside lib/buttons.ts's btnBase) still need a visible focus ring. */
+@layer base {
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
 }

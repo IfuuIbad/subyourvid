@@ -231,7 +231,12 @@ export function CueListPanel({
                                                 {timecode(fps, cue.startFrame)}–{timecode(fps, cue.endFrame)}
                                             </span>
                                             {speaker && (
-                                                <span className="ml-2" style={{ color: speaker.color }}>
+                                                <span className="ml-2 inline-flex items-center gap-1">
+                                                    <span
+                                                        aria-hidden
+                                                        className="h-2 w-2 shrink-0 rounded-full"
+                                                        style={{ backgroundColor: speaker.color }}
+                                                    />
                                                     {speaker.name}
                                                 </span>
                                             )}
