@@ -11,12 +11,12 @@ use laravel::process;
 use laravel::testing::prelude::*;
 use laravel::{queue, storage};
 use serde_json::json;
-use std::sync::Mutex;
+use tokio::sync::Mutex;
 
 // Job tests write into `storage/app/projects/{id}` whose id sequence restarts
 // per isolated test DB, so parallel threads clobber each other's staged files.
 // Serialize like tests/export_video.rs does.
-static JOB_GUARD: Mutex<()> = Mutex::new(());
+static JOB_GUARD: Mutex<()> = Mutex::const_new(());
 
 // Trimmed whisper-cli v1.7 stderr while decoding a short clip: progress lines
 // are `\r`-padded and mix integer and decimal percents.
@@ -387,7 +387,7 @@ async fn whisper_progress_percents_stream_in_order_from_stderr(_app: Application
 
 #[laravel::test(app = whisper_env)]
 async fn the_transcribe_job_persists_live_progress_through_its_phases(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;
     // The faked CLI writes no files: stage the model marker and its JSON output
@@ -559,7 +559,7 @@ async fn transcribe_rejects_out_of_range_thresholds(app: Application) -> laravel
 
 #[laravel::test(app = whisper_env)]
 async fn the_transcribe_job_passes_the_vad_and_denoise_flags_to_the_tools(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let mut project = Project::factory().create().await?;
     update!(project {
@@ -611,7 +611,7 @@ async fn the_transcribe_job_passes_the_vad_and_denoise_flags_to_the_tools(app: A
 
 #[laravel::test(app = whisper_env)]
 async fn the_transcribe_job_passes_no_gpu_when_the_device_is_cpu(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let mut project = Project::factory().create().await?;
     update!(project {
@@ -641,7 +641,7 @@ async fn the_transcribe_job_passes_no_gpu_when_the_device_is_cpu(app: Applicatio
 
 #[laravel::test(app = whisper_env_vad_off)]
 async fn vad_off_runs_the_tools_on_the_plain_path(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let mut project = Project::factory().create().await?;
     update!(project {

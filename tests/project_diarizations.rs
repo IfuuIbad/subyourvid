@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use tokio::sync::Mutex;
 
 use app::jobs::Diarize;
 use app::models::Project;
@@ -13,7 +13,7 @@ use serde_json::json;
 // Job tests write into `storage/app/projects/{id}` whose id sequence restarts
 // per isolated test DB, so parallel threads clobber each other's staged files.
 // Serialize like tests/export_video.rs does.
-static JOB_GUARD: Mutex<()> = Mutex::new(());
+static JOB_GUARD: Mutex<()> = Mutex::const_new(());
 
 const MODELS_DIR: &str = "storage/testing/diarize-models";
 
@@ -163,7 +163,7 @@ async fn the_diarize_failed_hook_closes_a_running_state_file(_app: Application) 
 
 #[laravel::test(app = diarize_env)]
 async fn a_failing_diarize_attempt_ends_in_error_not_running(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;
     // Stage a garbage embedding model so the run skips any fetch and dies in
@@ -189,7 +189,7 @@ async fn a_failing_diarize_attempt_ends_in_error_not_running(app: Application) -
 
 #[laravel::test(app = diarize_env)]
 async fn a_cancel_requested_before_the_job_starts_stops_it(app: Application) -> laravel::Result<()> {
-    let _guard = JOB_GUARD.lock().unwrap();
+    let _guard = JOB_GUARD.lock().await;
     let _disk = storage::fake("app")?;
     let project = Project::factory().create().await?;
     diarization::save(project.id, &DiarizationStatus::cancelled()).await?;
