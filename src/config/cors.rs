@@ -8,7 +8,14 @@ use laravel::time::ToSpan;
 /// runs locally, so origins are pinned to `APP_URL` instead.
 #[config::section]
 fn cors(env: &Env) -> Cors {
-    let app_url: String = env.get("APP_URL").unwrap_or_else(|| "http://localhost:8000".to_owned());
+    // Must mirror the framework's `app.url` exactly (laravel-rust-core: env APP_URL,
+    // trailing slash trimmed, default "http://localhost") — a second default here made
+    // CI (no APP_URL) send Origin http://localhost while CORS allowed localhost:8000,
+    // failing cors_allows_the_apps_own_origin_on_the_api.
+    let app_url: String = env
+        .get::<String>("APP_URL")
+        .map(|url| url.trim_end_matches('/').to_owned())
+        .unwrap_or_else(|| "http://localhost".to_owned());
     Cors {
         paths: vec!["api/*".to_owned()],
         methods: Allowed::Any,
