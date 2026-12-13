@@ -23,7 +23,7 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', 'docs/qa/design/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({
