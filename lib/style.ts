@@ -49,6 +49,15 @@ export function defaultTransition(): Transition {
     return { kind: 'none', durationFrames: DEFAULT_TRANSITION_FRAMES };
 }
 
+// Drag-to-position override: ratio of frame width/height (0–1), not raw
+// pixels, so the same override renders correctly in the preview canvas and in
+// an export frame of a different resolution. Absent = anchor derived from
+// alignment + marginV (see lib/placement.ts / src/support/subtitle/ass.rs).
+export interface Position {
+    x: number;
+    y: number;
+}
+
 export interface TextStyle {
     fontFamily: string;
     fontSize: number;
@@ -63,6 +72,7 @@ export interface TextStyle {
     effects: Effect[];
     inTransition: Transition;
     outTransition: Transition;
+    position?: Position;
 }
 
 export interface CueStyle {
@@ -79,6 +89,7 @@ export interface CueStyle {
     effects?: Effect[];
     inTransition?: Transition;
     outTransition?: Transition;
+    position?: Position;
 }
 
 export interface StylePreset {
@@ -123,6 +134,7 @@ export function resolve(override: CueStyle | undefined | null, base: TextStyle):
         // existed, whose JSON carries no transition fields at all.
         inTransition: override?.inTransition ?? base.inTransition ?? defaultTransition(),
         outTransition: override?.outTransition ?? base.outTransition ?? defaultTransition(),
+        position: override?.position ?? base.position,
     };
 }
 

@@ -32,3 +32,6 @@ dist/
 # local runner binaries (manager copies)
 syv-run*.exe
 syv-noise-run.exe
+
+# QA evidence (probes/screenshots/audits) - local only, not shipped
+docs/qa/

@@ -272,8 +272,13 @@ fn cue_events(cue: &Cue, style: &TextStyle, fps: &Fps, layout: AssLayout, tier_d
 
     let mut tags = String::new();
     // Tiered (stacked) cues pin their anchor explicitly; the margin-based
-    // placement cannot express the per-tier offset.
-    if tier_dy != 0.0 {
+    // placement cannot express the per-tier offset. A position override
+    // (drag-to-position) also needs its own explicit anchor, and takes
+    // priority over tier stacking (dragged cues don't auto-stack).
+    if style.position.is_some() {
+        let (x, y) = anchor(style, layout, layout.height as f64 / REFERENCE_HEIGHT);
+        tags.push_str(&format!("\\pos({},{})", trim_float(x), trim_float(y)));
+    } else if tier_dy != 0.0 {
         let (x, y) = anchor(style, layout, layout.height as f64 / REFERENCE_HEIGHT);
         tags.push_str(&format!("\\pos({},{})", trim_float(x), trim_float(y + tier_dy)));
     }
@@ -772,8 +777,16 @@ fn cue_tiers(cues: &[Cue]) -> Vec<i64> {
         .collect()
 }
 
-/// ASS `an` anchor point for the resolved style, in PlayRes pixels.
+/// ASS `an` anchor point for the resolved style, in PlayRes pixels. A
+/// position override (drag-to-position) replaces the alignment-derived
+/// anchor entirely; absent falls back to the alignment + margin_v math.
 fn anchor(style: &TextStyle, layout: AssLayout, scale: f64) -> (f64, f64) {
+    if let Some(position) = style.position {
+        return (
+            f64::from(position.x) * f64::from(layout.width),
+            f64::from(position.y) * f64::from(layout.height),
+        );
+    }
     let x = match style.alignment {
         Alignment::BottomLeft | Alignment::MiddleLeft | Alignment::TopLeft => 20.0,
         Alignment::BottomRight | Alignment::MiddleRight | Alignment::TopRight => layout.width as f64 - 20.0,
@@ -833,7 +846,9 @@ mod tests {
     use super::*;
     use crate::support::subtitle::document::SubtitleDocument;
     use crate::support::subtitle::frame::Fps;
-    use crate::support::subtitle::style::{Alignment, CueStyle, Effect, Rgba, TextStyle, Transition, TransitionKind};
+    use crate::support::subtitle::style::{
+        Alignment, CueStyle, Effect, Position, Rgba, TextStyle, Transition, TransitionKind,
+    };
 
     fn sample_document() -> SubtitleDocument {
         let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
@@ -985,6 +1000,45 @@ mod tests {
             style_line.contains(",1,2,1,8,20,20,60,1"),
             "borderstyle=1 outline=2 shadow=1 alignment=8: {style_line}"
         );
+    }
+
+    #[test]
+    fn position_override_emits_explicit_pos_from_the_ratio() {
+        let document = single_cue_document("geser", 30, Fps::integer(30).unwrap());
+        let style = TextStyle {
+            position: Some(Position { x: 0.25, y: 0.75 }),
+            ..TextStyle::default()
+        };
+
+        let script = render(&document, &style, AssLayout::LANDSCAPE_1080P);
+
+        // 1920x1080 landscape: x = 0.25*1920 = 480, y = 0.75*1080 = 810.
+        assert!(script.contains("{\\pos(480,810)}geser"), "{script}");
+    }
+
+    #[test]
+    fn position_override_takes_priority_over_tier_stacking() {
+        let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+        document.add_cue(0, 60, "satu").unwrap();
+        document.add_cue(0, 60, "dua").unwrap();
+        let second_id = document.cues[1].id;
+        document
+            .set_style(
+                second_id,
+                Some(CueStyle {
+                    position: Some(Position { x: 0.5, y: 0.5 }),
+                    ..CueStyle::default()
+                }),
+            )
+            .unwrap();
+
+        let script = render(&document, &TextStyle::default(), AssLayout::LANDSCAPE_1080P);
+
+        // First cue (tier 0, no override) keeps the plain margin-based placement.
+        assert!(script.contains(",,0,0,0,,satu"), "{script}");
+        // Second cue (tier 1) would normally stack via \pos + tier_dy; the
+        // override wins instead: exact center, no tier offset applied.
+        assert!(script.contains("{\\pos(960,540)}dua"), "{script}");
     }
 
     #[test]

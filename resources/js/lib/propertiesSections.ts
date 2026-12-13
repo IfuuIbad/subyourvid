@@ -1,6 +1,15 @@
 // Properties panel collapse state persistence (per user, per browser).
 
-export type SectionId = 'cueProps' | 'segment' | 'style' | 'templates' | 'colors' | 'align' | 'transitions' | 'effects';
+export type SectionId =
+    | 'cueProps'
+    | 'segment'
+    | 'style'
+    | 'templates'
+    | 'colors'
+    | 'align'
+    | 'position'
+    | 'transitions'
+    | 'effects';
 
 export const SECTIONS_KEY = 'subyourvid.propertiesSections';
 const defaultOpen: SectionId[] = ['cueProps', 'style'];
