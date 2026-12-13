@@ -16,6 +16,14 @@ Proyek ini pakai [GitHub Flow](https://docs.github.com/en/get-started/using-gith
 
 Branch protection rule yang dimaksud (require pull request, require status checks lulus sebelum merge) dikonfigurasi manager langsung di GitHub — dokumen ini cuma menjelaskan aturan yang akan berlaku, bukan mengaturnya.
 
+## Design (UI work)
+
+- `docs/DESIGN.md` is the single source of truth for colors, spacing, type, motion — always `var(--sy-*)`, never one-off hex values.
+- Changing how the app looks? Update `docs/DESIGN.md` in the same PR (both themes must stay WCAG AA).
+- Visual reference mockups: `docs/qa/design/artifact/` (+ full artifact outside repo).
+
+---
+
 ## Jalankan sebelum buka PR
 
 ```sh
