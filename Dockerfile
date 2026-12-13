@@ -4,14 +4,17 @@
 # Whisper models are NOT baked into the image — see README ("Whisper models").
 
 ARG NODE_IMAGE=node:22-bookworm-slim
-ARG RUST_IMAGE=rust:1.99-slim-bookworm
-ARG DEBIAN_IMAGE=debian:bookworm-slim
+# trixie (Debian13): ort's prebuilt onnxruntime needs glibc>=2.38 + GCC13 libstdc++
+# (__isoc23_strtol / _M_replace_cold) — bookworm's glibc2.36 failed the release link.
+ARG RUST_IMAGE=rust:1.99-slim-trixie
+ARG DEBIAN_IMAGE=debian:trixie-slim
 
 # --- Stage 1: frontend assets ----------------------------------------
 FROM ${NODE_IMAGE} AS frontend
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json vite.config.ts ./
 COPY resources ./resources
+COPY templates ./templates
 # pages import the root lib/ TS-mirror ('../../../lib/...'); needed before npm run build.
 COPY lib ./lib
 RUN npm ci && npm run build
