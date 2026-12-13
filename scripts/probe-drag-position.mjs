@@ -118,15 +118,14 @@ await shot('probe-drag-snap-center.png');
 await page.mouse.up();
 await sleep(1000);
 
-const afterDrag = await page.evaluate(
-    (url) => fetch(url).then((r) => r.json()),
-    subtitleUrl,
-);
+const afterDrag = await page.evaluate((url) => fetch(url).then((r) => r.json()), subtitleUrl);
 const cue1 = afterDrag.cues.find((c) => c.id === 1);
 const persistedPosition = cue1?.style?.position;
 check(
     'drop persists a center-ish ratio position override on the cue',
-    Boolean(persistedPosition) && Math.abs(persistedPosition.x - 0.5) < 0.03 && Math.abs(persistedPosition.y - 0.5) < 0.03,
+    Boolean(persistedPosition) &&
+        Math.abs(persistedPosition.x - 0.5) < 0.03 &&
+        Math.abs(persistedPosition.y - 0.5) < 0.03,
     JSON.stringify(persistedPosition),
 );
 await shot('probe-drag-properties-panel-dark.png');
