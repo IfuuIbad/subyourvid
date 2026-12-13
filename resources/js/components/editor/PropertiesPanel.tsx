@@ -109,6 +109,11 @@ function numberOr(value: number, fallback: number): number {
     return Number.isFinite(value) ? value : fallback;
 }
 
+/** Rounds a ratio*100 readout to one decimal, dropping float noise. */
+function trimPercent(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
 /** Small always-on marker of which scope the section's applies target. */
 function ScopeEcho({ scope }: { scope: StyleScope }) {
     const t = useT();
@@ -708,6 +713,63 @@ export function PropertiesPanel({
                                 <AlignmentDot entry={entry} />
                             </button>
                         ))}
+                    </div>
+                </Section>
+
+                <Section
+                    id="position"
+                    title={t('properties.position')}
+                    echo={scope}
+                    defaultOpen={initialOpen.has('position')}
+                >
+                    <div className="space-y-2">
+                        <div className="flex gap-2">
+                            <label className="block flex-1">
+                                <span className="text-xs text-muted">{t('properties.position.x')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={0.1}
+                                    value={resolved.position ? trimPercent(resolved.position.x * 100) : ''}
+                                    placeholder="auto"
+                                    onChange={(event) => {
+                                        const percent = clamp(numberOr(Number(event.target.value), 50), 0, 100);
+                                        const current = resolved.position ?? { x: 0.5, y: 0.5 };
+                                        patch({ position: { ...current, x: percent / 100 } });
+                                    }}
+                                    className={inputClass}
+                                />
+                            </label>
+                            <label className="block flex-1">
+                                <span className="text-xs text-muted">{t('properties.position.y')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={0.1}
+                                    value={resolved.position ? trimPercent(resolved.position.y * 100) : ''}
+                                    placeholder="auto"
+                                    onChange={(event) => {
+                                        const percent = clamp(numberOr(Number(event.target.value), 50), 0, 100);
+                                        const current = resolved.position ?? { x: 0.5, y: 0.5 };
+                                        patch({ position: { ...current, y: percent / 100 } });
+                                    }}
+                                    className={inputClass}
+                                />
+                            </label>
+                        </div>
+                        <div className="flex justify-end">
+                            <button
+                                type="button"
+                                data-position-reset
+                                disabled={!resolved.position}
+                                onClick={() => patch({ position: undefined })}
+                                className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                            >
+                                {t('properties.position.reset')}
+                            </button>
+                        </div>
                     </div>
                 </Section>
 

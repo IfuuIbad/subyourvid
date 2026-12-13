@@ -202,6 +202,16 @@ impl Default for Transition {
     }
 }
 
+/// Drag-to-position override: ratio of frame width/height (0–1), not raw
+/// pixels, so the same override renders correctly in the preview canvas and
+/// in an export frame of a different resolution. Mirrors lib/style.ts `Position`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Position {
+    pub x: f32,
+    pub y: f32,
+}
+
 /// Full resolved text style. Sizes and margins are expressed against a
 /// 1080-height reference and scaled per output layout at render time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -222,6 +232,9 @@ pub struct TextStyle {
     pub in_transition: Transition,
     #[serde(default)]
     pub out_transition: Transition,
+    /// Absent = anchor derived from alignment + margin_v (see ass.rs `anchor`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
 }
 
 impl Default for TextStyle {
@@ -245,6 +258,7 @@ impl Default for TextStyle {
             effects: Vec::new(),
             in_transition: Transition::default(),
             out_transition: Transition::default(),
+            position: None,
         }
     }
 }
@@ -285,6 +299,8 @@ pub struct CueStyle {
     pub in_transition: Option<Transition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out_transition: Option<Transition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
 }
 
 impl CueStyle {
@@ -303,6 +319,7 @@ impl CueStyle {
             effects: self.effects.clone().unwrap_or_else(|| base.effects.clone()),
             in_transition: self.in_transition.unwrap_or(base.in_transition),
             out_transition: self.out_transition.unwrap_or(base.out_transition),
+            position: self.position.or(base.position),
         }
     }
 
@@ -676,6 +693,50 @@ mod tests {
             ..CueStyle::default()
         };
         assert_eq!(override_style.resolve(&base).in_transition.kind, TransitionKind::None);
+    }
+
+    #[test]
+    fn position_cascades_like_every_other_optional_field() {
+        let base = TextStyle::default();
+        assert_eq!(CueStyle::default().resolve(&base).position, None);
+
+        let with_base_position = TextStyle {
+            position: Some(Position { x: 0.5, y: 0.5 }),
+            ..TextStyle::default()
+        };
+        assert_eq!(
+            CueStyle::default().resolve(&with_base_position).position,
+            Some(Position { x: 0.5, y: 0.5 }),
+        );
+
+        let override_style = CueStyle {
+            position: Some(Position { x: 0.2, y: 0.8 }),
+            ..CueStyle::default()
+        };
+        assert_eq!(
+            override_style.resolve(&with_base_position).position,
+            Some(Position { x: 0.2, y: 0.8 }),
+        );
+    }
+
+    #[test]
+    fn position_is_absent_and_backward_compatible_in_old_documents() {
+        let old_cue: CueStyle = serde_json::from_str(r#"{"fontSize":64}"#).unwrap();
+        assert_eq!(old_cue.position, None);
+
+        let old_base: TextStyle = serde_json::from_str(
+            r#"{"fontFamily":"Arial","fontSize":48,"bold":false,"italic":false,"primaryColor":{"red":255,"green":255,"blue":255,"alpha":255},"outlineColor":{"red":0,"green":0,"blue":0,"alpha":255},"backColor":{"red":0,"green":0,"blue":0,"alpha":150},"outlineWidth":2.0,"alignment":"BottomCenter","marginV":60,"effects":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(old_base.position, None);
+
+        let with_position = CueStyle {
+            position: Some(Position { x: 0.25, y: 0.75 }),
+            ..CueStyle::default()
+        };
+        let json = serde_json::to_string(&with_position).unwrap();
+        assert_eq!(json, r#"{"position":{"x":0.25,"y":0.75}}"#);
+        assert_eq!(serde_json::from_str::<CueStyle>(&json).unwrap(), with_position);
     }
 
     #[test]

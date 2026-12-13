@@ -62,8 +62,8 @@ describe('<PropertiesPanel> scope control', () => {
                 .filter((word) => word && word !== 'quot')
                 .join(' ');
         expect(words(html)).toContain(words(en['properties.scope.hint']));
-        // Style, templates, colors, align, transitions, effects each echo the scope.
-        expect(html.match(/data-scope-echo/g)?.length, 'echo chips').toBe(6);
+        // Style, templates, colors, align, position, transitions, effects each echo the scope.
+        expect(html.match(/data-scope-echo/g)?.length, 'echo chips').toBe(7);
     });
 
     it('shows the clear-override button only in the cue scope, disabled without an override', () => {
@@ -158,5 +158,21 @@ describe('<PropertiesPanel> cue speaker and placement', () => {
     it('hides the cue section without a selection', () => {
         expect(panelHtml('cue')).not.toContain('data-speaker-select');
         expect(panelHtml('cue')).not.toContain('data-placement-picker');
+    });
+});
+
+describe('<PropertiesPanel> position', () => {
+    it('shows blank X/Y fields and a disabled reset button without an override', () => {
+        const html = panelHtml('cue', {});
+        expect(html).toContain(en['properties.position']);
+        const resetDisabled = html.match(/data-position-reset[^>]*disabled=""/);
+        expect(resetDisabled).not.toBeNull();
+    });
+
+    it('shows the override ratio as a percentage and enables reset', () => {
+        const html = panelHtml('cue', { position: { x: 0.2, y: 0.8 } });
+        expect(html).toContain('value="20"');
+        expect(html).toContain('value="80"');
+        expect(html.match(/data-position-reset[^>]*disabled=""/)).toBeNull();
     });
 });

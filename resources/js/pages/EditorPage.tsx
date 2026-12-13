@@ -63,7 +63,7 @@ import {
     type DiarizeSegment,
     type DiarizeStatus,
 } from '../../../lib/diarization';
-import { defaultTextStyle, type CuePlacement, type CueStyle, type TextStyle } from '../../../lib/style';
+import { defaultTextStyle, type CuePlacement, type CueStyle, type Position, type TextStyle } from '../../../lib/style';
 import { addSpeaker, assignSpeaker, defaultSpeakers, MAX_SPEAKERS, updateSpeaker } from '../../../lib/speakers';
 import { outputToSource, totalFrames } from '../../../lib/timeline';
 import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
@@ -434,6 +434,22 @@ function EditorShell({ project }: { project: Project }) {
         applyCueOp('set cue placement', (draft) => {
             draft.cues = draft.cues.map((cue) => (cue.id === id ? { ...cue, placement } : cue));
         });
+
+    // Preview drag commit: routes through whatever scope is currently active,
+    // same base/cue/speaker targets PropertiesPanel's own patch() writes to.
+    const handleSetPosition = (cueId: number, position: Position) => {
+        if (styleScope === 'speaker') {
+            if (styleSpeakerId === null) return;
+            const speaker = (docRef.current.speakers ?? []).find((candidate) => candidate.id === styleSpeakerId);
+            if (speaker) handleSpeakerThemeChange({ ...speaker.theme, position });
+            return;
+        }
+        if (styleScope === 'base') {
+            applyOp('set position', { ...docRef.current, baseStyle: { ...docRef.current.baseStyle, position } });
+            return;
+        }
+        applyCueOp('set cue position', (draft) => setStyle(draft, cueId, { ...cueStyles[cueId], position }));
+    };
 
     const handleSpeakersChange = (speakers: Speaker[]) => applyOp('update speakers', { ...docRef.current, speakers });
 
@@ -1042,6 +1058,8 @@ function EditorShell({ project }: { project: Project }) {
                             baseStyle={doc.baseStyle}
                             cueStyles={cueStyles}
                             speakers={doc.speakers}
+                            onCueSelect={selectCue}
+                            onCuePositionCommit={handleSetPosition}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
                         />

@@ -18,6 +18,12 @@ describe('resolve() overlay parity', () => {
         expect(isCueStyleEmpty({})).toBe(true);
         expect(isCueStyleEmpty(overrideFixture)).toBe(false);
     });
+
+    it('cascades position like every other optional field: override wins, else base, else absent', () => {
+        expect(resolve({ position: { x: 0.2, y: 0.8 } }, baseFixture).position).toEqual({ x: 0.2, y: 0.8 });
+        expect(resolve({}, { ...baseFixture, position: { x: 0.5, y: 0.5 } }).position).toEqual({ x: 0.5, y: 0.5 });
+        expect(resolve(undefined, baseFixture).position).toBeUndefined();
+    });
 });
 
 describe('serialization parity', () => {

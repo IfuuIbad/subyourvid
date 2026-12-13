@@ -6,11 +6,13 @@ import {
     useRef,
     useState,
     type CSSProperties,
+    type PointerEvent as ReactPointerEvent,
     type RefObject,
 } from 'react';
 
-import { useT } from '../../i18n';
+import { t, useT } from '../../i18n';
 import { btnPrimary, btnSecondary } from '../../lib/buttons';
+import { SNAP_TARGETS, type Box, hitTestCue, ratioFromPointer } from '../../lib/dragPosition';
 import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
 import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
 import { cueTiers, resolveCueStyle, speakerColorOf, speakerThemeOf } from '../../../../lib/speakers';
@@ -29,6 +31,9 @@ interface Props {
     baseStyle: TextStyle;
     cueStyles: Record<number, CueStyle>;
     speakers?: Speaker[];
+    /** Drag-to-position on the preview: selects the dragged cue, then commits its ratio on release. */
+    onCueSelect?: (id: number) => void;
+    onCuePositionCommit?: (cueId: number, position: { x: number; y: number }) => void;
     className?: string;
     style?: CSSProperties;
 }
@@ -43,7 +48,19 @@ export interface PlayerHandle {
 }
 
 export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPanel(
-    { project, cues, onFrame, baseStyle, cueStyles, speakers, videoRef: externalVideoRef, className, style }: Props,
+    {
+        project,
+        cues,
+        onFrame,
+        baseStyle,
+        cueStyles,
+        speakers,
+        onCueSelect,
+        onCuePositionCommit,
+        videoRef: externalVideoRef,
+        className,
+        style,
+    }: Props,
     ref,
 ) {
     const t = useT();
@@ -53,6 +70,12 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const frameInputRef = useRef<HTMLInputElement>(null);
     const onFrameRef = useRef(onFrame);
+    // Live drag state (ref, not React state): the rAF loop below already
+    // redraws every tick, so mutating this is enough for instant feedback
+    // without fighting the undo stack mid-drag. boxesRef holds each active
+    // cue's last-drawn bounding box (CSS px) for pointerdown hit-testing.
+    const dragRef = useRef<{ cueId: number; x: number; y: number } | null>(null);
+    const boxesRef = useRef<Map<number, Box>>(new Map());
     const [playing, setPlaying] = useState(false);
     const [frame, setFrame] = useState(0);
     const [maxFrame, setMaxFrame] = useState<number | null>(null);
@@ -85,7 +108,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             // quantization (floor(t*fps) alone reads N-1 right after seeking to
             // frame N); stays far below one frame, raise only past ~1200 fps.
             const current = Math.floor(video.currentTime * asF64(fps) + 1e-3);
-            drawOverlay(canvas, current, fps, cues, cueStyles, speakers, baseStyle);
+            drawOverlay(canvas, current, fps, cues, cueStyles, speakers, baseStyle, dragRef.current, boxesRef.current);
             if (current !== lastFrame) {
                 lastFrame = current;
                 setFrame(current);
@@ -168,6 +191,33 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         if (Number.isFinite(target)) seekToFrame(Math.round(target));
     };
 
+    const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTestCue(event.clientX - rect.left, event.clientY - rect.top, boxesRef.current);
+        if (hit === null) return;
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = 'grabbing';
+        dragRef.current = { cueId: hit, ...ratioFromPointer(event.clientX, event.clientY, rect) };
+        onCueSelect?.(hit);
+    };
+
+    const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+        const canvas = canvasRef.current;
+        if (!canvas || !dragRef.current) return;
+        const rect = canvas.getBoundingClientRect();
+        dragRef.current = { cueId: dragRef.current.cueId, ...ratioFromPointer(event.clientX, event.clientY, rect) };
+    };
+
+    const handlePointerUp = () => {
+        const canvas = canvasRef.current;
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (canvas) canvas.style.cursor = '';
+        if (drag) onCuePositionCommit?.(drag.cueId, { x: drag.x, y: drag.y });
+    };
+
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
             <header className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -190,7 +240,14 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                             if (Number.isFinite(duration)) setMaxFrame(Math.max(0, toFrame(fps, duration) - 1));
                         }}
                     />
-                    <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+                    <canvas
+                        ref={canvasRef}
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerUp}
+                        onPointerCancel={handlePointerUp}
+                        className="absolute inset-0 h-full w-full"
+                    />
                 </div>
             </div>
 
@@ -250,9 +307,12 @@ function drawOverlay(
     cueStyles: Record<number, CueStyle>,
     speakers: Speaker[] | undefined,
     baseStyle: TextStyle,
+    drag: { cueId: number; x: number; y: number } | null,
+    boxesOut: Map<number, Box>,
 ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    boxesOut.clear();
 
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -280,8 +340,72 @@ function drawOverlay(
             baseStyle,
             speakerColorOf(speakers, cue.speakerId),
         );
-        drawCue(ctx, cue, style, tiers[cue.id] ?? 0, frame, fps, width, height);
+        const positionOverride = drag && drag.cueId === cue.id ? { x: drag.x, y: drag.y } : style.position;
+        drawCue(ctx, cue, style, tiers[cue.id] ?? 0, frame, fps, width, height, positionOverride, boxesOut);
     }
+    if (drag) drawDragOverlay(ctx, canvas, drag, boxesOut.get(drag.cueId), width, height);
+}
+
+/** Safe-area border, active snap guides, the dragged cue's handle box, and a live X/Y readout. */
+function drawDragOverlay(
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    drag: { cueId: number; x: number; y: number },
+    box: Box | undefined,
+    width: number,
+    height: number,
+) {
+    const computed = getComputedStyle(canvas);
+    const accent = computed.getPropertyValue('--accent').trim() || '#2f6feb';
+    const line = computed.getPropertyValue('--line').trim() || '#8a919a';
+    const margin = 0.05; // SAFE_AREA_MARGIN, kept local so it reads as a literal frame fraction here
+    const snapped = (value: number) => SNAP_TARGETS.some((target) => Math.abs(value - target) < 1e-6);
+
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = line;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(width * margin, height * margin, width * (1 - 2 * margin), height * (1 - 2 * margin));
+
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.85;
+    for (const target of SNAP_TARGETS) {
+        if (snapped(drag.x) && Math.abs(drag.x - target) < 1e-6) {
+            ctx.beginPath();
+            ctx.moveTo(target * width, 0);
+            ctx.lineTo(target * width, height);
+            ctx.stroke();
+        }
+        if (snapped(drag.y) && Math.abs(drag.y - target) < 1e-6) {
+            ctx.beginPath();
+            ctx.moveTo(0, target * height);
+            ctx.lineTo(width, target * height);
+            ctx.stroke();
+        }
+    }
+
+    if (box) {
+        ctx.setLineDash([3, 3]);
+        ctx.globalAlpha = 1;
+        ctx.strokeRect(box.left - 8, box.top - 8, box.width + 16, box.height + 16);
+    }
+    ctx.restore();
+
+    const label = t('preview.dragReadout', { x: Math.round(drag.x * 100), y: Math.round(drag.y * 100) });
+    const labelY = box ? box.top - 16 : drag.y * height - 16;
+    ctx.save();
+    ctx.font = '12px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const metrics = ctx.measureText(label);
+    const padX = 6;
+    const padY = 4;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillRect(drag.x * width - metrics.width / 2 - padX, labelY - 14 - padY, metrics.width + padX * 2, 14 + padY);
+    ctx.fillStyle = accent;
+    ctx.fillText(label, drag.x * width, labelY);
+    ctx.restore();
 }
 
 function drawCue(
@@ -293,6 +417,8 @@ function drawCue(
     fps: Project['fps'],
     width: number,
     height: number,
+    positionOverride: { x: number; y: number } | undefined,
+    boxesOut: Map<number, Box>,
 ) {
     const scale = height / 1080;
     const placementScale = placementFontScale(cue.placement);
@@ -341,9 +467,19 @@ function drawCue(
     const align = placementAlignment(cue.placement, style.alignment);
     ctx.textAlign = align.endsWith('Left') ? 'left' : align.endsWith('Right') ? 'right' : 'center';
     ctx.textBaseline = align.startsWith('Top') ? 'top' : align.startsWith('Middle') ? 'middle' : 'bottom';
-    const x = align.endsWith('Left') ? marginH : align.endsWith('Right') ? width - marginH : width / 2;
+    // A position override replaces the alignment-derived anchor entirely (and
+    // skips the overlap-tier offset, matching \pos emission in ass.rs).
     const tierDy = tierOffsetY(align, style.fontSize * scale * placementScale, tier);
-    const y = (align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV) + tierDy;
+    const x = positionOverride
+        ? positionOverride.x * width
+        : align.endsWith('Left')
+          ? marginH
+          : align.endsWith('Right')
+            ? width - marginH
+            : width / 2;
+    const y = positionOverride
+        ? positionOverride.y * height
+        : (align.startsWith('Top') ? marginV : align.startsWith('Middle') ? height / 2 : height - marginV) + tierDy;
 
     ctx.save();
     if (trans.clip) {
@@ -365,6 +501,15 @@ function drawCue(
 
     const lines = cue.text.replace(/\r\n/g, '\n').split('\n');
     const lineHeight = fontSize * 1.2;
+    // Hit-test box for drag pickup: the resting (pre-transform) text bounds,
+    // in the same CSS-px space pointer events report. Shortcut: ignores
+    // shake/wobble/rotation transforms, close enough to grab the cue by.
+    const blockWidth = Math.max(...lines.map((line) => ctx.measureText(line).width), 0);
+    const blockHeight = lineHeight * lines.length;
+    const boxLeft = ctx.textAlign === 'left' ? x : ctx.textAlign === 'right' ? x - blockWidth : x - blockWidth / 2;
+    const boxTop =
+        ctx.textBaseline === 'top' ? y : ctx.textBaseline === 'middle' ? y - blockHeight / 2 : y - blockHeight;
+    boxesOut.set(cue.id, { left: boxLeft, top: boxTop, width: blockWidth, height: blockHeight });
     const lineY = (index: number): number => {
         if (ctx.textBaseline === 'top') return y + index * lineHeight;
         if (ctx.textBaseline === 'bottom') return y - (lines.length - 1 - index) * lineHeight;
