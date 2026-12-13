@@ -81,7 +81,9 @@ fn patch_env_paths() -> std::io::Result<()> {
 
 fn set_env_line(contents: &str, key: &str, value: &str) -> String {
     let prefix = format!("{key}=");
-    let line = format!("{key}={value}");
+    // Single quotes (not double) so a literal `$` in a Windows username (e.g. `Jane$`) survives
+    // dotenvy's `${VAR}` interpolation instead of being silently dropped.
+    let line = format!("{key}='{value}'");
     if contents
         .lines()
         .any(|existing| existing.trim_start().starts_with(&prefix))
@@ -105,6 +107,8 @@ fn set_env_line(contents: &str, key: &str, value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use laravel::db::sqlx;
+
     use super::*;
 
     #[test]
@@ -113,13 +117,39 @@ mod tests {
 
         let updated = set_env_line(contents, "DATABASE_URL", "sqlite://new");
 
-        assert_eq!(updated, "APP_NAME=Laravel\nDATABASE_URL=sqlite://new\nAPP_ENV=local\n");
+        assert_eq!(
+            updated,
+            "APP_NAME=Laravel\nDATABASE_URL='sqlite://new'\nAPP_ENV=local\n"
+        );
     }
 
     #[test]
     fn set_env_line_appends_a_missing_key() {
         let updated = set_env_line("APP_NAME=Laravel\n", "DATABASE_URL", "sqlite://new");
 
-        assert_eq!(updated, "APP_NAME=Laravel\nDATABASE_URL=sqlite://new\n");
+        assert_eq!(updated, "APP_NAME=Laravel\nDATABASE_URL='sqlite://new'\n");
+    }
+
+    /// A Windows username with a space (e.g. `Budi Santoso`) made this unparseable by dotenvy...
+    #[tokio::test]
+    async fn set_env_line_survives_a_path_with_a_space_and_a_dollar_sign() {
+        let dir = std::env::temp_dir()
+            .join("subyourvid-bootstrap-test")
+            .join("Jane$ Santoso");
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = format!("{}/database.sqlite", dir.to_string_lossy().replace('\\', "/"));
+        let database_url = format!("sqlite://{db_path}?mode=rwc");
+
+        let written = set_env_line("", "DATABASE_URL", &database_url);
+
+        let vars: Vec<(String, String)> = dotenvy::from_read_iter(written.as_bytes())
+            .collect::<Result<_, _>>()
+            .expect("dotenvy must accept the written line");
+        let parsed_url = &vars[0].1;
+        assert_eq!(parsed_url, &database_url);
+
+        let options: sqlx::sqlite::SqliteConnectOptions = parsed_url.parse().unwrap();
+        let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+        sqlx::query("SELECT 1").execute(&pool).await.unwrap();
     }
 }

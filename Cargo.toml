@@ -21,6 +21,7 @@ ort = { version = "=2.0.0-rc.15", optional = true }
 rustfft = { version = "6", optional = true }
 
 [dev-dependencies]
+dotenvy = "0.15"
 regex = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.

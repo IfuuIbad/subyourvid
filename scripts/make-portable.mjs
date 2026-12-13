@@ -172,6 +172,10 @@ Menutup aplikasi:
 Butuh bantuan?
 - Jika start.bat menampilkan pesan error, catat pesannya dan laporkan ke tim
   pengembang beserta isi file di %LOCALAPPDATA%\\SubYourVid\\storage\\logs.
+- Jika pesan errornya menyebut ".env" atau "DATABASE_URL" ("the environment is
+  invalid: .env line ... is invalid"), ini masalah karakter pada path (biasanya
+  jalur pengguna Windows yang mengandung spasi). Laporkan ke tim pengembang;
+  jangan edit file .env secara manual kecuali diarahkan oleh tim pengembang.
 `;
 
 async function copyIfExists(from, to) {
