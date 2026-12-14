@@ -17,6 +17,9 @@ export const baseFixture: TextStyle = {
     effects: [],
     inTransition: { kind: 'none', durationFrames: 5 },
     outTransition: { kind: 'none', durationFrames: 5 },
+    scale: 1.0,
+    rotation: 0,
+    opacity: 1.0,
 };
 
 export const overrideFixture: CueStyle = {
@@ -38,4 +41,7 @@ export const resolvedFixture: TextStyle = {
     effects: [],
     inTransition: { kind: 'none', durationFrames: 5 },
     outTransition: { kind: 'none', durationFrames: 5 },
+    scale: 1.0,
+    rotation: 0,
+    opacity: 1.0,
 };

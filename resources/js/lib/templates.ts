@@ -61,7 +61,15 @@ const TRANSITION_KINDS: readonly TransitionKind[] = [
     'zoomPop',
     'typewriter',
 ];
-const MOTION_TYPES: ReadonlyArray<Effect['type']> = ['shake', 'pop', 'wobble', 'karaoke', 'blink'];
+const MOTION_TYPES: ReadonlyArray<Effect['type']> = [
+    'shake',
+    'pop',
+    'wobble',
+    'karaoke',
+    'blink',
+    'wordBounce',
+    'wordGlow',
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -96,6 +104,8 @@ function isEffect(value: unknown): value is Effect {
         case 'wobble':
         case 'karaoke':
         case 'blink':
+        case 'wordBounce':
+        case 'wordGlow':
             return true;
         default:
             return false;
@@ -119,8 +129,23 @@ function isTextStyle(value: unknown): value is TextStyle {
         Array.isArray(value.effects) &&
         value.effects.every(isEffect) &&
         isTransition(value.inTransition) &&
-        isTransition(value.outTransition)
+        isTransition(value.outTransition) &&
+        // AE-style transform, added after the first template packs shipped:
+        // optional on the wire, same as Rust's serde default (see style.rs).
+        (value.scale === undefined || typeof value.scale === 'number') &&
+        (value.rotation === undefined || typeof value.rotation === 'number') &&
+        (value.opacity === undefined || typeof value.opacity === 'number')
     );
+}
+
+/** Fills scale/rotation/opacity (1/0/1) on a style parsed before they existed. */
+function withTransformDefaults(style: TextStyle): TextStyle {
+    return {
+        ...style,
+        scale: style.scale ?? 1,
+        rotation: style.rotation ?? 0,
+        opacity: style.opacity ?? 1,
+    };
 }
 
 function isTemplatePreset(value: unknown): value is TemplatePreset {
@@ -160,8 +185,8 @@ export function parseTemplatePack(text: string): PackParse {
         name: raw.name,
         description: raw.description,
         locale: raw.locale as string | undefined,
-        baseStyle: raw.baseStyle,
-        presets: raw.presets,
+        baseStyle: withTransformDefaults(raw.baseStyle),
+        presets: raw.presets.map((preset) => ({ ...preset, style: withTransformDefaults(preset.style) })),
         appliesTo: raw.appliesTo,
     };
     return { ok: true, pack };
