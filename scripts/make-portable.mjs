@@ -148,8 +148,10 @@ const readmeUser = (whisperBundled) => `SubYourVid - Baca Dulu
 
 Cara menjalankan:
 1. Ekstrak folder ini ke mana saja (Desktop, Downloads, dll).
-2. Klik dua kali "start.bat".
-3. Tunggu beberapa saat. Jendela browser akan terbuka otomatis ke SubYourVid.
+2. Klik dua kali "SubYourVid Launcher.exe".
+3. Jendela SubYourVid akan terbuka dan menunjukkan progres persiapan (saat
+   pertama kali) atau status server. Browser akan terbuka otomatis ke
+   SubYourVid begitu siap.
 
 Yang terjadi di belakang layar (sekali saja, saat pertama kali dijalankan):
 - SubYourVid membuat folder data pribadi di %LOCALAPPDATA%\\SubYourVid
@@ -162,16 +164,23 @@ ${
 }
 
 Menjalankan lagi:
-- Klik dua kali "start.bat" lagi. Kali ini akan jauh lebih cepat karena semua
-  sudah terpasang.
+- Klik dua kali "SubYourVid Launcher.exe" lagi. Kali ini akan jauh lebih cepat karena
+  semua sudah terpasang.
 
 Menutup aplikasi:
-- Tutup kedua jendela hitam (command prompt) yang terbuka saat start.bat
-  berjalan. Menutup tab browser saja tidak menghentikan aplikasinya.
+- Klik tombol "Stop" di jendela SubYourVid, atau klik kanan ikon SubYourVid
+  di system tray dan pilih "Keluar". Menutup jendela dengan tombol × hanya
+  menyembunyikannya ke tray — server tetap berjalan supaya proses yang
+  sedang berjalan (ekspor video, dll) tidak terputus.
+
+Untuk pengguna tingkat lanjut:
+- "start.bat" masih tersedia di folder ini dan menjalankan SubYourVid lewat
+  command prompt biasa, kalau kamu ingin melihat log secara langsung.
 
 Butuh bantuan?
-- Jika start.bat menampilkan pesan error, catat pesannya dan laporkan ke tim
-  pengembang beserta isi file di %LOCALAPPDATA%\\SubYourVid\\storage\\logs.
+- Jika SubYourVid menampilkan pesan error, catat pesannya (tombol "Salin Log"
+  di jendela error) dan laporkan ke tim pengembang beserta isi file di
+  %LOCALAPPDATA%\\SubYourVid\\storage\\logs.
 - Jika pesan errornya menyebut ".env" atau "DATABASE_URL" ("the environment is
   invalid: .env line ... is invalid"), ini masalah karakter pada path (biasanya
   jalur pengguna Windows yang mengandung spasi). Laporkan ke tim pengembang;
@@ -220,6 +229,14 @@ async function main() {
     await fs.mkdir(APP_DIR, { recursive: true });
 
     await fs.copyFile(path.join(ROOT, 'target', 'release', 'subyourvid.exe'), path.join(APP_DIR, 'subyourvid.exe'));
+    // User-facing double-click target — renamed from the build's `subyourvid-launcher.exe`
+    // since beta users look for an app named after the product, not an internal binary name.
+    // Must differ from `subyourvid.exe` by more than case: Windows paths are
+    // case-insensitive, so "SubYourVid.exe" would silently overwrite the server binary.
+    await fs.copyFile(
+        path.join(ROOT, 'target', 'release', 'subyourvid-launcher.exe'),
+        path.join(APP_DIR, 'SubYourVid Launcher.exe'),
+    );
     await copyIfExists(path.join(ROOT, 'public'), path.join(APP_DIR, 'public'));
     await fs.mkdir(path.join(APP_DIR, 'resources', 'views'), { recursive: true });
     await fs.copyFile(

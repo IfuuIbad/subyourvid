@@ -4,8 +4,9 @@
 // Ops mutate a SubtitleDoc draft in place (the timeline.ts pattern); the Rust
 // side re-validates the whole document on save and stays authoritative.
 
+import type { AvatarDisplayMode } from './avatar';
 import { type CueStyle, type TextStyle, isCueStyleEmpty } from './style';
-import type { CuePlacement } from './style';
+import type { CuePlacement, Position } from './style';
 import type { Fps } from './time';
 
 export interface Cue {
@@ -31,6 +32,14 @@ export interface Speaker {
     color: string;
     /** Per-speaker style bundle written through to its cues (per-cue wins). */
     theme?: CueStyle;
+    /** Uploaded PNG/WebP avatar image path, served via the project's avatar route. */
+    avatarPath?: string;
+    /** Ratio of frame width/height (0-1); absent = `avatar.defaultAvatarPosition`. */
+    avatarPosition?: Position;
+    /** Ratio of frame height (0-1); absent = `avatar.DEFAULT_AVATAR_SIZE`. */
+    avatarSize?: number;
+    /** What shows in the video for this speaker; absent = no overlay at all. */
+    displayMode?: AvatarDisplayMode;
 }
 
 export interface SubtitleDoc {

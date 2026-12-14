@@ -3,6 +3,8 @@
 //! points `.env`'s `DATABASE_URL`/`WHISPER_CPP_BIN` at this machine's absolute
 //! data directory. `start.bat` runs this once per launch, before `migrate`.
 
+use std::path::PathBuf;
+
 use laravel::config::Section;
 use laravel::console::{Console, command};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -16,34 +18,76 @@ pub async fn bootstrap(config: Section<RuntimeDeps>, console: &mut Console) -> l
         std::fs::create_dir_all(dir)?;
     }
 
-    if runtime_deps::ffmpeg_path().exists() {
-        console.info("ffmpeg already installed.");
-    } else {
-        let (updates, progress) = unbounded_channel();
-        let (result, drawn) = tokio::join!(
-            runtime_deps::ensure_binary(&config.ffmpeg_url, "ffmpeg.exe", updates),
-            draw(progress, console, "ffmpeg"),
-        );
-        drawn?;
-        result?;
-    }
-
-    if runtime_deps::whisper_cli_path().exists() {
-        console.info("whisper-cli already installed.");
-    } else {
-        let (updates, progress) = unbounded_channel();
-        let (result, drawn) = tokio::join!(
-            runtime_deps::ensure_binary(&config.whisper_cli_url, "whisper-cli.exe", updates),
-            draw(progress, console, "whisper-cli"),
-        );
-        drawn?;
-        result?;
-    }
+    ensure_dependency(
+        &config.ffmpeg_url,
+        "ffmpeg.exe",
+        "ffmpeg",
+        runtime_deps::ffmpeg_path(),
+        console,
+    )
+    .await?;
+    ensure_dependency(
+        &config.whisper_cli_url,
+        "whisper-cli.exe",
+        "whisper-cli",
+        runtime_deps::whisper_cli_path(),
+        console,
+    )
+    .await?;
 
     patch_env_paths()?;
 
     console.success("SubYourVid is ready.");
     Ok(())
+}
+
+/// Downloads `binary_name` if `installed_path` is missing, reporting progress either as a
+/// console bar or, for `subyourvid-launcher` (`SUBYOURVID_MACHINE_PROGRESS=1`), as
+/// `STEP`/`PROGRESS` lines on stdout the launcher parses into its own progress bar.
+async fn ensure_dependency(
+    url: &str,
+    binary_name: &'static str,
+    display_name: &str,
+    installed_path: PathBuf,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let machine_progress = std::env::var_os("SUBYOURVID_MACHINE_PROGRESS").is_some();
+
+    if installed_path.exists() {
+        if machine_progress {
+            println!("STEP {display_name} skip");
+        } else {
+            console.info(format!("{display_name} already installed."));
+        }
+        return Ok(());
+    }
+
+    if machine_progress {
+        println!("STEP {display_name} start");
+        let (updates, progress) = unbounded_channel();
+        let (result, _) = tokio::join!(
+            runtime_deps::ensure_binary(url, binary_name, updates),
+            report_machine_progress(progress, display_name),
+        );
+        result?;
+        println!("STEP {display_name} done");
+    } else {
+        let (updates, progress) = unbounded_channel();
+        let (result, drawn) = tokio::join!(
+            runtime_deps::ensure_binary(url, binary_name, updates),
+            draw(progress, console, display_name)
+        );
+        drawn?;
+        result?;
+    }
+
+    Ok(())
+}
+
+async fn report_machine_progress(mut updates: UnboundedReceiver<(u64, u64)>, display_name: &str) {
+    while let Some((bytes, total)) = updates.recv().await {
+        println!("PROGRESS {display_name} {bytes} {total}");
+    }
 }
 
 /// Renders the download bar from the streamed byte counts.

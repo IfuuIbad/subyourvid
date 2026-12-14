@@ -453,6 +453,13 @@ function EditorShell({ project }: { project: Project }) {
 
     const handleSpeakersChange = (speakers: Speaker[]) => applyOp('update speakers', { ...docRef.current, speakers });
 
+    const handleAvatarPositionCommit = (speakerId: number, position: Position) => {
+        const speakers = (docRef.current.speakers ?? []).map((speaker) =>
+            speaker.id === speakerId ? { ...speaker, avatarPosition: position } : speaker,
+        );
+        applyOp('set avatar position', { ...docRef.current, speakers });
+    };
+
     const handleAssignCue = (speakerId: number | undefined) => {
         if (selectedCueId !== null) handleSetSpeaker(selectedCueId, speakerId);
     };
@@ -1060,6 +1067,7 @@ function EditorShell({ project }: { project: Project }) {
                             speakers={doc.speakers}
                             onCueSelect={selectCue}
                             onCuePositionCommit={handleSetPosition}
+                            onAvatarPositionCommit={handleAvatarPositionCommit}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
                         />
@@ -1164,6 +1172,7 @@ function EditorShell({ project }: { project: Project }) {
             )}
             {showSpeakers && (
                 <SpeakersDialog
+                    projectId={project.id}
                     speakers={doc.speakers ?? defaultSpeakers()}
                     onChange={handleSpeakersChange}
                     onAssignCue={handleAssignCue}
