@@ -1,0 +1,30 @@
+
+=== A: spaced install path ===
+-> app:bootstrap exited 1 (clean message): the HTTP request to http://127.0.0.1:54218/ffmpeg.zip failed: operation timed out
+
+
+=== A: unicode install path ===
+-> app:bootstrap exited 1 (clean message): the HTTP request to http://127.0.0.1:50990/ffmpeg.zip failed: operation timed out
+
+
+=== A: long install path (> 260 chars) ===
+-> FAIL at key:generate: 
+
+=== C: port already answering /up 200 (double start.bat) ===
+-> FAIL: expected probe to see 200, got "0"
+
+=== C: port occupied by an unrelated program ===
+-> PASS (probe correctly rejects it: status "0")
+
+=== B: corrupt download (HTML error page instead of zip) ===
+-> PASS (clean, actionable failure after retries): the HTTP request to http://127.0.0.1:55911/ffmpeg.zip failed: operation timed out
+
+=== B+D: retry recovers after transient failures ===
+-> FAIL: did not recover within in-process retries: the HTTP request to http://127.0.0.1:54397/ffmpeg.zip failed: operation timed out
+
+
+=== B: re-run after a fully failed first run recovers ===
+-> FAIL: re-run after a failed first run did not recover: the HTTP request to http://127.0.0.1:49499/ffmpeg.zip failed: operation timed out
+
+
+4/8 scenarios passed.
