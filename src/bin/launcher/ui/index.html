@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="id">
+    <head>
+        <meta charset="UTF-8" />
+        <title>SubYourVid</title>
+        <style>
+            /* --sy- tokens — see docs/DESIGN.md (approved docs/qa/design/launcher-mockup.html) */
+            :root,
+            .sy-dark {
+                --sy-surface-1: #15171a;
+                --sy-surface-2: #1c1f23;
+                --sy-surface-3: #24282d;
+                --sy-border-subtle: #202328;
+                --sy-border: #2e3338;
+                --sy-border-strong: #40464e;
+                --sy-text: #eceef0;
+                --sy-text-secondary: #a9afb7;
+                --sy-text-muted: #8a919a;
+                --sy-text-disabled: #5a6068;
+                --sy-accent: #2f6feb;
+                --sy-accent-hover: #2860d6;
+                --sy-accent-fg: #ffffff;
+                --sy-accent-text: #6ea8ff;
+                --sy-accent-subtle: rgba(47, 111, 235, 0.18);
+                --sy-focus: #6ea8ff;
+                --sy-success: #4cc38a;
+                --sy-success-subtle: rgba(76, 195, 138, 0.14);
+                --sy-danger: #ff6b6b;
+                --sy-danger-subtle: rgba(255, 107, 107, 0.14);
+                --sy-shadow-2: 0 16px 48px rgba(0, 0, 0, 0.5);
+            }
+            .sy-light {
+                --sy-surface-1: #ffffff;
+                --sy-surface-2: #fafafb;
+                --sy-surface-3: #f0f1f3;
+                --sy-border-subtle: #eceef0;
+                --sy-border: #dcdfe3;
+                --sy-border-strong: #c4c9cf;
+                --sy-text: #111316;
+                --sy-text-secondary: #4a5059;
+                --sy-text-muted: #646b75;
+                --sy-text-disabled: #a3a9b1;
+                --sy-accent-text: #1f5fd6;
+                --sy-focus: #2f6feb;
+                --sy-accent-subtle: rgba(47, 111, 235, 0.1);
+                --sy-success: #1a7f4b;
+                --sy-success-subtle: rgba(26, 127, 75, 0.1);
+                --sy-danger: #c62828;
+                --sy-danger-subtle: rgba(217, 54, 54, 0.08);
+                --sy-shadow-2: 0 16px 48px rgba(16, 24, 40, 0.16);
+            }
+            :root {
+                --sy-font-ui: 'Inter', system-ui, 'Segoe UI', sans-serif;
+                --sy-font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+                --sy-radius-xs: 4px;
+                --sy-radius-sm: 6px;
+                --sy-radius-md: 10px;
+                --sy-radius-full: 9999px;
+                --sy-control-lg: 36px;
+                --sy-space-1-5: 6px;
+                --sy-space-2: 8px;
+                --sy-space-3: 12px;
+                --sy-space-4: 16px;
+                --sy-space-6: 24px;
+                --sy-dur-fast: 120ms;
+                --sy-dur-slow: 200ms;
+                --sy-ease: cubic-bezier(0.2, 0, 0, 1);
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html,
+            body {
+                height: 100%;
+            }
+            body {
+                margin: 0;
+                font-family: var(--sy-font-ui);
+                font-size: 13px;
+                color: var(--sy-text);
+                background: var(--sy-surface-1);
+                overflow: hidden;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+            button {
+                font: inherit;
+                color: inherit;
+                cursor: pointer;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+            :focus-visible {
+                outline: 2px solid var(--sy-focus);
+                outline-offset: 2px;
+            }
+
+            .titlebar {
+                height: var(--sy-control-lg);
+                background: var(--sy-surface-2);
+                border-bottom: 1px solid var(--sy-border-subtle);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 0 var(--sy-space-2) 0 var(--sy-space-3);
+            }
+            .titlebar .brand {
+                display: flex;
+                align-items: center;
+                gap: var(--sy-space-2);
+                font-size: 13px;
+                font-weight: 600;
+            }
+            .titlebar .dot-logo {
+                width: 14px;
+                height: 14px;
+                border-radius: var(--sy-radius-full);
+                background: var(--sy-accent);
+            }
+            .titlebar .capbtn {
+                width: 28px;
+                height: 28px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: transparent;
+                border: 0;
+                border-radius: var(--sy-radius-sm);
+                color: var(--sy-text-secondary);
+                font-size: 14px;
+            }
+            .titlebar .capbtn:hover {
+                background: var(--sy-surface-3);
+            }
+            .titlebar .capbtn.close:hover {
+                background: var(--sy-danger-subtle);
+                color: var(--sy-danger);
+            }
+            .titlebar .langbtn {
+                background: transparent;
+                border: 1px solid var(--sy-border);
+                border-radius: var(--sy-radius-full);
+                color: var(--sy-text-muted);
+                font-size: 11px;
+                padding: 3px 9px;
+                margin-right: var(--sy-space-2);
+            }
+
+            .content {
+                padding: var(--sy-space-6);
+                display: flex;
+                flex-direction: column;
+                gap: var(--sy-space-4);
+            }
+            .panel {
+                display: none;
+                flex-direction: column;
+                gap: var(--sy-space-4);
+            }
+            body[data-panel='firstrun'] .panel[data-panel='firstrun'],
+            body[data-panel='ready'] .panel[data-panel='ready'],
+            body[data-panel='running'] .panel[data-panel='running'],
+            body[data-panel='stopped'] .panel[data-panel='stopped'],
+            body[data-panel='error'] .panel[data-panel='error'] {
+                display: flex;
+            }
+
+            .title {
+                font-size: 16px;
+                line-height: 22px;
+                font-weight: 600;
+            }
+            .subtitle {
+                font-size: 13px;
+                line-height: 18px;
+                color: var(--sy-text-secondary);
+            }
+            .hint {
+                font-size: 12px;
+                line-height: 16px;
+                color: var(--sy-text-muted);
+            }
+            .mono {
+                font-family: var(--sy-font-mono);
+                font-variant-numeric: tabular-nums;
+            }
+
+            .progress-row {
+                display: flex;
+                align-items: baseline;
+                justify-content: space-between;
+                gap: var(--sy-space-2);
+            }
+            .progress-track {
+                height: 8px;
+                border-radius: var(--sy-radius-full);
+                background: var(--sy-surface-3);
+                overflow: hidden;
+            }
+            .progress-fill {
+                height: 100%;
+                background: var(--sy-accent);
+                border-radius: var(--sy-radius-full);
+                width: 0%;
+                transition: width var(--sy-dur-slow) var(--sy-ease);
+            }
+            .progress-pct {
+                font-size: 12px;
+                color: var(--sy-accent-text);
+            }
+            .byte-readout {
+                font-size: 11px;
+                color: var(--sy-text-muted);
+            }
+
+            .steps {
+                display: flex;
+                flex-direction: column;
+                gap: var(--sy-space-2);
+            }
+            .step {
+                display: flex;
+                align-items: center;
+                gap: var(--sy-space-2);
+                font-size: 13px;
+                color: var(--sy-text-disabled);
+            }
+            .step .mark {
+                width: 16px;
+                height: 16px;
+                border-radius: var(--sy-radius-full);
+                flex: 0 0 auto;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 10px;
+                border: 1.5px solid var(--sy-border-strong);
+            }
+            .step[data-status='done'] {
+                color: var(--sy-text-secondary);
+            }
+            .step[data-status='done'] .mark {
+                background: var(--sy-success-subtle);
+                color: var(--sy-success);
+                border-color: transparent;
+            }
+            .step[data-status='active'] {
+                color: var(--sy-text);
+                font-weight: 500;
+            }
+            .step[data-status='active'] .mark {
+                background: var(--sy-accent);
+                border-color: transparent;
+                box-shadow: 0 0 0 3px var(--sy-accent-subtle);
+                animation: pulse 1.2s var(--sy-ease) infinite;
+            }
+            @keyframes pulse {
+                0%,
+                100% {
+                    opacity: 1;
+                }
+                50% {
+                    opacity: 0.55;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .step[data-status='active'] .mark {
+                    animation: none;
+                }
+            }
+
+            .status-row {
+                display: flex;
+                align-items: center;
+                gap: var(--sy-space-2);
+            }
+            .status-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: var(--sy-radius-full);
+                background: var(--sy-success);
+                box-shadow: 0 0 0 3px var(--sy-success-subtle);
+            }
+            .status-dot.stopped {
+                background: var(--sy-text-disabled);
+                box-shadow: none;
+            }
+            .status-text {
+                font-size: 13px;
+                color: var(--sy-success);
+                font-weight: 500;
+            }
+            .status-text.stopped {
+                color: var(--sy-text-muted);
+            }
+            .url-readout {
+                font-size: 12px;
+                color: var(--sy-text-muted);
+            }
+
+            .btn {
+                height: var(--sy-control-lg);
+                border-radius: var(--sy-radius-sm);
+                font-size: 13px;
+                font-weight: 500;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: var(--sy-space-1-5);
+                border: 1px solid transparent;
+                transition:
+                    background var(--sy-dur-fast) var(--sy-ease),
+                    border-color var(--sy-dur-fast) var(--sy-ease);
+            }
+            .btn.primary {
+                background: var(--sy-accent);
+                color: var(--sy-accent-fg);
+            }
+            .btn.primary:hover {
+                background: var(--sy-accent-hover);
+            }
+            .btn.secondary {
+                background: var(--sy-surface-2);
+                border-color: var(--sy-border);
+                color: var(--sy-text);
+            }
+            .btn.secondary:hover {
+                border-color: var(--sy-border-strong);
+            }
+            .btn.danger-ghost {
+                background: transparent;
+                border-color: var(--sy-border);
+                color: var(--sy-danger);
+            }
+            .btn.danger-ghost:hover {
+                background: var(--sy-danger-subtle);
+                border-color: var(--sy-danger);
+            }
+            .btn-row {
+                display: flex;
+                gap: var(--sy-space-2);
+            }
+            .btn-row .btn {
+                flex: 1;
+            }
+
+            .error-head {
+                display: flex;
+                align-items: flex-start;
+                gap: var(--sy-space-3);
+            }
+            .error-icon {
+                width: 32px;
+                height: 32px;
+                border-radius: var(--sy-radius-full);
+                background: var(--sy-danger-subtle);
+                color: var(--sy-danger);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-weight: 700;
+                flex: 0 0 auto;
+            }
+            details.techlog summary {
+                font-size: 12px;
+                color: var(--sy-text-secondary);
+                cursor: pointer;
+            }
+            details.techlog pre {
+                margin: var(--sy-space-2) 0 0;
+                max-height: 88px;
+                overflow: auto;
+                background: var(--sy-surface-2);
+                border: 1px solid var(--sy-border);
+                border-radius: var(--sy-radius-sm);
+                padding: var(--sy-space-2);
+                font-family: var(--sy-font-mono);
+                font-size: 11px;
+                color: var(--sy-text-muted);
+                white-space: pre-wrap;
+            }
+
+            [data-lang='en'] .t-id {
+                display: none;
+            }
+            [data-lang='id'] .t-en {
+                display: none;
+            }
+        </style>
+    </head>
+    <body class="sy-dark" data-panel="firstrun" data-lang="id">
+        <div class="titlebar" data-wry-drag-region>
+            <div class="brand" data-wry-drag-region><span class="dot-logo"></span>SubYourVid</div>
+            <div style="display: flex; align-items: center">
+                <button
+                    class="langbtn"
+                    id="langBtn"
+                    onclick="window.ipc.postMessage(document.body.dataset.lang === 'id' ? 'lang:en' : 'lang:id')"
+                >
+                    ID
+                </button>
+                <button class="capbtn" title="Minimize" onclick="window.ipc.postMessage('minimize')">–</button>
+                <button class="capbtn close" title="Close" onclick="window.ipc.postMessage('close')">×</button>
+            </div>
+        </div>
+        <div class="content">
+            <div class="panel" data-panel="firstrun">
+                <div>
+                    <div class="title">
+                        <span class="t-id">Menyiapkan SubYourVid…</span><span class="t-en">Setting up SubYourVid…</span>
+                    </div>
+                    <div class="subtitle" id="phase"></div>
+                </div>
+                <div>
+                    <div class="progress-row">
+                        <span class="byte-readout mono" id="bytes"></span>
+                        <span class="progress-pct mono" id="pct"></span>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" id="fill"></div></div>
+                </div>
+                <div class="steps" id="steps">
+                    <div class="step" data-status="pending">
+                        <span class="mark"></span
+                        ><span><span class="t-id">Siapkan folder</span><span class="t-en">Prepare folders</span></span>
+                    </div>
+                    <div class="step" data-status="pending">
+                        <span class="mark"></span
+                        ><span><span class="t-id">Unduh ffmpeg</span><span class="t-en">Download ffmpeg</span></span>
+                    </div>
+                    <div class="step" data-status="pending">
+                        <span class="mark"></span
+                        ><span
+                            ><span class="t-id">Unduh whisper-cli</span
+                            ><span class="t-en">Download whisper-cli</span></span
+                        >
+                    </div>
+                    <div class="step" data-status="pending">
+                        <span class="mark"></span
+                        ><span
+                            ><span class="t-id">Migrasi database</span
+                            ><span class="t-en">Run database migration</span></span
+                        >
+                    </div>
+                </div>
+                <div class="hint">
+                    <span class="t-id">Butuh koneksi internet. Hanya terjadi sekali.</span>
+                    <span class="t-en">Needs an internet connection. Only happens once.</span>
+                </div>
+            </div>
+
+            <div class="panel" data-panel="ready">
+                <div class="status-row">
+                    <span class="status-dot"></span>
+                    <span class="status-text"
+                        ><span class="t-id">Server siap</span><span class="t-en">Server ready</span></span
+                    >
+                </div>
+                <div class="url-readout mono" id="url-ready"></div>
+                <button class="btn primary" onclick="window.ipc.postMessage('open_browser')">
+                    <span class="t-id">Buka Browser</span><span class="t-en">Open Browser</span>
+                </button>
+                <div class="hint">
+                    <span class="t-id"
+                        >Jendela ini bisa diminimalkan atau ditutup — server tetap berjalan di latar belakang.</span
+                    >
+                    <span class="t-en"
+                        >This window can be minimized or closed — the server keeps running in the background.</span
+                    >
+                </div>
+            </div>
+
+            <div class="panel" data-panel="running">
+                <div class="status-row">
+                    <span class="status-dot"></span>
+                    <span class="status-text"><span class="t-id">Berjalan</span><span class="t-en">Running</span></span>
+                </div>
+                <div class="url-readout mono" id="url-running"></div>
+                <div class="btn-row">
+                    <button class="btn secondary" onclick="window.ipc.postMessage('open_browser')">
+                        <span class="t-id">Buka Browser</span><span class="t-en">Open Browser</span>
+                    </button>
+                    <button class="btn danger-ghost" onclick="window.ipc.postMessage('stop')">
+                        <span class="t-id">Stop</span><span class="t-en">Stop</span>
+                    </button>
+                </div>
+                <div class="hint">
+                    <span class="t-id"
+                        >Menutup jendela ini menyimpannya ke tray — proses ekspor yang berjalan tidak terputus. Klik
+                        kanan ikon tray untuk Keluar sepenuhnya.</span
+                    >
+                    <span class="t-en"
+                        >Closing this window keeps it in the tray — running exports aren't interrupted. Right-click the
+                        tray icon to Quit fully.</span
+                    >
+                </div>
+            </div>
+
+            <div class="panel" data-panel="stopped">
+                <div class="status-row">
+                    <span class="status-dot stopped"></span>
+                    <span class="status-text stopped"
+                        ><span class="t-id">Dihentikan</span><span class="t-en">Stopped</span></span
+                    >
+                </div>
+                <button class="btn primary" onclick="window.ipc.postMessage('start_again')">
+                    <span class="t-id">Mulai Server Lagi</span><span class="t-en">Start Server Again</span>
+                </button>
+            </div>
+
+            <div class="panel" data-panel="error">
+                <div class="error-head">
+                    <span class="error-icon">!</span>
+                    <div>
+                        <div class="title" id="error-title"></div>
+                        <div class="subtitle" id="error-detail"></div>
+                    </div>
+                </div>
+                <details class="techlog">
+                    <summary>
+                        <span class="t-id">Detail teknis</span><span class="t-en">Technical details</span>
+                    </summary>
+                    <pre id="error-log"></pre>
+                </details>
+                <div class="btn-row">
+                    <button class="btn primary" onclick="window.ipc.postMessage('retry')">
+                        <span class="t-id">Coba Lagi</span><span class="t-en">Retry</span>
+                    </button>
+                    <button class="btn secondary" onclick="window.ipc.postMessage('copy_log')">
+                        <span class="t-id">Salin Log</span><span class="t-en">Copy Log</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            function setPanel(name) {
+                document.body.dataset.panel = name;
+            }
+            function setLang(lang) {
+                document.body.dataset.lang = lang;
+                document.getElementById('langBtn').textContent = lang.toUpperCase();
+            }
+            function setPhase(idText, enText) {
+                document.getElementById('phase').innerHTML =
+                    '<span class="t-id">' + idText + '</span><span class="t-en">' + enText + '</span>';
+            }
+            function setProgress(bytes, total) {
+                const pct = total > 0 ? Math.round((bytes / total) * 100) : 0;
+                document.getElementById('fill').style.width = pct + '%';
+                document.getElementById('pct').textContent = pct + '%';
+                document.getElementById('bytes').textContent = formatMb(bytes) + ' / ' + formatMb(total);
+            }
+            function formatMb(n) {
+                return (n / (1024 * 1024)).toFixed(1) + ' MB';
+            }
+            function setStep(index, status) {
+                const steps = document.querySelectorAll('#steps .step');
+                if (steps[index]) steps[index].dataset.status = status;
+            }
+            function setUrl(url) {
+                const ready = document.getElementById('url-ready');
+                const running = document.getElementById('url-running');
+                if (ready) ready.textContent = url;
+                if (running) running.textContent = url;
+            }
+            function setError(titleId, titleEn, detailId, detailEn, log) {
+                document.getElementById('error-title').innerHTML =
+                    '<span class="t-id">' + titleId + '</span><span class="t-en">' + titleEn + '</span>';
+                document.getElementById('error-detail').innerHTML =
+                    '<span class="t-id">' + detailId + '</span><span class="t-en">' + detailEn + '</span>';
+                document.getElementById('error-log').textContent = log;
+            }
+
+            document.addEventListener('mousedown', (e) => {
+                if (e.target.closest('[data-wry-drag-region]') && !e.target.closest('button') && e.button === 0) {
+                    window.ipc.postMessage('drag_window');
+                }
+            });
+        </script>
+    </body>
+</html>
