@@ -43,6 +43,28 @@ pub fn whisper_cli_path() -> PathBuf {
     Path::new(BIN_DIR).join("whisper-cli.exe")
 }
 
+/// Packaged installs ship a prebuilt `bin/` next to the exe (see
+/// `scripts/make-portable.mjs`'s `bundleWhisperCli`); `app:bootstrap` checks this
+/// before ever downloading, so a fresh install with the bundle present needs no
+/// internet access and never risks a release zip missing a binary's DLLs.
+pub fn bundled_bin_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.join(BIN_DIR);
+    dir.is_dir().then_some(dir)
+}
+
+/// Copies `binary_name` (and the DLLs beside it) from the packaged install's
+/// bundled `bin/` into this run's own `bin/`. Returns `false` without copying
+/// anything if the bundle doesn't have `binary_name`.
+pub fn install_from_bundle(bundled_dir: &Path, binary_name: &str) -> std::io::Result<bool> {
+    let found = bundled_dir.join(binary_name);
+    if !found.is_file() {
+        return Ok(false);
+    }
+    install_binary_with_dlls(&found, binary_name, Path::new(BIN_DIR))?;
+    Ok(true)
+}
+
 /// `app:bootstrap` skips re-downloading a binary once this is true. Checking
 /// more than existence catches a zero-byte leftover from a disk-full or
 /// antivirus-quarantined previous run, which would otherwise be trusted
@@ -97,10 +119,31 @@ async fn try_install(
     let extracted = extract(zip).await?;
     let found = find_file(&extracted, binary_name)
         .ok_or_else(|| RuntimeDepError::MissingBinary(zip.to_path_buf(), binary_name))?;
-    std::fs::copy(&found, Path::new(BIN_DIR).join(binary_name))?;
+    install_binary_with_dlls(&found, binary_name, Path::new(BIN_DIR))?;
 
     let _ = std::fs::remove_file(zip);
     let _ = std::fs::remove_dir_all(&extracted);
+    Ok(())
+}
+
+/// Copies `found` into `dest_dir` as `binary_name`, plus every `*.dll` sitting
+/// beside it. A release zip bundles a binary's required DLLs in the same
+/// folder (confirmed against whisper.cpp's `b5907` CI build, whose
+/// `ggml-cpu-*.dll` runtime-dispatch backends sit next to `whisper-cli.exe`
+/// and are picked at runtime by CPU feature) — copying only the named binary
+/// silently dropped them, so the binary crashed with `STATUS_DLL_NOT_FOUND`
+/// on first use. Sibling `.exe`s (other CLI tools in the same release) are
+/// left behind; they're never a DLL dependency of this binary.
+fn install_binary_with_dlls(found: &Path, binary_name: &str, dest_dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dest_dir)?;
+    std::fs::copy(found, dest_dir.join(binary_name))?;
+    let Some(dir) = found.parent() else { return Ok(()) };
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll")) {
+            std::fs::copy(&path, dest_dir.join(entry.file_name()))?;
+        }
+    }
     Ok(())
 }
 
@@ -171,6 +214,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn install_binary_with_dlls_copies_sibling_dlls_but_not_sibling_exes() {
+        let root = scratch_dir("install-dlls");
+        std::fs::write(root.join("whisper-cli.exe"), b"exe").unwrap();
+        std::fs::write(root.join("ggml.dll"), b"dll").unwrap();
+        std::fs::write(root.join("bench.exe"), b"unrelated").unwrap();
+        let dest = root.join("dest");
+
+        install_binary_with_dlls(&root.join("whisper-cli.exe"), "whisper-cli.exe", &dest).unwrap();
+
+        assert!(dest.join("whisper-cli.exe").exists());
+        assert!(dest.join("ggml.dll").exists());
+        assert!(!dest.join("bench.exe").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
