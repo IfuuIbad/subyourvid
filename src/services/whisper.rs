@@ -168,9 +168,53 @@ pub async fn device_info(config: &Whisper, probe_model: Option<&Path>) -> Option
     if let Some(cached) = DEVICE_CACHE.lock().unwrap().clone() {
         return Some(cached);
     }
-    let info = probe_device(config, probe_model?).await?;
+    // whisper-cli's GPU build statically imports `vulkan-1.dll`; launching it
+    // without that DLL present is a hard process-start failure, not something
+    // whisper-cli's own CPU fallback can catch. Skip spawning it entirely.
+    let info = if vulkan_loader_available() {
+        probe_device(config, probe_model?).await?
+    } else {
+        parse_device_info("")?
+    };
     *DEVICE_CACHE.lock().unwrap() = Some(info.clone());
     Some(info)
+}
+
+/// Whether `vulkan-1.dll` — the Vulkan loader ggml's GPU backend statically
+/// imports — is present on this machine. It ships with the GPU driver
+/// (AMD/NVIDIA/Intel), not with whisper.cpp or this app, and it only lives on
+/// Windows, so other platforms report present (nothing to guard there).
+#[cfg(windows)]
+fn vulkan_loader_available() -> bool {
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+    vulkan_loader_present_at(&system_root)
+}
+
+#[cfg(not(windows))]
+fn vulkan_loader_available() -> bool {
+    true
+}
+
+fn vulkan_loader_present_at(system_root: &str) -> bool {
+    Path::new(system_root).join("System32").join("vulkan-1.dll").exists()
+}
+
+/// Forces CPU when the GPU path was requested but the Vulkan loader is
+/// missing, so whisper-cli is never launched in a configuration that would
+/// hard-crash on start instead of degrading gracefully.
+fn resolve_device(requested: WhisperDevice, vulkan_present: bool) -> WhisperDevice {
+    if requested == WhisperDevice::Gpu && !vulkan_present {
+        WhisperDevice::Cpu
+    } else {
+        requested
+    }
+}
+
+/// The device a transcription run will actually use: GPU as requested, or CPU
+/// when the Vulkan loader isn't on this machine. Callers compare this against
+/// the requested device to know whether to surface a fallback notice.
+pub fn effective_device(requested: WhisperDevice) -> WhisperDevice {
+    resolve_device(requested, vulkan_loader_available())
 }
 
 async fn probe_device(config: &Whisper, model_file: &Path) -> Option<DeviceInfo> {
@@ -353,6 +397,7 @@ pub async fn transcribe(
     settings: &NoiseSettings,
     progress: UnboundedSender<f32>,
 ) -> Result<Vec<Segment>, WhisperError> {
+    let device = effective_device(device);
     let model_file = Path::new(&config.models_dir).join(model.file_name());
     if !model_file.exists() {
         return Err(WhisperError::MissingModel(model.as_str()));
@@ -732,6 +777,47 @@ mod tests {
                 backend: "vulkan",
             })
         );
+    }
+
+    #[test]
+    fn resolve_device_forces_cpu_when_gpu_requested_without_the_vulkan_loader() {
+        assert_eq!(resolve_device(WhisperDevice::Gpu, false), WhisperDevice::Cpu);
+    }
+
+    #[test]
+    fn resolve_device_keeps_gpu_when_the_vulkan_loader_is_present() {
+        assert_eq!(resolve_device(WhisperDevice::Gpu, true), WhisperDevice::Gpu);
+    }
+
+    #[test]
+    fn resolve_device_leaves_an_explicit_cpu_choice_alone() {
+        assert_eq!(resolve_device(WhisperDevice::Cpu, false), WhisperDevice::Cpu);
+        assert_eq!(resolve_device(WhisperDevice::Cpu, true), WhisperDevice::Cpu);
+    }
+
+    #[test]
+    fn vulkan_loader_present_at_is_false_without_the_dll() {
+        let root = scratch_dir("vulkan-absent");
+        std::fs::create_dir_all(root.join("System32")).unwrap();
+
+        assert!(!vulkan_loader_present_at(root.to_str().unwrap()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn vulkan_loader_present_at_is_true_with_the_dll() {
+        let root = scratch_dir("vulkan-present");
+        std::fs::create_dir_all(root.join("System32")).unwrap();
+        std::fs::write(root.join("System32").join("vulkan-1.dll"), b"stub").unwrap();
+
+        assert!(vulkan_loader_present_at(root.to_str().unwrap()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("syv-vulkan-probe-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
     }
 
     #[test]
