@@ -11,8 +11,18 @@ import {
 } from 'react';
 
 import { t, useT } from '../../i18n';
+import { avatarImageUrl } from '../../lib/avatarApi';
 import { btnPrimary, btnSecondary } from '../../lib/buttons';
 import { SNAP_TARGETS, type Box, hitTestCue, ratioFromPointer } from '../../lib/dragPosition';
+import {
+    AVATAR_ENTRANCE_MS,
+    AVATAR_ENTRANCE_RISE_PX,
+    AVATAR_EXIT_MS,
+    DEFAULT_AVATAR_SIZE,
+    defaultAvatarPosition,
+    effectiveDisplayMode,
+    speakingWindow,
+} from '../../../../lib/avatar';
 import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
 import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
 import { cueTiers, resolveCueStyle, speakerColorOf, speakerThemeOf } from '../../../../lib/speakers';
@@ -34,6 +44,8 @@ interface Props {
     /** Drag-to-position on the preview: selects the dragged cue, then commits its ratio on release. */
     onCueSelect?: (id: number) => void;
     onCuePositionCommit?: (cueId: number, position: { x: number; y: number }) => void;
+    /** Drag-to-position an avatar/name-tag overlay; only draggable while that speaker is active. */
+    onAvatarPositionCommit?: (speakerId: number, position: { x: number; y: number }) => void;
     className?: string;
     style?: CSSProperties;
 }
@@ -57,6 +69,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         speakers,
         onCueSelect,
         onCuePositionCommit,
+        onAvatarPositionCommit,
         videoRef: externalVideoRef,
         className,
         style,
@@ -76,6 +89,11 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
     // cue's last-drawn bounding box (CSS px) for pointerdown hit-testing.
     const dragRef = useRef<{ cueId: number; x: number; y: number } | null>(null);
     const boxesRef = useRef<Map<number, Box>>(new Map());
+    // Same drag pattern for avatars, keyed by speakerId; avatarImagesRef caches
+    // the <img> elements avatar mode draws (loaded once, reused every frame).
+    const avatarDragRef = useRef<{ speakerId: number; x: number; y: number } | null>(null);
+    const avatarBoxesRef = useRef<Map<number, Box>>(new Map());
+    const avatarImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
     const [playing, setPlaying] = useState(false);
     const [frame, setFrame] = useState(0);
     const [maxFrame, setMaxFrame] = useState<number | null>(null);
@@ -108,7 +126,21 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             // quantization (floor(t*fps) alone reads N-1 right after seeking to
             // frame N); stays far below one frame, raise only past ~1200 fps.
             const current = Math.floor(video.currentTime * asF64(fps) + 1e-3);
-            drawOverlay(canvas, current, fps, cues, cueStyles, speakers, baseStyle, dragRef.current, boxesRef.current);
+            drawOverlay(
+                canvas,
+                current,
+                fps,
+                cues,
+                cueStyles,
+                speakers,
+                baseStyle,
+                dragRef.current,
+                boxesRef.current,
+                project.id,
+                avatarDragRef.current,
+                avatarBoxesRef.current,
+                avatarImagesRef.current,
+            );
             if (current !== lastFrame) {
                 lastFrame = current;
                 setFrame(current);
@@ -117,7 +149,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         };
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
-    }, [fps, cues, cueStyles, speakers, baseStyle]);
+    }, [fps, cues, cueStyles, speakers, baseStyle, project.id]);
 
     useEffect(() => {
         const input = frameInputRef.current;
@@ -195,6 +227,14 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         const canvas = canvasRef.current;
         if (!canvas) return;
         const rect = canvas.getBoundingClientRect();
+        // Avatars draw on top of cue text, so they win a hit-test tie.
+        const avatarHit = hitTestCue(event.clientX - rect.left, event.clientY - rect.top, avatarBoxesRef.current);
+        if (avatarHit !== null) {
+            canvas.setPointerCapture(event.pointerId);
+            canvas.style.cursor = 'grabbing';
+            avatarDragRef.current = { speakerId: avatarHit, ...ratioFromPointer(event.clientX, event.clientY, rect) };
+            return;
+        }
         const hit = hitTestCue(event.clientX - rect.left, event.clientY - rect.top, boxesRef.current);
         if (hit === null) return;
         canvas.setPointerCapture(event.pointerId);
@@ -205,17 +245,28 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
 
     const handlePointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!canvas || !dragRef.current) return;
+        if (!canvas) return;
         const rect = canvas.getBoundingClientRect();
+        if (avatarDragRef.current) {
+            avatarDragRef.current = {
+                speakerId: avatarDragRef.current.speakerId,
+                ...ratioFromPointer(event.clientX, event.clientY, rect),
+            };
+            return;
+        }
+        if (!dragRef.current) return;
         dragRef.current = { cueId: dragRef.current.cueId, ...ratioFromPointer(event.clientX, event.clientY, rect) };
     };
 
     const handlePointerUp = () => {
         const canvas = canvasRef.current;
         const drag = dragRef.current;
+        const avatarDrag = avatarDragRef.current;
         dragRef.current = null;
+        avatarDragRef.current = null;
         if (canvas) canvas.style.cursor = '';
         if (drag) onCuePositionCommit?.(drag.cueId, { x: drag.x, y: drag.y });
+        if (avatarDrag) onAvatarPositionCommit?.(avatarDrag.speakerId, { x: avatarDrag.x, y: avatarDrag.y });
     };
 
     return (
@@ -309,10 +360,15 @@ function drawOverlay(
     baseStyle: TextStyle,
     drag: { cueId: number; x: number; y: number } | null,
     boxesOut: Map<number, Box>,
+    projectId: number,
+    avatarDrag: { speakerId: number; x: number; y: number } | null,
+    avatarBoxesOut: Map<number, Box>,
+    avatarImages: Map<string, HTMLImageElement>,
 ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     boxesOut.clear();
+    avatarBoxesOut.clear();
 
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -327,9 +383,13 @@ function drawOverlay(
     ctx.clearRect(0, 0, width, height);
 
     // Overlap tiers are static per cue (mirrors ass.rs `cue_tiers`).
-    const tiers = cueTiers(
-        cues.map((cue) => ({ id: cue.id, startFrame: toFrame(fps, cue.start), endFrame: toFrame(fps, cue.end) })),
-    );
+    const framedCues = cues.map((cue) => ({
+        id: cue.id,
+        startFrame: toFrame(fps, cue.start),
+        endFrame: toFrame(fps, cue.end),
+        speakerId: cue.speakerId,
+    }));
+    const tiers = cueTiers(framedCues);
     const active = cues
         .filter((cue) => toFrame(fps, cue.start) <= frame && frame < toFrame(fps, cue.end))
         .sort((a, b) => toFrame(fps, a.start) - toFrame(fps, b.start) || a.id - b.id);
@@ -343,14 +403,127 @@ function drawOverlay(
         const positionOverride = drag && drag.cueId === cue.id ? { x: drag.x, y: drag.y } : style.position;
         drawCue(ctx, cue, style, tiers[cue.id] ?? 0, frame, fps, width, height, positionOverride, boxesOut);
     }
-    if (drag) drawDragOverlay(ctx, canvas, drag, boxesOut.get(drag.cueId), width, height);
+    if (drag) drawDragOverlay(ctx, canvas, drag.x, drag.y, boxesOut.get(drag.cueId), width, height);
+
+    for (const speaker of speakers ?? []) {
+        drawAvatar(
+            ctx,
+            speaker,
+            framedCues,
+            frame,
+            fps,
+            width,
+            height,
+            projectId,
+            avatarDrag,
+            avatarImages,
+            avatarBoxesOut,
+        );
+    }
+    if (avatarDrag) {
+        drawDragOverlay(
+            ctx,
+            canvas,
+            avatarDrag.x,
+            avatarDrag.y,
+            avatarBoxesOut.get(avatarDrag.speakerId),
+            width,
+            height,
+        );
+    }
 }
 
-/** Safe-area border, active snap guides, the dragged cue's handle box, and a live X/Y readout. */
+/**
+ * This speaker's avatar image or name tag, shown only while they have an
+ * active cue (mirrors the export's `enable=between(...)` window), with the
+ * same fade+rise entrance / fade exit as the burned overlay.
+ */
+function drawAvatar(
+    ctx: CanvasRenderingContext2D,
+    speaker: Speaker,
+    framedCues: Array<{ startFrame: number; endFrame: number; speakerId?: number }>,
+    frame: number,
+    fps: Project['fps'],
+    width: number,
+    height: number,
+    projectId: number,
+    avatarDrag: { speakerId: number; x: number; y: number } | null,
+    avatarImages: Map<string, HTMLImageElement>,
+    boxesOut: Map<number, Box>,
+) {
+    const mode = effectiveDisplayMode(speaker.displayMode ?? 'subtitle', Boolean(speaker.avatarPath));
+    if (mode === 'subtitle') return;
+    const speaking = speakingWindow(framedCues, speaker.id, frame);
+    if (!speaking.active) return;
+
+    const size = speaker.avatarSize ?? DEFAULT_AVATAR_SIZE;
+    const position =
+        avatarDrag && avatarDrag.speakerId === speaker.id
+            ? { x: avatarDrag.x, y: avatarDrag.y }
+            : (speaker.avatarPosition ?? defaultAvatarPosition(size));
+
+    const entranceMs = frameMs(fps, speaking.elapsedFrames);
+    const exitMs = frameMs(fps, speaking.remainingFrames);
+    let alpha = 1;
+    if (entranceMs < AVATAR_ENTRANCE_MS) alpha = Math.min(alpha, entranceMs / AVATAR_ENTRANCE_MS);
+    if (exitMs < AVATAR_EXIT_MS) alpha = Math.min(alpha, exitMs / AVATAR_EXIT_MS);
+    const riseScale = Math.max(0, 1 - entranceMs / AVATAR_ENTRANCE_MS);
+    const riseOffsetPx = riseScale * AVATAR_ENTRANCE_RISE_PX;
+
+    const cx = position.x * width;
+    const cy = position.y * height - riseOffsetPx;
+    const targetHeight = size * height;
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+
+    let box: Box;
+    if (mode === 'avatar') {
+        const image = loadedAvatarImage(avatarImageUrl(projectId, speaker.id), avatarImages);
+        if (!image) {
+            ctx.restore();
+            return;
+        }
+        const targetWidth = targetHeight * (image.naturalWidth / image.naturalHeight || 1);
+        ctx.drawImage(image, cx - targetWidth / 2, cy - targetHeight / 2, targetWidth, targetHeight);
+        box = { left: cx - targetWidth / 2, top: cy - targetHeight / 2, width: targetWidth, height: targetHeight };
+    } else {
+        const fontSize = Math.max(1, targetHeight * 0.35);
+        ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const padX = fontSize * 0.5;
+        const padY = fontSize * 0.3;
+        const textWidth = ctx.measureText(speaker.name).width;
+        const boxWidth = textWidth + padX * 2;
+        const boxHeight = fontSize + padY * 2;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(cx - boxWidth / 2, cy - boxHeight / 2, boxWidth, boxHeight);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(speaker.name, cx, cy);
+        box = { left: cx - boxWidth / 2, top: cy - boxHeight / 2, width: boxWidth, height: boxHeight };
+    }
+    ctx.restore();
+    boxesOut.set(speaker.id, box);
+}
+
+/** Lazily loads (and caches) the `<img>` for an avatar mode overlay; drawable once it has decoded. */
+function loadedAvatarImage(url: string, cache: Map<string, HTMLImageElement>): HTMLImageElement | null {
+    let image = cache.get(url);
+    if (!image) {
+        image = new Image();
+        image.src = url;
+        cache.set(url, image);
+    }
+    return image.complete && image.naturalWidth > 0 ? image : null;
+}
+
+/** Safe-area border, active snap guides, the dragged item's handle box, and a live X/Y readout. */
 function drawDragOverlay(
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
-    drag: { cueId: number; x: number; y: number },
+    dragX: number,
+    dragY: number,
     box: Box | undefined,
     width: number,
     height: number,
@@ -371,13 +544,13 @@ function drawDragOverlay(
     ctx.strokeStyle = accent;
     ctx.globalAlpha = 0.85;
     for (const target of SNAP_TARGETS) {
-        if (snapped(drag.x) && Math.abs(drag.x - target) < 1e-6) {
+        if (snapped(dragX) && Math.abs(dragX - target) < 1e-6) {
             ctx.beginPath();
             ctx.moveTo(target * width, 0);
             ctx.lineTo(target * width, height);
             ctx.stroke();
         }
-        if (snapped(drag.y) && Math.abs(drag.y - target) < 1e-6) {
+        if (snapped(dragY) && Math.abs(dragY - target) < 1e-6) {
             ctx.beginPath();
             ctx.moveTo(0, target * height);
             ctx.lineTo(width, target * height);
@@ -392,8 +565,8 @@ function drawDragOverlay(
     }
     ctx.restore();
 
-    const label = t('preview.dragReadout', { x: Math.round(drag.x * 100), y: Math.round(drag.y * 100) });
-    const labelY = box ? box.top - 16 : drag.y * height - 16;
+    const label = t('preview.dragReadout', { x: Math.round(dragX * 100), y: Math.round(dragY * 100) });
+    const labelY = box ? box.top - 16 : dragY * height - 16;
     ctx.save();
     ctx.font = '12px monospace';
     ctx.textAlign = 'center';
@@ -402,9 +575,9 @@ function drawDragOverlay(
     const padX = 6;
     const padY = 4;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-    ctx.fillRect(drag.x * width - metrics.width / 2 - padX, labelY - 14 - padY, metrics.width + padX * 2, 14 + padY);
+    ctx.fillRect(dragX * width - metrics.width / 2 - padX, labelY - 14 - padY, metrics.width + padX * 2, 14 + padY);
     ctx.fillStyle = accent;
-    ctx.fillText(label, drag.x * width, labelY);
+    ctx.fillText(label, dragX * width, labelY);
     ctx.restore();
 }
 
