@@ -418,6 +418,7 @@ export const en = {
     'transcribe.elapsed': '{time} elapsed',
     'transcribe.audioDuration': 'of {duration} audio',
     'transcribe.frozenNotice': 'whisper is still processing a batch',
+    'transcribe.stuck': 'Taking too long, try again.',
     'transcribe.reviewTitle': 'Review transcript',
     'transcribe.reviewHint': 'Edit the text or exclude cues, then accept.',
     'transcribe.include': 'Include cue {index}',
