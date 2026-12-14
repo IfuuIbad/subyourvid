@@ -44,3 +44,38 @@ export function hitTestCue(px: number, py: number, boxes: ReadonlyMap<number, Bo
     }
     return hit;
 }
+
+// Corner-handle resize (Skala field's on-canvas counterpart): grabbing the
+// selected cue's bottom-right corner scales it, same clamp as the Skala input.
+export const HANDLE_HIT_RADIUS = 10;
+export const MIN_SCALE = 0.1;
+export const MAX_SCALE = 4;
+
+/** Bottom-right corner of a box, in the same px space as the box itself. */
+export function handlePoint(box: Box): { x: number; y: number } {
+    return { x: box.left + box.width, y: box.top + box.height };
+}
+
+/** Whether a pointer point is within the resize-handle's hit radius of a box's corner. */
+export function hitTestHandle(px: number, py: number, box: Box | undefined): boolean {
+    if (!box) return false;
+    const { x, y } = handlePoint(box);
+    return Math.abs(px - x) <= HANDLE_HIT_RADIUS && Math.abs(py - y) <= HANDLE_HIT_RADIUS;
+}
+
+export function distanceFromBoxCenter(px: number, py: number, box: Box): number {
+    return Math.hypot(px - (box.left + box.width / 2), py - (box.top + box.height / 2));
+}
+
+/** New scale for a corner-handle drag: ratio of current to initial distance from the box center, times the starting scale, clamped like the Skala field. */
+export function scaleFromHandleDrag(
+    px: number,
+    py: number,
+    box: Box,
+    startScale: number,
+    startDistance: number,
+): number {
+    const distance = distanceFromBoxCenter(px, py, box);
+    const scale = startScale * (distance / Math.max(startDistance, 1));
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+}

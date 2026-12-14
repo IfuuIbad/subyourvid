@@ -11,6 +11,7 @@ const noop = () => {};
 function renderDialog(speakers: ReturnType<typeof defaultSpeakers>) {
     return renderToString(
         <SpeakersDialog
+            projectId={1}
             speakers={speakers}
             onChange={noop}
             onAssignCue={noop}
@@ -73,5 +74,41 @@ describe('<SpeakersDialog> theme preview chips', () => {
         const html = renderDialog(speakers);
         expect(html).toContain('data-speaker-theme-custom="1"');
         expect(html).toContain(en['speakers.themeCustom']);
+    });
+});
+
+describe('<SpeakersDialog> avatar', () => {
+    it('renders the 3 display-mode buttons per speaker row, defaulting to subtitle-only', () => {
+        const speakers = defaultSpeakers();
+        const html = renderDialog(speakers);
+        for (const speaker of speakers) {
+            for (const mode of ['subtitle', 'name', 'avatar']) {
+                expect(html, `${mode} mode button for speaker ${speaker.id}`).toContain(
+                    `data-speaker-avatar-mode-option="${speaker.id}-${mode}"`,
+                );
+            }
+        }
+        expect(html).toContain(en['speakers.avatar.mode.subtitle']);
+    });
+
+    it('hides position/size controls in the default subtitle-only mode', () => {
+        const speakers = defaultSpeakers();
+        const html = renderDialog(speakers);
+        expect(html).not.toContain(`data-speaker-avatar-size="${speakers[0].id}"`);
+    });
+
+    it('shows position/size controls once a speaker is switched to name or avatar mode', () => {
+        const speakers = updateSpeaker(defaultSpeakers(), 1, { displayMode: 'name' });
+        const html = renderDialog(speakers);
+        expect(html).toContain('data-speaker-avatar-size="1"');
+        expect(html).toContain('data-speaker-avatar="1-x"');
+        expect(html).toContain('data-speaker-avatar="1-y"');
+        expect(html).toContain('data-speaker-avatar-reset="1"');
+    });
+
+    it('shows a remove-image button only once a speaker has an uploaded avatar', () => {
+        const withAvatar = updateSpeaker(defaultSpeakers(), 1, { avatarPath: 'storage/app/projects/1/avatars/1.png' });
+        expect(renderDialog(withAvatar)).toContain('data-speaker-avatar-remove="1"');
+        expect(renderDialog(defaultSpeakers())).not.toContain('data-speaker-avatar-remove="1"');
     });
 });

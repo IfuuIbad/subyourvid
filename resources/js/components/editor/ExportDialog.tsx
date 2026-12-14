@@ -48,7 +48,7 @@ export function JobList({ jobs, onRetry, onOpenFolder, openFolderFallback }: Job
             {jobs.map((job) => {
                 const view = jobView(job);
                 return (
-                    <li key={job.id} className="rounded-sm border border-line px-3 py-2">
+                    <li key={job.id} className="rounded-sm border border-line bg-surface-2 px-3 py-2">
                         <div className="flex items-center gap-2">
                             <span className="text-xs">{t(kindLabelKey(job.kind))}</span>
                             <span className="text-xs text-muted">{t(view.stageKey)}</span>
@@ -292,13 +292,13 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                 className="flex max-h-full w-full max-w-lg flex-col overflow-y-auto rounded-md border border-line bg-panel p-6 text-ink shadow-lg"
             >
                 <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-medium">{t('export.title')}</h2>
+                    <h2 className="text-base font-semibold">{t('export.title')}</h2>
                     <button type="button" onClick={onClose} className={btnGhost}>
                         {t('cheatsheet.close')}
                     </button>
                 </div>
 
-                <div className="mt-3 flex gap-1 border-b border-line">
+                <div className="mt-3 flex gap-1 border-b border-subtle">
                     {(['subtitles', 'video'] as const).map((item) => (
                         <button
                             key={item}
@@ -306,7 +306,9 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                             aria-pressed={tab === item}
                             onClick={() => setTab(item)}
                             className={`-mb-px border-b-2 px-2 py-1 text-xs ${
-                                tab === item ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'
+                                tab === item
+                                    ? 'border-accent text-accent-text'
+                                    : 'border-transparent text-muted hover:text-ink'
                             }`}
                         >
                             {t(item === 'subtitles' ? 'export.tab.subtitles' : 'export.tab.video')}
@@ -335,7 +337,7 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                 <div role="tabpanel" hidden={tab !== 'video'}>
                     <p className="mt-3 text-xs text-muted">{t('export.video.hint')}</p>
 
-                    <div className="mt-2 rounded-sm border border-line p-3">
+                    <div className="mt-2 rounded-sm border border-line bg-surface-2 p-3">
                         <label htmlFor="export-folder" className="block text-xs font-medium">
                             {t('export.folder.label')}
                         </label>
@@ -351,7 +353,7 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                                 placeholder={
                                     settings ? t('export.folder.defaultHint', { path: settings.defaultPath }) : ''
                                 }
-                                className="min-w-0 grow rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                                className="min-w-0 grow rounded-sm border border-strong bg-panel px-2 py-1 text-xs"
                             />
                             <button
                                 type="button"
@@ -370,7 +372,9 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                             <label
                                 key={layout.kind}
                                 className={`flex cursor-pointer items-start gap-2 rounded-sm border p-3 ${
-                                    selected.includes(layout.kind) ? 'border-accent' : 'border-line hover:border-accent'
+                                    selected.includes(layout.kind)
+                                        ? 'border-accent-border bg-accent-subtle'
+                                        : 'border-line bg-surface-2 hover:border-accent-border'
                                 }`}
                             >
                                 <input

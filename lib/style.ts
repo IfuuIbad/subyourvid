@@ -32,7 +32,9 @@ export type Effect =
     | { type: 'pop' }
     | { type: 'wobble' }
     | { type: 'karaoke' }
-    | { type: 'blink' };
+    | { type: 'blink' }
+    | { type: 'wordBounce' }
+    | { type: 'wordGlow' };
 
 // Rust TransitionKind serializes lowercase-camel; Transition as {kind, durationFrames}.
 export type TransitionKind = 'none' | 'fade' | 'slideUp' | 'slideDown' | 'wipeLeft' | 'zoomPop' | 'typewriter';
@@ -73,6 +75,12 @@ export interface TextStyle {
     inTransition: Transition;
     outTransition: Transition;
     position?: Position;
+    /** AE-style static transform (`\fscx`/`\fscy`); 1.0 = no scaling. */
+    scale: number;
+    /** AE-style static transform (`\frz`), degrees. */
+    rotation: number;
+    /** AE-style static transform (`\alpha`), 0..1. */
+    opacity: number;
 }
 
 export interface CueStyle {
@@ -90,6 +98,9 @@ export interface CueStyle {
     inTransition?: Transition;
     outTransition?: Transition;
     position?: Position;
+    scale?: number;
+    rotation?: number;
+    opacity?: number;
 }
 
 export interface StylePreset {
@@ -113,6 +124,9 @@ export function defaultTextStyle(): TextStyle {
         effects: [],
         inTransition: defaultTransition(),
         outTransition: defaultTransition(),
+        scale: 1.0,
+        rotation: 0,
+        opacity: 1.0,
     };
 }
 
@@ -135,6 +149,9 @@ export function resolve(override: CueStyle | undefined | null, base: TextStyle):
         inTransition: override?.inTransition ?? base.inTransition ?? defaultTransition(),
         outTransition: override?.outTransition ?? base.outTransition ?? defaultTransition(),
         position: override?.position ?? base.position,
+        scale: override?.scale ?? base.scale,
+        rotation: override?.rotation ?? base.rotation,
+        opacity: override?.opacity ?? base.opacity,
     };
 }
 
@@ -273,6 +290,44 @@ export function builtinPresets(): StylePreset[] {
                     { type: 'fadeIn', ms: 300 },
                     { type: 'fadeOut', ms: 300 },
                 ],
+            },
+        },
+        {
+            id: 'mrbeast',
+            name: 'MrBeast',
+            style: {
+                ...defaultTextStyle(),
+                fontFamily: 'Impact',
+                fontSize: 60,
+                bold: true,
+                primaryColor: { red: 255, green: 255, blue: 255, alpha: 255 },
+                outlineColor: { red: 0, green: 0, blue: 0, alpha: 255 },
+                outlineWidth: 5.0,
+                effects: [{ type: 'wordBounce' }, { type: 'fadeIn', ms: 100 }],
+            },
+        },
+        {
+            id: 'karaoke-pop',
+            name: 'Karaoke Pop',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 54,
+                bold: true,
+                primaryColor: { red: 255, green: 210, blue: 0, alpha: 255 },
+                outlineWidth: 3.0,
+                effects: [{ type: 'karaoke' }, { type: 'fadeIn', ms: 150 }],
+            },
+        },
+        {
+            id: 'neon-glow',
+            name: 'Neon Glow',
+            style: {
+                ...defaultTextStyle(),
+                fontSize: 54,
+                bold: true,
+                primaryColor: { red: 110, green: 168, blue: 255, alpha: 255 },
+                outlineWidth: 1.0,
+                effects: [{ type: 'wordGlow' }, { type: 'fadeIn', ms: 200 }],
             },
         },
     ];

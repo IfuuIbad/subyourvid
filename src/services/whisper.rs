@@ -450,10 +450,13 @@ fn args(
         "-f",
         audio.to_str().unwrap_or_default(),
         // -pp prints `progress = N%` on stderr (off by default); -oj: full
-        // JSON; -ojf keeps raw token timings for future karaoke.
+        // JSON; -ojf keeps raw token timings for future karaoke; -sow makes
+        // those tokens whole words instead of sub-word BPE pieces (verified
+        // via `whisper-cli --help`: "split on word rather than on token").
         "-pp",
         "-oj",
         "-ojf",
+        "-sow",
         "-of",
         out_base.to_str().unwrap_or_default(),
     ]

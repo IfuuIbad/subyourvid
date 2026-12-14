@@ -92,8 +92,15 @@ async fn put_styled_document_roundtrips_cue_and_base_styles(app: Application) ->
 
     app.put(&url).json(document.clone()).await.assert_ok();
 
+    // baseStyle's scale/rotation/opacity are always-present (non-Option) fields on
+    // TextStyle, so the roundtrip adds their defaults even though the PUT omitted them.
+    let mut expected = document.clone();
+    expected["baseStyle"]["scale"] = json!(1.0);
+    expected["baseStyle"]["rotation"] = json!(0.0);
+    expected["baseStyle"]["opacity"] = json!(1.0);
+
     let stored = app.get(&url).await.assert_ok().json();
-    assert_eq!(stored, document);
+    assert_eq!(stored, expected);
     Ok(())
 }
 

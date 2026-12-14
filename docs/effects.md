@@ -2,9 +2,10 @@
 
 Per-cue visual effects (`Effect` in `src/support/subtitle/style.rs`, mirrored by
 `lib/style.ts`). Fade in/out and glow combine freely with everything; the
-animated effects (shake, pop, wobble, karaoke, blink) allow **one per cue** —
-`ass.rs` renders the first and the style panel enforces single selection.
-Richer combos come from preset color/outline pairing, not stacked effects.
+animated effects (shake, pop, wobble, karaoke, blink, word bounce, word glow)
+allow **one per cue** — `ass.rs` renders the first and the style panel enforces
+single selection. Richer combos come from preset color/outline pairing, not
+stacked effects — see [Word-level presets](#word-level-presets).
 
 For how a cue *appears and disappears*, see [Cue transitions](#cue-transitions)
 below — effects describe the cue while it is on screen, transitions describe
@@ -22,6 +23,66 @@ its entrance and exit.
 | Wobble  | `{"type":"wobble"}`                 | —               | `\frz0` + chained `\t` ramps to `±\frz4` every 5 frames               | rotation ramps between ±4°                       |
 | Karaoke | `{"type":"karaoke"}`                | —               | `{\kf<n>}` before each word, char-weighted durations                  | word fill sweep, un-sung words at half alpha      |
 | Blink   | `{"type":"blink"}`                  | —               | `\alpha&H00&` + `\t(t,t,\alpha&HFF&)` jumps every 15 frames           | alpha 0/1 steps, visible first                    |
+| Word bounce | `{"type":"wordBounce"}`         | —               | per-word `{\fscx60\fscy60\t(...)\t(...)}word`, char-weighted boundaries (ms) | scale 60% → 108% → 100% per word |
+| Word glow   | `{"type":"wordGlow"}`           | —               | per-word `{\blur0\t(...)\t(...)}word`, char-weighted boundaries (ms)  | blur 0 → 3 → 0 per word                          |
+
+Word bounce and word glow reuse the same char-weighted boundary math as
+karaoke (`karaoke_boundaries`/`karaokeBoundaries`), just in milliseconds
+instead of centiseconds, and each word's own override block only affects that
+word's glyphs (proven by karaoke's `\kf` and typewriter's per-word `\alpha` —
+see the libass quirks section). This keeps both effects to **one Dialogue
+event per cue**, the cheap option noted below, instead of one event per word.
+
+A per-word **position** bounce (the word itself moving, not just scaling)
+would need one chained Dialogue event per word instead — `\pos` cannot vary
+inline within a single line, so each word would need its own event, the same
+workaround shake uses per time-segment, generalized to per-word. That
+multiplies event count by word count per cue; word bounce ships as the
+scale-only variant instead because it already sells the effect within the
+cheap, one-event-per-cue budget (see the render benchmark note below).
+
+### Word-level presets
+
+Three builtin presets in `builtin_presets()` demo one word-level primitive
+each, matching the showcase mockup (`docs/qa/design/effects-showcase.html`,
+local-only, not committed): **MrBeast** (word bounce, bold white-on-black),
+**Karaoke Pop** (the existing karaoke fill, paired with a quick fade-in),
+**Neon Glow** (word glow, blue). The showcase's CSS mockup layers bounce *and*
+color-highlight together for a few of these; the real engine keeps the
+one-motion-per-cue rule, so each preset ships with the single primitive that
+best sells its look rather than stacking two.
+
+### AE-style static transform
+
+`TextStyle`/`CueStyle` carry a static per-cue `scale`/`rotation`/`opacity`
+(1.0/0°/1.0 by default — old documents deserialize unchanged). They render as:
+
+- `scale` → a baseline `\fscx`/`\fscy` percentage. Any animated scale effect
+  (pop, zoom-pop, word bounce) multiplies its own peak/rest values by `scale`
+  instead of assuming 100%, so the resting state after the animation matches.
+- `rotation` → a baseline `\frz` degrees. Wobble oscillates around it instead
+  of around 0.
+- `opacity` → composes with fade/shake alpha multiplicatively (capping the
+  visible plateau below full opacity instead of fading to it), or a static
+  `\alpha` tag when nothing else drives alpha. Blink drives `\alpha` on its
+  own and ignores the static opacity (both would fight over the same tag).
+
+See `scale_pct`/`opacity_alpha_tags` in `ass.rs` for the exact composition.
+
+### Render benchmark
+
+`ass::render` runs once per export — it writes the whole `.ass` file before
+ffmpeg/libass burn it in frame-by-frame (see `export_video.rs`) — so its cost
+is text generation, not video encoding. A relative "10% slower" comparison is
+misleading at this scale: the plain-text baseline is already near the timer's
+noise floor, so a few extra override tags per word reads as "hundreds of
+percent slower" while being irrelevant next to a multi-second ffmpeg encode.
+The guard test (`render_budget_guard_word_effects_stay_under_one_frame` in
+`ass.rs`, `#[ignore]`d — run with `cargo test --release -- --ignored
+render_budget_guard --nocapture`) asserts an absolute ceiling instead: a
+100-cue document with word bounce *and* a scale/rotation/opacity transform on
+every cue renders in under one frame (16ms at 60fps). Measured locally
+(release build): ~0.9ms — about 17x headroom under that ceiling.
 
 ## Timing rules (NTSC-safe)
 

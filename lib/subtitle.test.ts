@@ -354,6 +354,9 @@ describe('cue op parity with SubtitleDocument mutators', () => {
                 effects: [{ type: 'glow' as const, strength: 1.5 }],
                 inTransition: { kind: 'fade' as const, durationFrames: 5 },
                 outTransition: { kind: 'none' as const, durationFrames: 5 },
+                scale: 1,
+                rotation: 0,
+                opacity: 1,
             },
             cues: [
                 {

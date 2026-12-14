@@ -57,6 +57,21 @@ export const id: typeof en = {
     'speakers.limitAdd': 'Dokumen maksimal 8 pembicara',
     'speakers.limitRemove': 'Dokumen minimal 2 pembicara',
 
+    // Avatar (overlay gaya vtuber) per pembicara
+    'speakers.avatar.title': 'Avatar',
+    'speakers.avatar.mode': 'Tampil di video',
+    'speakers.avatar.mode.subtitle': 'Subtitle saja',
+    'speakers.avatar.mode.name': 'Label nama',
+    'speakers.avatar.mode.avatar': 'Avatar',
+    'speakers.avatar.upload': 'Unggah gambar',
+    'speakers.avatar.remove': 'Hapus gambar',
+    'speakers.avatar.uploadFailed': 'Gagal mengunggah gambar avatar.',
+    'speakers.avatar.removeFailed': 'Gagal menghapus gambar avatar.',
+    'speakers.avatar.size': 'Ukuran',
+    'speakers.avatar.x': 'X',
+    'speakers.avatar.y': 'Y',
+    'speakers.avatar.reset': 'Reset posisi',
+
     // Cara deteksi pembicara (manual vs otomatis)
     'speakers.detect.title': 'Cara deteksi',
     'speakers.detect.hint':
@@ -208,6 +223,12 @@ export const id: typeof en = {
     'preset.blink.desc': 'Teks putih yang berkedip',
     'preset.fade': 'Pudar',
     'preset.fade.desc': 'Teks putih yang memudar masuk dan keluar',
+    'preset.mrbeast': 'MrBeast',
+    'preset.mrbeast.desc': 'Teks tebal putih dengan garis tepi tebal dan pop-in per kata',
+    'preset.karaoke-pop': 'Karaoke Pop',
+    'preset.karaoke-pop.desc': 'Sapuan karaoke klasik dengan pudar masuk lembut',
+    'preset.neon-glow': 'Neon Glow',
+    'preset.neon-glow.desc': 'Teks biru dengan kilau berdenyut per kata',
     'properties.font': 'Font',
     'properties.size': 'Ukuran (px)',
     'properties.outline': 'Lebar garis tepi',
@@ -233,6 +254,10 @@ export const id: typeof en = {
     'properties.position.x': 'X (%)',
     'properties.position.y': 'Y (%)',
     'properties.position.reset': 'Reset ke perataan',
+    'properties.transform.scale': 'Skala (%)',
+    'properties.transform.rotation': 'Rotasi (deg)',
+    'properties.transform.opacity': 'Opasitas (%)',
+    'properties.transform.reset': 'Reset transformasi',
     'properties.effects': 'Efek',
     'properties.effect.fadeIn': 'Memudar masuk',
     'properties.effect.fadeOut': 'Memudar keluar',
@@ -244,6 +269,8 @@ export const id: typeof en = {
     'properties.effect.wobble': 'Goyang',
     'properties.effect.karaoke': 'Karaoke',
     'properties.effect.blink': 'Kedip',
+    'properties.effect.wordBounce': 'Pantul per kata',
+    'properties.effect.wordGlow': 'Kilau per kata',
     'properties.effect.intensity': 'Intensitas',
 
     // Cue transitions (entrance / exit)
