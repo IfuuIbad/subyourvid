@@ -936,12 +936,12 @@ function EditorShell({ project }: { project: Project }) {
             <Head title={project.name} />
 
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
-                <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
+                <header className="flex items-center justify-between border-b border-subtle bg-panel px-4 py-2.5">
                     <div className="flex items-center gap-3">
                         <Link href="/dashboard" data-tour="project-home" className="text-xs text-muted hover:text-ink">
                             {t('editor.back')}
                         </Link>
-                        <h1 className="text-sm font-medium">{project.name}</h1>
+                        <h1 className="text-sm font-semibold">{project.name}</h1>
                         <SaveStatus state={saveState} onRetry={retrySave} />
                         <span className="text-xs text-muted">
                             {project.width}×{project.height} · {formatFps(fps)} ·{' '}

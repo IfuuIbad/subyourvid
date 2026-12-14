@@ -466,11 +466,11 @@ export function TimelinePanel(props: Props) {
     const gridStyle: CSSProperties =
         frameGrid && pxPerFrame >= 5
             ? {
-                  backgroundImage: `repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px ${pxPerFrame}px)`,
+                  backgroundImage: `repeating-linear-gradient(to right, var(--border-subtle) 0 1px, transparent 1px ${pxPerFrame}px)`,
               }
             : {};
     const minorTicksStyle: CSSProperties = {
-        backgroundImage: `repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px ${Math.max(4, (tickInterval * pxPerSecond) / 5)}px)`,
+        backgroundImage: `repeating-linear-gradient(to right, var(--border-subtle) 0 1px, transparent 1px ${Math.max(4, (tickInterval * pxPerSecond) / 5)}px)`,
     };
     const areaCursor = tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'zoom' ? 'cursor-zoom-in' : '';
     const menuCueId = menu?.cueId ?? null;
@@ -481,15 +481,15 @@ export function TimelinePanel(props: Props) {
             style={style}
             onContextMenu={(event) => event.preventDefault()}
         >
-            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('timeline.title')}</h2>
                 <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
             </header>
 
             <div className="flex min-h-0 flex-1 overflow-hidden">
-                <div className="flex w-24 shrink-0 flex-col border-r border-line">
-                    <div className="h-6 border-b border-line" />
-                    <div className="flex h-14 items-center border-b border-line px-2">
+                <div className="flex w-24 shrink-0 flex-col border-r border-subtle">
+                    <div className="h-6 border-b border-subtle" />
+                    <div className="flex h-14 items-center border-b border-subtle px-2">
                         <span className="text-[10px] tracking-wide text-muted uppercase">
                             {t('timeline.track.video')}
                         </span>
@@ -509,7 +509,7 @@ export function TimelinePanel(props: Props) {
                             <div
                                 key={row.key}
                                 data-speaker-row={row.key}
-                                className="flex h-20 items-center gap-1 border-b border-line px-2"
+                                className="flex h-20 items-center gap-1 border-b border-subtle px-2"
                             >
                                 {row.color && (
                                     <span
@@ -551,14 +551,14 @@ export function TimelinePanel(props: Props) {
                     >
                         <div className="relative select-none" style={{ width: duration * pxPerSecond }}>
                             <div
-                                className="relative h-6 border-b border-line"
+                                className="relative h-6 border-b border-subtle"
                                 style={minorTicksStyle}
                                 onPointerDown={startSeek}
                             >
                                 {ticks.map((tick) => (
                                     <div
                                         key={tick}
-                                        className="absolute top-0 h-full border-l border-line pl-1 text-[10px] text-muted"
+                                        className="absolute top-0 h-full border-l border-subtle pl-1 font-mono text-[10px] text-ruler"
                                         style={{ left: tick * pxPerSecond }}
                                     >
                                         {formatTimeShort(tick)}
@@ -566,7 +566,7 @@ export function TimelinePanel(props: Props) {
                                 ))}
                             </div>
 
-                            <div className="relative h-14 border-b border-line" style={gridStyle}>
+                            <div className="relative h-14 border-b border-subtle" style={gridStyle}>
                                 {segments.map((segment, index) => {
                                     const selected = selection?.kind === 'segment' && selection.id === segment.id;
                                     const segmentDuration = segment.sourceOut - segment.sourceIn;
@@ -657,7 +657,7 @@ export function TimelinePanel(props: Props) {
                                             if (el) rowTrackRefs.current.set(row.speakerId, el);
                                             else rowTrackRefs.current.delete(row.speakerId);
                                         }}
-                                        className={`relative h-20 border-b border-line ${dropActive ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}
+                                        className={`relative h-20 border-b border-subtle ${dropActive ? 'bg-accent/10 ring-1 ring-inset ring-accent' : ''}`}
                                         style={gridStyle}
                                     >
                                         {(() => {
@@ -765,7 +765,7 @@ export function TimelinePanel(props: Props) {
                 </div>
             </div>
 
-            <footer className="flex items-center gap-3 border-t border-line px-3 py-1.5">
+            <footer className="flex items-center gap-3 border-t border-subtle px-3 py-1.5">
                 <span className="text-lg font-medium tabular-nums text-ink">{timecode(fps, playheadFrame)}</span>
                 <div className="flex items-center gap-1.5">
                     <label className="flex items-center gap-1 text-[10px] text-muted">

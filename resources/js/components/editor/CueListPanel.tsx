@@ -111,7 +111,7 @@ export function CueListPanel({
             style={style}
             onContextMenu={(event) => event.preventDefault()}
         >
-            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('cues.title')}</h2>
                 <span className="flex items-center gap-2 text-xs text-muted">
                     {saveState === 'error' ? (
@@ -147,7 +147,7 @@ export function CueListPanel({
                                 onSelect(cue.id);
                                 setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
                             }}
-                            className={`relative border-b border-line ${selectedRow ? 'bg-accent/10' : active ? 'bg-accent/5' : ''}`}
+                            className={`relative border-b border-subtle ${selectedRow ? 'bg-accent-subtle' : active ? 'bg-accent/5' : ''}`}
                         >
                             {active && <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent" />}
                             {/* Badge layer sits outside the row button (buttons can't nest); the override badge clears on click. */}
@@ -201,7 +201,7 @@ export function CueListPanel({
                                             }
                                         }}
                                         onBlur={() => setEditingId(null)}
-                                        className="min-w-0 flex-1 rounded-sm border border-accent bg-surface px-2 py-1 text-sm text-ink"
+                                        className="min-w-0 flex-1 rounded-sm border border-accent bg-surface-2 px-2 py-1 text-sm text-ink"
                                     />
                                 </div>
                             ) : (
@@ -262,7 +262,7 @@ export function CueListPanel({
                 })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 border-t border-line px-2 py-2">
+            <div className="flex flex-wrap items-center gap-1 border-t border-subtle px-2 py-2">
                 <button type="button" onClick={onAdd} className={btnPrimary}>
                     {t('cues.add')}
                 </button>
