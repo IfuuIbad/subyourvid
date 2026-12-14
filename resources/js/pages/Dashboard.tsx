@@ -59,8 +59,8 @@ function UploadDropzone() {
         <div className="space-y-2">
             <label
                 data-tour="dropzone"
-                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-6 py-10 text-center transition-colors ${
-                    dragging ? 'border-accent bg-accent/5' : 'border-line hover:border-muted'
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed bg-surface-2 px-6 py-10 text-center transition-colors ${
+                    dragging ? 'border-accent bg-accent-subtle' : 'border-line hover:border-strong'
                 }`}
                 onDragOver={(event) => {
                     event.preventDefault();
@@ -106,11 +106,7 @@ function UploadDropzone() {
                     <p className="text-xs font-medium text-red-500">{t('dashboard.uploadError')}</p>
                     <p className="text-xs text-muted">{t(failureKey(failStatus))}</p>
                     {lastFileRef.current && (
-                        <button
-                            type="button"
-                            onClick={() => upload(lastFileRef.current!)}
-                            className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
-                        >
+                        <button type="button" onClick={() => upload(lastFileRef.current!)} className={btnSecondary}>
                             {t('dashboard.uploadRetry')}
                         </button>
                     )}
@@ -221,8 +217,8 @@ export default function Dashboard() {
             <Head title={t('dashboard.title')} />
 
             <div className="min-h-screen bg-surface text-ink">
-                <header className="flex items-center justify-between border-b border-line bg-panel px-6 py-3">
-                    <Link href="/" className="text-sm font-medium hover:text-accent">
+                <header className="flex items-center justify-between border-b border-subtle bg-panel px-6 py-3">
+                    <Link href="/" className="text-sm font-medium hover:text-accent-text">
                         SubYourVid
                     </Link>
                     <div className="flex items-center gap-2">
@@ -232,9 +228,9 @@ export default function Dashboard() {
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+                <main className="mx-auto max-w-5xl space-y-8 px-6 py-8">
                     <div className="flex items-baseline justify-between">
-                        <h1 className="text-xl font-medium">{t('dashboard.title')}</h1>
+                        <h1 className="text-xl font-semibold">{t('dashboard.title')}</h1>
                         <p className="text-xs text-muted">
                             {loadState === 'loading'
                                 ? t('dashboard.loading')
@@ -263,7 +259,7 @@ export default function Dashboard() {
                             <button
                                 type="button"
                                 onClick={() => setReloadTick((tick) => tick + 1)}
-                                className="rounded-sm border border-accent px-2 py-1 text-xs text-accent hover:bg-accent/10"
+                                className={btnSecondary}
                             >
                                 {t('error.retry')}
                             </button>
@@ -289,15 +285,17 @@ export default function Dashboard() {
                     )}
 
                     {loadState === 'ready' && projects.length > 0 && (
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             {projects.map((project) => (
                                 <Link
                                     key={project.id}
                                     href={`/editor?project=${project.id}`}
-                                    className="group rounded-md border border-line bg-panel p-4 hover:border-accent"
+                                    className="group rounded-md border border-line bg-panel p-4 hover:border-strong"
                                 >
                                     <ProjectThumbnail project={project} />
-                                    <h2 className="mt-3 text-sm font-medium group-hover:text-accent">{project.name}</h2>
+                                    <h2 className="mt-3 text-sm font-medium group-hover:text-accent-text">
+                                        {project.name}
+                                    </h2>
                                     <p className="mt-2 text-xs text-muted">
                                         {formatTimeShort(toSeconds(project.fps, project.durationFrames))} ·{' '}
                                         {project.width}×{project.height}

@@ -350,7 +350,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
 
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
-            <header className="flex items-center justify-between border-b border-line px-3 py-2">
+            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('preview.title')}</h2>
                 <span className="text-xs text-muted">{project.name}</span>
             </header>
@@ -381,7 +381,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 </div>
             </div>
 
-            <div className="flex items-center gap-2 border-t border-line px-3 py-2">
+            <div className="flex items-center gap-2 border-t border-subtle px-3 py-2">
                 <button type="button" onClick={togglePlay} className={btnPrimary}>
                     <span aria-hidden>{playing ? '⏸' : '▶'}</span>
                     {playing ? t('preview.pause') : t('preview.play')}
@@ -413,7 +413,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                             if (event.key === 'Enter') commitFrameInput();
                         }}
                         onBlur={commitFrameInput}
-                        className="w-20 rounded-sm border border-line bg-surface px-2 py-1 text-xs tabular-nums text-ink"
+                        className="w-20 rounded-sm border border-line bg-surface-2 px-2 py-1 text-xs tabular-nums text-ink"
                     />
                 </label>
                 <span className="text-xs tabular-nums text-muted">
@@ -650,8 +650,8 @@ function drawDragOverlay(
     height: number,
 ) {
     const computed = getComputedStyle(canvas);
-    const accent = computed.getPropertyValue('--accent').trim() || '#2f6feb';
-    const line = computed.getPropertyValue('--line').trim() || '#8a919a';
+    const accent = computed.getPropertyValue('--sy-accent').trim() || '#2f6feb';
+    const line = computed.getPropertyValue('--sy-border').trim() || '#8a919a';
     const margin = 0.05; // SAFE_AREA_MARGIN, kept local so it reads as a literal frame fraction here
     const snapped = (value: number) => SNAP_TARGETS.some((target) => Math.abs(value - target) < 1e-6);
 
