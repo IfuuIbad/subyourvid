@@ -19,6 +19,12 @@ noisy/overlapping speech, >1 min audio.
    `Diarize` job on first 'Otomatis' run; `DIARIZATION_MODEL_URL` overrides).
    Note: the README documents input name `input`, the file's actual name
    differs — the code feeds the tensor positionally.
+   Every session derives from ONE process-wide environment
+   (`services::onnx::environment()`): ONNX Runtime allows a single environment
+   per process and `ort` rejects a second `ort::init().build()`, so a per-run
+   environment would fail every diarization after the first in the long-lived
+   queue worker (card t_df12c2b1). The transcribe pipeline's silero VAD is not
+   an onnx user — it runs inside the `whisper-cli` subprocess.
 5. Average-linkage agglomerative clustering on cosine similarity, merge while
    best pair ≥ threshold (default 0.3).
 6. Labels → segments; a label change splits at the midpoint of the two window
