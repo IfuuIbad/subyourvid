@@ -34,7 +34,25 @@ npm run check                               # lint/format frontend
 npm run types:check                         # typecheck frontend
 npm run build                               # pastikan build frontend sukses
 npm run e2e                                 # end-to-end, kalau menyentuh UI/flow utama
+npm run make:portable && npm run test:regression   # WAJIB sebelum push/release (lihat di bawah)
 ```
+
+### Regression gate — WAJIB sebelum push/release
+
+`npm run test:regression` (`scripts/e2e/regression.mjs`) menjalankan fitur-fitur lama lewat
+**packaged build** (`npm run make:portable` dulu), di install dir + data dir yang fresh, di port
+terisolasi (`:8012`) — tidak mengganggu `npm run dev` yang sedang jalan di `:8000`. Ini ada karena
+beta.2 berulang kali merilis regresi di fitur lama (halaman blank dari build dev yang basi,
+diarization macet di 99%, posisi subtitle/avatar yang salah terbakar di export) yang lolos karena
+tidak ada yang memverifikasinya ulang sebelum rilis.
+
+Cakupan saat ini (Phase 1 — core flow, wajib hijau sebelum rilis): upload → auto-transcribe →
+auto-diarize (VAD+diarize dalam satu job, dengan batas waktu — ini kelas bug yang sama dengan
+macet-di-99%) → drag posisi subtitle → avatar mode (name + avatar) → reload tetap tersimpan →
+export LANDSCAPE + SHORTS → bukti piksel bahwa subtitle dan avatar benar-benar terbakar di posisi
+yang di-drag. Manager menjalankan gate ini; rilis diblokir tanpanya. Hasil: `docs/qa/regression-report.md`.
+Pasangan fitur berisiko yang sudah diketahui (dan tes mana yang mengecek tiap pasangan) ada di
+`docs/pairwise-interactions.md` — tambahkan baris baru di sana setiap kali menemukan pasangan baru.
 
 Standar verifikasi — poin yang sudah pernah menjebak kita:
 
