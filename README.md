@@ -97,7 +97,7 @@ Bisa — pilih `tiny` / `base` / `small` / `medium` / `large-v3` sesuai kecepata
 Belum ada paket siap-pakai untuk itu. Panduan developer ada di [docs/development.md](docs/development.md).
 
 **Butuh GPU?**
-Enggak. GPU itu opsional — kalau ada dan whisper-cli-nya mendukung Vulkan, transkripsi otomatis lebih cepat pakai GPU; tanpa GPU, CPU tetap jalan normal. Dialog transkripsi (bagian "Lanjutan") menunjukkan perangkat yang bakal dipakai, dan kamu bisa pindah ke CPU secara manual kapan saja.
+Enggak. GPU itu opsional — kalau ada dan whisper-cli-nya mendukung Vulkan, transkripsi otomatis lebih cepat pakai GPU; tanpa GPU, CPU tetap jalan normal. Kalau komputer kamu gak punya driver dengan dukungan Vulkan sama sekali, SubYourVid otomatis pindah ke CPU sendiri dan kasih tahu lewat notifikasi di dialog transkripsi — bukan error atau macet. Dialog transkripsi (bagian "Lanjutan") menunjukkan perangkat yang bakal dipakai, dan kamu bisa pindah ke CPU secara manual kapan saja.
 
 ## Lisensi
 
@@ -113,7 +113,7 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
 
 - **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal needed.
 - **Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and [docs/development.md](docs/development.md) for developer setup ([architecture.md](docs/architecture.md) / [structure.md](docs/structure.md) / [api.md](docs/api.md) for deeper reference).
-- **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
+- **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. If a machine has no Vulkan-capable driver at all, SubYourVid falls back to CPU on its own and shows a notice in the transcribe dialog instead of failing. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
 - **Exports land directly in `Videos\SubYourVid`** (editable in the Export dialog) — no download step; "Open folder" jumps straight to the file in Explorer.
 
   | Model | RAM/VRAM while transcribing | Notes |

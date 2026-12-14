@@ -455,6 +455,8 @@ export const en = {
     'transcribe.device.detecting': 'Detecting device…',
     'transcribe.device.resourceNote':
         'GPU uses roughly the same VRAM as the RAM figures above. 8GB of VRAM (e.g. an RX 6600 XT) comfortably covers small–medium.',
+    'transcribe.device.gpuFallbackNotice':
+        'GPU acceleration isn’t available on this machine, so this ran on CPU instead.',
 
     // Template packs (docs/templates.md)
     'template.title': 'Templates',

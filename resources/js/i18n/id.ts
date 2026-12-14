@@ -458,6 +458,8 @@ export const id: typeof en = {
     'transcribe.device.detecting': 'Mendeteksi perangkat…',
     'transcribe.device.resourceNote':
         'GPU pakai VRAM setara RAM di tabel model. VRAM 8GB (mis. RX 6600 XT) aman untuk model small–medium.',
+    'transcribe.device.gpuFallbackNotice':
+        'Akselerasi GPU tidak tersedia di perangkat ini, jadi transkrip ini berjalan di CPU.',
 
     // Template packs (docs/templates.md)
     'template.title': 'Template',

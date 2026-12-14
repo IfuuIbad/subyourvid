@@ -100,6 +100,9 @@ export interface TranscribeStatus {
     audioDurationSecs?: number;
     /** Wall-clock run start (epoch ms), so elapsed time survives a reload. */
     startedAtMs?: number;
+    /** True when GPU was requested but this run fell back to CPU because the
+     * Vulkan loader isn't on this machine; absent on older status files. */
+    gpuFallback?: boolean;
 }
 
 export type Phase = 'pick' | 'starting' | 'queued' | 'running' | 'review' | 'detecting' | 'failed' | 'missing-model';

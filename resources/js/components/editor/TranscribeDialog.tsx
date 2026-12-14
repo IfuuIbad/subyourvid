@@ -671,6 +671,9 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                             />
                         </div>
                         {frozen && <p className="text-[10px] text-muted">{t('transcribe.frozenNotice')}</p>}
+                        {status?.gpuFallback && (
+                            <p className="text-[10px] text-muted">{t('transcribe.device.gpuFallbackNotice')}</p>
+                        )}
                     </div>
                 )}
 

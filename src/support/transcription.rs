@@ -46,6 +46,10 @@ pub struct TranscriptionStatus {
     // wall-clock run start, so a reload can still compute elapsed time
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_ms: Option<u64>,
+    // true when GPU was requested but this run fell back to CPU because the
+    // Vulkan loader isn't on this machine; absent (false) for older status files
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gpu_fallback: bool,
 }
 
 impl TranscriptionStatus {
@@ -64,6 +68,7 @@ impl TranscriptionStatus {
             error: None,
             audio_duration_secs: None,
             started_at_ms: None,
+            gpu_fallback: false,
         }
     }
 
@@ -83,6 +88,7 @@ impl TranscriptionStatus {
             error: None,
             audio_duration_secs: None,
             started_at_ms: None,
+            gpu_fallback: false,
         }
     }
 
@@ -96,6 +102,7 @@ impl TranscriptionStatus {
             error: Some(error.into()),
             audio_duration_secs: None,
             started_at_ms: None,
+            gpu_fallback: false,
         }
     }
 
@@ -104,6 +111,13 @@ impl TranscriptionStatus {
     pub fn with_timing(mut self, audio_duration_secs: Option<f64>, started_at_ms: u64) -> TranscriptionStatus {
         self.audio_duration_secs = audio_duration_secs;
         self.started_at_ms = Some(started_at_ms);
+        self
+    }
+
+    /// Marks that this run fell back to CPU because the Vulkan loader wasn't
+    /// on this machine, so the UI can tell the user instead of staying silent.
+    pub fn with_gpu_fallback(mut self, gpu_fallback: bool) -> TranscriptionStatus {
+        self.gpu_fallback = gpu_fallback;
         self
     }
 }
