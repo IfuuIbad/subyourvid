@@ -35,10 +35,11 @@ pub struct Transcribe {
 impl Transcribe {
     pub async fn handle(self, config: Section<Whisper>) -> laravel::Result<()> {
         match run(&self.project, self.model, self.language, &config).await {
-            Ok(()) => {
+            Ok(gpu_fallback) => {
                 transcription::save(
                     self.project.id,
-                    &TranscriptionStatus::at(TranscriptionState::Done, 100, self.model, self.language),
+                    &TranscriptionStatus::at(TranscriptionState::Done, 100, self.model, self.language)
+                        .with_gpu_fallback(gpu_fallback),
                 )
                 .await
             }
@@ -70,7 +71,9 @@ async fn run(
     model: WhisperModel,
     language: WhisperLanguage,
     config: &Whisper,
-) -> laravel::Result<()> {
+) -> laravel::Result<bool> {
+    let requested_device = project.device();
+    let device = whisper::effective_device(requested_device);
     let timing = RunTiming {
         audio_duration_secs: transcription::audio_duration_secs(
             project.duration_frames,
@@ -78,6 +81,7 @@ async fn run(
             project.fps_den,
         ),
         started_at_ms: transcription::now_ms(),
+        gpu_fallback: requested_device != device,
     };
     save_phase(project.id, model, language, TranscriptionPhase::Extracting, 0, &timing).await?;
     let fps = Fps::new(
@@ -88,7 +92,6 @@ async fn run(
     let work_dir = Path::new("storage/app/projects").join(project.id.to_string());
     let wav = work_dir.join("audio.wav");
     let noise = project.noise_settings();
-    let device = project.device();
     whisper::extract_wav(Path::new(&project.video_path), &wav, noise.denoise).await?;
     // VAD needs the small silero model; fetch it inline when missing (2 MB, fast).
     if noise.vad_enabled {
@@ -126,7 +129,7 @@ async fn run(
     let mut project = project.clone();
     let subtitle_doc_path = subtitle_path(project.id);
     update!(project { subtitle_doc_path }).await?;
-    Ok(())
+    Ok(timing.gpu_fallback)
 }
 
 /// Persists live inference percent, throttled to a write per second or per 2%
@@ -171,6 +174,7 @@ fn worth_writing(since_last: Duration, delta: i32) -> bool {
 struct RunTiming {
     audio_duration_secs: Option<f64>,
     started_at_ms: u64,
+    gpu_fallback: bool,
 }
 
 async fn save_phase(
@@ -184,7 +188,8 @@ async fn save_phase(
     transcription::save(
         project_id,
         &TranscriptionStatus::running(phase, progress, model, language)
-            .with_timing(timing.audio_duration_secs, timing.started_at_ms),
+            .with_timing(timing.audio_duration_secs, timing.started_at_ms)
+            .with_gpu_fallback(timing.gpu_fallback),
     )
     .await
 }

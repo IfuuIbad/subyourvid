@@ -54,6 +54,21 @@ export const en = {
     'speakers.limitAdd': 'A document can hold at most 8 speakers',
     'speakers.limitRemove': 'A document needs at least 2 speakers',
 
+    // Avatar (vtuber-style overlay) per speaker
+    'speakers.avatar.title': 'Avatar',
+    'speakers.avatar.mode': 'Show in video',
+    'speakers.avatar.mode.subtitle': 'Subtitles only',
+    'speakers.avatar.mode.name': 'Name tag',
+    'speakers.avatar.mode.avatar': 'Avatar',
+    'speakers.avatar.upload': 'Upload image',
+    'speakers.avatar.remove': 'Remove image',
+    'speakers.avatar.uploadFailed': 'Could not upload the avatar image.',
+    'speakers.avatar.removeFailed': 'Could not remove the avatar image.',
+    'speakers.avatar.size': 'Size',
+    'speakers.avatar.x': 'X',
+    'speakers.avatar.y': 'Y',
+    'speakers.avatar.reset': 'Reset position',
+
     // Speaker detection mode (manual vs automatic)
     'speakers.detect.title': 'Detection mode',
     'speakers.detect.hint':
@@ -205,6 +220,12 @@ export const en = {
     'preset.blink.desc': 'White text that blinks on and off',
     'preset.fade': 'Fade',
     'preset.fade.desc': 'White text that fades in and out',
+    'preset.mrbeast': 'MrBeast',
+    'preset.mrbeast.desc': 'Bold white caption with a heavy outline and per-word pop-in',
+    'preset.karaoke-pop': 'Karaoke Pop',
+    'preset.karaoke-pop.desc': 'Classic karaoke sweep with a soft fade-in',
+    'preset.neon-glow': 'Neon Glow',
+    'preset.neon-glow.desc': 'Blue text with a per-word glow pulse',
     'properties.font': 'Font',
     'properties.size': 'Size (px)',
     'properties.outline': 'Outline width',
@@ -230,6 +251,10 @@ export const en = {
     'properties.position.x': 'X (%)',
     'properties.position.y': 'Y (%)',
     'properties.position.reset': 'Reset to alignment',
+    'properties.transform.scale': 'Scale (%)',
+    'properties.transform.rotation': 'Rotation (deg)',
+    'properties.transform.opacity': 'Opacity (%)',
+    'properties.transform.reset': 'Reset transform',
     'properties.effects': 'Effects',
     'properties.effect.fadeIn': 'Fade in',
     'properties.effect.fadeOut': 'Fade out',
@@ -241,6 +266,8 @@ export const en = {
     'properties.effect.wobble': 'Wobble',
     'properties.effect.karaoke': 'Karaoke',
     'properties.effect.blink': 'Blink',
+    'properties.effect.wordBounce': 'Word bounce',
+    'properties.effect.wordGlow': 'Word glow',
     'properties.effect.intensity': 'Intensity',
 
     // Cue transitions (entrance / exit)
@@ -428,6 +455,8 @@ export const en = {
     'transcribe.device.detecting': 'Detecting device…',
     'transcribe.device.resourceNote':
         'GPU uses roughly the same VRAM as the RAM figures above. 8GB of VRAM (e.g. an RX 6600 XT) comfortably covers small–medium.',
+    'transcribe.device.gpuFallbackNotice':
+        'GPU acceleration isn’t available on this machine, so this ran on CPU instead.',
 
     // Template packs (docs/templates.md)
     'template.title': 'Templates',

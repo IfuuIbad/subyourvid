@@ -451,7 +451,29 @@ function EditorShell({ project }: { project: Project }) {
         applyCueOp('set cue position', (draft) => setStyle(draft, cueId, { ...cueStyles[cueId], position }));
     };
 
+    // Corner-handle resize commit: same scope routing as handleSetPosition.
+    const handleSetScale = (cueId: number, scale: number) => {
+        if (styleScope === 'speaker') {
+            if (styleSpeakerId === null) return;
+            const speaker = (docRef.current.speakers ?? []).find((candidate) => candidate.id === styleSpeakerId);
+            if (speaker) handleSpeakerThemeChange({ ...speaker.theme, scale });
+            return;
+        }
+        if (styleScope === 'base') {
+            applyOp('set scale', { ...docRef.current, baseStyle: { ...docRef.current.baseStyle, scale } });
+            return;
+        }
+        applyCueOp('set cue scale', (draft) => setStyle(draft, cueId, { ...cueStyles[cueId], scale }));
+    };
+
     const handleSpeakersChange = (speakers: Speaker[]) => applyOp('update speakers', { ...docRef.current, speakers });
+
+    const handleAvatarPositionCommit = (speakerId: number, position: Position) => {
+        const speakers = (docRef.current.speakers ?? []).map((speaker) =>
+            speaker.id === speakerId ? { ...speaker, avatarPosition: position } : speaker,
+        );
+        applyOp('set avatar position', { ...docRef.current, speakers });
+    };
 
     const handleAssignCue = (speakerId: number | undefined) => {
         if (selectedCueId !== null) handleSetSpeaker(selectedCueId, speakerId);
@@ -936,12 +958,12 @@ function EditorShell({ project }: { project: Project }) {
             <Head title={project.name} />
 
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
-                <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
+                <header className="flex items-center justify-between border-b border-subtle bg-panel px-4 py-2.5">
                     <div className="flex items-center gap-3">
                         <Link href="/dashboard" data-tour="project-home" className="text-xs text-muted hover:text-ink">
                             {t('editor.back')}
                         </Link>
-                        <h1 className="text-sm font-medium">{project.name}</h1>
+                        <h1 className="text-sm font-semibold">{project.name}</h1>
                         <SaveStatus state={saveState} onRetry={retrySave} />
                         <span className="text-xs text-muted">
                             {project.width}×{project.height} · {formatFps(fps)} ·{' '}
@@ -1060,6 +1082,9 @@ function EditorShell({ project }: { project: Project }) {
                             speakers={doc.speakers}
                             onCueSelect={selectCue}
                             onCuePositionCommit={handleSetPosition}
+                            selectedCueId={selectedCueId ?? undefined}
+                            onCueScaleCommit={handleSetScale}
+                            onAvatarPositionCommit={handleAvatarPositionCommit}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
                         />
@@ -1164,6 +1189,7 @@ function EditorShell({ project }: { project: Project }) {
             )}
             {showSpeakers && (
                 <SpeakersDialog
+                    projectId={project.id}
                     speakers={doc.speakers ?? defaultSpeakers()}
                     onChange={handleSpeakersChange}
                     onAssignCue={handleAssignCue}

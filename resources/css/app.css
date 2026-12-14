@@ -10,45 +10,110 @@
 
 @theme {
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+        'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Noto Color Emoji';
+    --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 
+/* Tailwind-facing aliases. Values always come from the --sy-* tokens below
+   (docs/DESIGN.md v1.0) — never hardcode a color here. */
 @theme inline {
     --color-surface: var(--surface);
+    --color-surface-2: var(--surface-2);
     --color-panel: var(--panel);
     --color-line: var(--line);
+    --color-subtle: var(--border-subtle);
+    --color-strong: var(--border-strong);
     --color-ink: var(--ink);
     --color-muted: var(--muted);
     --color-accent: var(--accent);
+    --color-accent-hover: var(--accent-hover);
+    --color-accent-fg: var(--accent-fg);
+    --color-accent-subtle: var(--accent-subtle);
+    --color-accent-border: var(--accent-border);
+    --color-accent-text: var(--accent-text);
+    --color-ruler: var(--ruler);
 }
 
 :root {
-    --surface: #f4f4f2;
-    --panel: #ffffff;
-    --line: #e0dfdb;
-    --ink: #1b1b18;
-    --muted: #6c6b67;
-    /* #d52b04, not the brand #e02d04: text-accent on bg-surface was 4.19:1, just under WCAG AA 4.5:1. */
-    --accent: #d52b04;
+    --sy-bg: #f3f4f6;
+    --sy-surface-1: #ffffff;
+    --sy-surface-2: #fafafb;
+    --sy-border: #dcdfe3;
+    --sy-border-subtle: #eceef0;
+    --sy-border-strong: #c4c9cf;
+    --sy-text: #111316;
+    --sy-text-muted: #646b75;
+    /* azure accent, white fg 4.6:1 on it (docs/DESIGN.md) */
+    --sy-accent: #2f6feb;
+    --sy-accent-hover: #2860d6;
+    --sy-accent-fg: #ffffff;
+    --sy-accent-subtle: rgba(47, 111, 235, 0.1);
+    --sy-accent-border: rgba(47, 111, 235, 0.45);
+    --sy-accent-text: #1f5fd6;
+    --sy-focus: #2f6feb;
+    --sy-ruler: #b8bec6;
+
+    --surface: var(--sy-bg);
+    --surface-2: var(--sy-surface-2);
+    --panel: var(--sy-surface-1);
+    --line: var(--sy-border);
+    --border-subtle: var(--sy-border-subtle);
+    --border-strong: var(--sy-border-strong);
+    --ink: var(--sy-text);
+    --muted: var(--sy-text-muted);
+    --accent: var(--sy-accent);
+    --accent-hover: var(--sy-accent-hover);
+    --accent-fg: var(--sy-accent-fg);
+    --accent-subtle: var(--sy-accent-subtle);
+    --accent-border: var(--sy-accent-border);
+    --accent-text: var(--sy-accent-text);
+    --focus: var(--sy-focus);
+    --ruler: var(--sy-ruler);
     color-scheme: light;
 }
 
 .dark {
-    --surface: #121211;
-    --panel: #1c1c1a;
-    --line: #33322e;
-    --ink: #edece8;
-    --muted: #a3a29c;
-    --accent: #ff6b3d;
+    --sy-bg: #0e0f11;
+    --sy-surface-1: #15171a;
+    --sy-surface-2: #1c1f23;
+    --sy-border: #2e3338;
+    --sy-border-subtle: #202328;
+    --sy-border-strong: #40464e;
+    --sy-text: #eceef0;
+    --sy-text-muted: #8a919a;
+    --sy-accent: #2f6feb;
+    --sy-accent-hover: #2860d6;
+    --sy-accent-fg: #ffffff;
+    --sy-accent-subtle: rgba(47, 111, 235, 0.18);
+    --sy-accent-border: rgba(110, 168, 255, 0.55);
+    --sy-accent-text: #6ea8ff;
+    --sy-focus: #6ea8ff;
+    --sy-ruler: #4a5058;
+
+    --surface: var(--sy-bg);
+    --surface-2: var(--sy-surface-2);
+    --panel: var(--sy-surface-1);
+    --line: var(--sy-border);
+    --border-subtle: var(--sy-border-subtle);
+    --border-strong: var(--sy-border-strong);
+    --ink: var(--sy-text);
+    --muted: var(--sy-text-muted);
+    --accent: var(--sy-accent);
+    --accent-hover: var(--sy-accent-hover);
+    --accent-fg: var(--sy-accent-fg);
+    --accent-subtle: var(--sy-accent-subtle);
+    --accent-border: var(--sy-accent-border);
+    --accent-text: var(--sy-accent-text);
+    --focus: var(--sy-focus);
+    --ruler: var(--sy-ruler);
     color-scheme: dark;
 }
 
 /* Raw buttons/selects/grids (outside lib/buttons.ts's btnBase) still need a visible focus ring. */
 @layer base {
     :focus-visible {
-        outline: 2px solid var(--accent);
+        outline: 2px solid var(--focus);
         outline-offset: 2px;
     }
 }
