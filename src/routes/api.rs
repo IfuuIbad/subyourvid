@@ -3,9 +3,9 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    export_settings, model_downloads, models, project_diarizations, project_export_job_folders, project_export_jobs,
-    project_exports, project_subtitles, project_thumbnails, project_timelines, project_transcriptions, project_videos,
-    projects,
+    export_settings, model_downloads, models, project_avatars, project_diarizations, project_export_job_folders,
+    project_export_jobs, project_exports, project_subtitles, project_thumbnails, project_timelines,
+    project_transcriptions, project_videos, projects,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -25,6 +25,20 @@ pub fn routes(route: &mut Router) {
     route.put("/projects/{project}/timeline", project_timelines::update);
     route.get("/projects/{project}/subtitle", project_subtitles::show);
     route.put("/projects/{project}/subtitle", project_subtitles::update);
+    route
+        .post(
+            "/projects/{project}/speakers/{speaker_id}/avatar",
+            project_avatars::store,
+        )
+        .middleware(LimitUploads::megabytes(8));
+    route.get(
+        "/projects/{project}/speakers/{speaker_id}/avatar",
+        project_avatars::show,
+    );
+    route.delete(
+        "/projects/{project}/speakers/{speaker_id}/avatar",
+        project_avatars::destroy,
+    );
     route.get("/projects/{project}/export", project_exports::show);
     route.post("/projects/{project}/export-jobs", project_export_jobs::store);
     route.get("/projects/{project}/export-jobs", project_export_jobs::index);

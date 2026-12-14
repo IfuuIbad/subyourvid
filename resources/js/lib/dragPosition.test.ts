@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampRatio, hitTestCue, ratioFromPointer, snapRatio } from './dragPosition';
+import {
+    clampRatio,
+    distanceFromBoxCenter,
+    handlePoint,
+    hitTestCue,
+    hitTestHandle,
+    ratioFromPointer,
+    scaleFromHandleDrag,
+    snapRatio,
+} from './dragPosition';
 
 describe('clampRatio', () => {
     it('keeps values inside the 5% safe area untouched', () => {
@@ -63,5 +72,36 @@ describe('hitTestCue', () => {
 
     it('prefers the later (topmost-drawn) box on overlap', () => {
         expect(hitTestCue(7, 7, boxes)).toBe(2);
+    });
+});
+
+describe('corner-handle resize', () => {
+    const box = { left: 100, top: 50, width: 40, height: 20 };
+
+    it('places the handle at the bottom-right corner', () => {
+        expect(handlePoint(box)).toEqual({ x: 140, y: 70 });
+    });
+
+    it('hit-tests within the handle radius of the corner only', () => {
+        expect(hitTestHandle(140, 70, box)).toBe(true);
+        expect(hitTestHandle(145, 75, box)).toBe(true);
+        expect(hitTestHandle(160, 70, box)).toBe(false);
+        expect(hitTestHandle(140, 70, undefined)).toBe(false);
+    });
+
+    it('measures distance from the box center', () => {
+        expect(distanceFromBoxCenter(120, 60, box)).toBe(0);
+        expect(distanceFromBoxCenter(140, 60, box)).toBe(20);
+    });
+
+    it('scales proportionally to the change in distance from center', () => {
+        // Center (120,60); starting distance 200: doubling the distance doubles scale.
+        expect(scaleFromHandleDrag(520, 60, box, 1, 200)).toBeCloseTo(2);
+        expect(scaleFromHandleDrag(170, 60, box, 1, 200)).toBeCloseTo(0.25);
+    });
+
+    it('clamps scale to the same 10%-400% range as the Skala field', () => {
+        expect(scaleFromHandleDrag(100000, 60, box, 1, 200)).toBe(4);
+        expect(scaleFromHandleDrag(120.001, 60, box, 1, 200)).toBe(0.1);
     });
 });

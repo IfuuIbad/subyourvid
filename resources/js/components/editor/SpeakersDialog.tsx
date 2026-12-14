@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useT, type MessageKey } from '../../i18n';
+import { avatarImageUrl, deleteAvatar, uploadAvatar } from '../../lib/avatarApi';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { PresetChip } from './PropertiesPanel';
+import { DEFAULT_AVATAR_SIZE, defaultAvatarPosition, type AvatarDisplayMode } from '../../../../lib/avatar';
 import { addSpeaker, removeSpeaker, updateSpeaker } from '../../../../lib/speakers';
 import { builtinPresets, rgbaFromHex, type CueStyle } from '../../../../lib/style';
 import type { Speaker } from '../../../../lib/subtitle';
@@ -14,7 +16,10 @@ import {
     type DiarizeStatus,
 } from '../../../../lib/diarization';
 
+const AVATAR_MODES: readonly AvatarDisplayMode[] = ['subtitle', 'name', 'avatar'];
+
 interface Props {
+    projectId: number;
     speakers: Speaker[];
     onChange: (speakers: Speaker[]) => void;
     /** Assign the selected cue / every cue to a speaker (undefined = unassign). */
@@ -61,6 +66,7 @@ function phaseKey(phase: DiarizePhase | undefined): MessageKey {
  * ('Cara deteksi': manual labeling vs the opt-in auto run).
  */
 export function SpeakersDialog({
+    projectId,
     speakers,
     onChange,
     onAssignCue,
@@ -81,6 +87,40 @@ export function SpeakersDialog({
     const [force, setForce] = useState(false);
     const step = stepOf(diarizeStatus);
     const busy = isBusy(step);
+    const [avatarUploading, setAvatarUploading] = useState<Set<number>>(new Set());
+    const [avatarErrors, setAvatarErrors] = useState<Record<number, string>>({});
+
+    const handleAvatarUpload = async (speakerId: number, file: File) => {
+        setAvatarUploading((prev) => new Set(prev).add(speakerId));
+        setAvatarErrors((prev) => ({ ...prev, [speakerId]: '' }));
+        try {
+            const avatarPath = await uploadAvatar(projectId, speakerId, file);
+            onChange(updateSpeaker(speakers, speakerId, { avatarPath }));
+        } catch {
+            setAvatarErrors((prev) => ({ ...prev, [speakerId]: t('speakers.avatar.uploadFailed') }));
+        } finally {
+            setAvatarUploading((prev) => {
+                const next = new Set(prev);
+                next.delete(speakerId);
+                return next;
+            });
+        }
+    };
+
+    const handleAvatarRemove = async (speakerId: number) => {
+        try {
+            await deleteAvatar(projectId, speakerId);
+            onChange(updateSpeaker(speakers, speakerId, { avatarPath: undefined }));
+        } catch {
+            setAvatarErrors((prev) => ({ ...prev, [speakerId]: t('speakers.avatar.removeFailed') }));
+        }
+    };
+
+    const setAvatarPositionAxis = (speakerId: number, speaker: Speaker, axis: 'x' | 'y', percent: number) => {
+        const current = speaker.avatarPosition ?? defaultAvatarPosition(speaker.avatarSize ?? DEFAULT_AVATAR_SIZE);
+        const ratio = Math.min(100, Math.max(0, percent)) / 100;
+        onChange(updateSpeaker(speakers, speakerId, { avatarPosition: { ...current, [axis]: ratio } }));
+    };
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
@@ -168,6 +208,158 @@ export function SpeakersDialog({
                                     >
                                         {t('speakers.themeCustom')}
                                     </span>
+                                )}
+                            </div>
+
+                            <div
+                                className="space-y-2 rounded-sm border border-line/60 p-2"
+                                data-speaker-avatar={speaker.id}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-medium text-muted">{t('speakers.avatar.title')}</span>
+                                    <div
+                                        role="group"
+                                        aria-label={t('speakers.avatar.mode')}
+                                        data-speaker-avatar-mode={speaker.id}
+                                        className="flex items-center gap-1 rounded-sm border border-line bg-surface p-0.5"
+                                    >
+                                        {AVATAR_MODES.map((mode) => (
+                                            <button
+                                                key={mode}
+                                                type="button"
+                                                data-speaker-avatar-mode-option={`${speaker.id}-${mode}`}
+                                                aria-pressed={(speaker.displayMode ?? 'subtitle') === mode}
+                                                onClick={() =>
+                                                    onChange(updateSpeaker(speakers, speaker.id, { displayMode: mode }))
+                                                }
+                                                className={`rounded-sm px-2 py-1 text-xs ${
+                                                    (speaker.displayMode ?? 'subtitle') === mode
+                                                        ? 'bg-accent text-white'
+                                                        : 'text-muted'
+                                                }`}
+                                            >
+                                                {t(`speakers.avatar.mode.${mode}` as MessageKey)}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full border border-line bg-surface">
+                                        {speaker.avatarPath && (
+                                            <img
+                                                src={avatarImageUrl(projectId, speaker.id)}
+                                                alt=""
+                                                data-speaker-avatar-thumb={speaker.id}
+                                                className="h-full w-full object-cover"
+                                            />
+                                        )}
+                                    </div>
+                                    <label className={`cursor-pointer ${btnGhost}`}>
+                                        {t('speakers.avatar.upload')}
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/webp"
+                                            data-speaker-avatar-file={speaker.id}
+                                            disabled={avatarUploading.has(speaker.id)}
+                                            onChange={(event) => {
+                                                const file = event.target.files?.[0];
+                                                event.target.value = '';
+                                                if (file) void handleAvatarUpload(speaker.id, file);
+                                            }}
+                                            className="hidden"
+                                        />
+                                    </label>
+                                    {speaker.avatarPath && (
+                                        <button
+                                            type="button"
+                                            data-speaker-avatar-remove={speaker.id}
+                                            onClick={() => void handleAvatarRemove(speaker.id)}
+                                            className={btnGhost}
+                                        >
+                                            {t('speakers.avatar.remove')}
+                                        </button>
+                                    )}
+                                </div>
+                                {avatarErrors[speaker.id] && (
+                                    <p data-speaker-avatar-error={speaker.id} className="text-xs text-red-500">
+                                        {avatarErrors[speaker.id]}
+                                    </p>
+                                )}
+
+                                {(speaker.displayMode ?? 'subtitle') !== 'subtitle' && (
+                                    <div className="space-y-2">
+                                        <label className="flex items-center gap-2 text-xs text-muted">
+                                            {t('speakers.avatar.size')}
+                                            <input
+                                                type="range"
+                                                min={15}
+                                                max={35}
+                                                step={1}
+                                                data-speaker-avatar-size={speaker.id}
+                                                value={Math.round((speaker.avatarSize ?? DEFAULT_AVATAR_SIZE) * 100)}
+                                                onChange={(event) =>
+                                                    onChange(
+                                                        updateSpeaker(speakers, speaker.id, {
+                                                            avatarSize: Number(event.target.value) / 100,
+                                                        }),
+                                                    )
+                                                }
+                                                className="flex-1 accent-sky-500"
+                                            />
+                                            <span className="tabular-nums">
+                                                {Math.round((speaker.avatarSize ?? DEFAULT_AVATAR_SIZE) * 100)}%
+                                            </span>
+                                        </label>
+                                        <div className="flex items-center gap-2">
+                                            {(['x', 'y'] as const).map((axis) => (
+                                                <label
+                                                    key={axis}
+                                                    className="flex items-center gap-1 text-xs text-muted"
+                                                >
+                                                    {t(`speakers.avatar.${axis}` as MessageKey)}
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={100}
+                                                        step={0.1}
+                                                        data-speaker-avatar={`${speaker.id}-${axis}`}
+                                                        value={(
+                                                            (
+                                                                speaker.avatarPosition ??
+                                                                defaultAvatarPosition(
+                                                                    speaker.avatarSize ?? DEFAULT_AVATAR_SIZE,
+                                                                )
+                                                            )[axis] * 100
+                                                        ).toFixed(1)}
+                                                        onChange={(event) =>
+                                                            setAvatarPositionAxis(
+                                                                speaker.id,
+                                                                speaker,
+                                                                axis,
+                                                                Number(event.target.value),
+                                                            )
+                                                        }
+                                                        className="w-16 rounded-sm border border-line bg-surface px-1.5 py-0.5"
+                                                    />
+                                                </label>
+                                            ))}
+                                            <button
+                                                type="button"
+                                                data-speaker-avatar-reset={speaker.id}
+                                                onClick={() =>
+                                                    onChange(
+                                                        updateSpeaker(speakers, speaker.id, {
+                                                            avatarPosition: undefined,
+                                                        }),
+                                                    )
+                                                }
+                                                className={btnGhost}
+                                            >
+                                                {t('speakers.avatar.reset')}
+                                            </button>
+                                        </div>
+                                    </div>
                                 )}
                             </div>
 

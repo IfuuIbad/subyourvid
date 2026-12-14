@@ -14,6 +14,13 @@ export const POP_PEAK_SCALE = 1.18;
 export const WOBBLE_HALF_CYCLE_FRAMES = 5;
 export const WOBBLE_ANGLE_DEG = 4;
 export const BLINK_HALF_PERIOD_FRAMES = 15;
+export const WORD_BOUNCE_RISE_MS = 90;
+export const WORD_BOUNCE_SETTLE_MS = 180;
+export const WORD_BOUNCE_START_SCALE = 0.6;
+export const WORD_BOUNCE_PEAK_SCALE = 1.08;
+export const WORD_GLOW_RISE_MS = 80;
+export const WORD_GLOW_FALL_MS = 220;
+export const WORD_GLOW_PEAK_BLUR = 3;
 
 /** Mirrors Rust frame_ms: whole-frame span to rounded milliseconds. */
 export function frameMs(fps: Fps, frames: number): number {
@@ -28,7 +35,9 @@ export function motionEffect(effects: Effect[]): Effect | undefined {
             effect.type === 'pop' ||
             effect.type === 'wobble' ||
             effect.type === 'karaoke' ||
-            effect.type === 'blink',
+            effect.type === 'blink' ||
+            effect.type === 'wordBounce' ||
+            effect.type === 'wordGlow',
     );
 }
 
@@ -93,6 +102,10 @@ export function transformAt(effects: Effect[], elapsedMs: number, cueMs: number,
             break;
         }
         case 'karaoke':
+        case 'wordBounce':
+        case 'wordGlow':
+            // Per-word state (scale/blur, not a whole-cue transform) comes from
+            // karaokeWords/wordBounceWords/wordGlowWords instead.
             break;
     }
 
@@ -126,6 +139,88 @@ export function karaokeWords(text: string, elapsedMs: number, cueMs: number): Ka
                 index += 1;
                 const filled = Math.min(Math.max((elapsedCs - start) / Math.max(end - start, 1), 0), 1);
                 return { word, filled };
+            }),
+    );
+}
+
+export interface WordBounceWord {
+    word: string;
+    /** Scale multiplier (1 = unchanged), times the cue's own static `scale`. */
+    scale: number;
+}
+
+/**
+ * Per-word pop-in state at `elapsedMs`: scale ramps `start -> peak -> rest`
+ * on the same char-weighted boundaries as karaoke, in milliseconds. Mirrors
+ * Rust `word_bounce_text`.
+ */
+export function wordBounceWords(text: string, elapsedMs: number, cueMs: number, scale: number): WordBounceWord[][] {
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const words = lines.flatMap((line) => line.split(/\s+/).filter(Boolean));
+    const boundaries = karaokeBoundaries(words, cueMs);
+
+    let index = 0;
+    return lines.map((line) =>
+        line
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((word) => {
+                const start = index === 0 ? 0 : boundaries[index - 1];
+                index += 1;
+                const settle = Math.min(start + WORD_BOUNCE_SETTLE_MS, cueMs);
+                const rise = Math.min(start + WORD_BOUNCE_RISE_MS, settle);
+                let factor = scale;
+                if (elapsedMs >= start) {
+                    if (elapsedMs < rise) {
+                        const p = (elapsedMs - start) / Math.max(rise - start, 1);
+                        factor =
+                            scale * (WORD_BOUNCE_START_SCALE + (WORD_BOUNCE_PEAK_SCALE - WORD_BOUNCE_START_SCALE) * p);
+                    } else if (elapsedMs < settle) {
+                        const p = (elapsedMs - rise) / Math.max(settle - rise, 1);
+                        factor = scale * (WORD_BOUNCE_PEAK_SCALE - (WORD_BOUNCE_PEAK_SCALE - 1) * p);
+                    } else {
+                        factor = scale;
+                    }
+                } else {
+                    factor = scale * WORD_BOUNCE_START_SCALE;
+                }
+                return { word, scale: factor };
+            }),
+    );
+}
+
+export interface WordGlowWord {
+    word: string;
+    /** Blur radius (px-ish, matches `\blur`), 0 at rest. */
+    blur: number;
+}
+
+/**
+ * Per-word glow-pulse state at `elapsedMs`: blur ramps `0 -> peak -> 0` on the
+ * same char-weighted boundaries as karaoke. Mirrors Rust `word_glow_text`.
+ */
+export function wordGlowWords(text: string, elapsedMs: number, cueMs: number): WordGlowWord[][] {
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const words = lines.flatMap((line) => line.split(/\s+/).filter(Boolean));
+    const boundaries = karaokeBoundaries(words, cueMs);
+
+    let index = 0;
+    return lines.map((line) =>
+        line
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((word) => {
+                const start = index === 0 ? 0 : boundaries[index - 1];
+                index += 1;
+                const crest = Math.min(start + WORD_GLOW_RISE_MS, cueMs);
+                const fall = Math.min(start + WORD_GLOW_FALL_MS, cueMs);
+                let blur = 0;
+                if (elapsedMs >= start && elapsedMs < crest) {
+                    blur = (WORD_GLOW_PEAK_BLUR * (elapsedMs - start)) / Math.max(crest - start, 1);
+                } else if (elapsedMs >= crest && elapsedMs < fall) {
+                    blur = WORD_GLOW_PEAK_BLUR * (1 - (elapsedMs - crest) / Math.max(fall - crest, 1));
+                }
+                return { word, blur };
             }),
     );
 }

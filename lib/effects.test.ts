@@ -8,6 +8,8 @@ import {
     karaokeWords,
     motionEffect,
     transformAt,
+    wordBounceWords,
+    wordGlowWords,
     type EffectTransform,
 } from './effects';
 import type { Effect } from './style';
@@ -100,6 +102,36 @@ describe('karaoke parity (Rust karaoke_sweeps_words_with_weighted_kf)', () => {
 
         const lines = karaokeWords('halo\ndua tiga', 0, 1000);
         expect(lines.map((line) => line.map((entry) => entry.word))).toEqual([['halo'], ['dua', 'tiga']]);
+    });
+});
+
+describe('wordBounceWords parity (Rust word_bounce_pops_each_word_on_its_own_char_weighted_boundary)', () => {
+    it('ramps scale start -> peak -> rest per word, on the karaoke boundaries', () => {
+        const at = (ms: number) => wordBounceWords('halo dunia', ms, 2000, 1).flat();
+
+        expect(at(0)[0].scale).toBeCloseTo(0.6);
+        expect(at(45)[0].scale).toBeCloseTo(0.84);
+        expect(at(90)[0].scale).toBeCloseTo(1.08);
+        expect(at(135)[0].scale).toBeCloseTo(1.04);
+        expect(at(180)[0].scale).toBeCloseTo(1);
+        expect(at(888)[1].scale).toBeCloseTo(0.6);
+    });
+
+    it("scales the whole ramp by the cue's static scale field", () => {
+        expect(wordBounceWords('halo', 0, 2000, 1.5).flat()[0].scale).toBeCloseTo(0.9);
+    });
+});
+
+describe('wordGlowWords parity (Rust word_glow_pulses_blur_on_its_own_char_weighted_boundary)', () => {
+    it('pulses blur 0 -> peak -> 0 per word, on the karaoke boundaries', () => {
+        const at = (ms: number) => wordGlowWords('halo dunia', ms, 2000).flat();
+
+        expect(at(0)[0].blur).toBeCloseTo(0);
+        expect(at(40)[0].blur).toBeCloseTo(1.5);
+        expect(at(80)[0].blur).toBeCloseTo(3);
+        expect(at(150)[0].blur).toBeCloseTo(1.5);
+        expect(at(220)[0].blur).toBeCloseTo(0);
+        expect(at(888)[1].blur).toBeCloseTo(0);
     });
 });
 
