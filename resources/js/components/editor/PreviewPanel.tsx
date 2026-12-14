@@ -13,7 +13,15 @@ import {
 import { t, useT } from '../../i18n';
 import { avatarImageUrl } from '../../lib/avatarApi';
 import { btnPrimary, btnSecondary } from '../../lib/buttons';
-import { SNAP_TARGETS, type Box, hitTestCue, ratioFromPointer } from '../../lib/dragPosition';
+import {
+    SNAP_TARGETS,
+    distanceFromBoxCenter,
+    hitTestCue,
+    hitTestHandle,
+    ratioFromPointer,
+    scaleFromHandleDrag,
+    type Box,
+} from '../../lib/dragPosition';
 import {
     AVATAR_ENTRANCE_MS,
     AVATAR_ENTRANCE_RISE_PX,
@@ -23,7 +31,17 @@ import {
     effectiveDisplayMode,
     speakingWindow,
 } from '../../../../lib/avatar';
-import { frameMs, karaokeWords, motionEffect, transformAt, type KaraokeWord } from '../../../../lib/effects';
+import {
+    frameMs,
+    karaokeWords,
+    motionEffect,
+    transformAt,
+    wordBounceWords,
+    wordGlowWords,
+    type KaraokeWord,
+    type WordBounceWord,
+    type WordGlowWord,
+} from '../../../../lib/effects';
 import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
 import { cueTiers, resolveCueStyle, speakerColorOf, speakerThemeOf } from '../../../../lib/speakers';
 import { transitionAt } from '../../../../lib/transitions';
@@ -44,6 +62,9 @@ interface Props {
     /** Drag-to-position on the preview: selects the dragged cue, then commits its ratio on release. */
     onCueSelect?: (id: number) => void;
     onCuePositionCommit?: (cueId: number, position: { x: number; y: number }) => void;
+    /** Shows the corner resize handle on this cue's last-drawn box. */
+    selectedCueId?: number;
+    onCueScaleCommit?: (cueId: number, scale: number) => void;
     /** Drag-to-position an avatar/name-tag overlay; only draggable while that speaker is active. */
     onAvatarPositionCommit?: (speakerId: number, position: { x: number; y: number }) => void;
     className?: string;
@@ -69,6 +90,8 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         speakers,
         onCueSelect,
         onCuePositionCommit,
+        selectedCueId,
+        onCueScaleCommit,
         onAvatarPositionCommit,
         videoRef: externalVideoRef,
         className,
@@ -88,6 +111,9 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
     // without fighting the undo stack mid-drag. boxesRef holds each active
     // cue's last-drawn bounding box (CSS px) for pointerdown hit-testing.
     const dragRef = useRef<{ cueId: number; x: number; y: number } | null>(null);
+    // Corner-handle resize: live scale readout while dragging; startDistance
+    // anchors the drag's distance-from-center ratio (see scaleFromHandleDrag).
+    const resizeRef = useRef<{ cueId: number; scale: number; startScale: number; startDistance: number } | null>(null);
     const boxesRef = useRef<Map<number, Box>>(new Map());
     // Same drag pattern for avatars, keyed by speakerId; avatarImagesRef caches
     // the <img> elements avatar mode draws (loaded once, reused every frame).
@@ -136,6 +162,8 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 baseStyle,
                 dragRef.current,
                 boxesRef.current,
+                selectedCueId,
+                resizeRef.current,
                 project.id,
                 avatarDragRef.current,
                 avatarBoxesRef.current,
@@ -149,7 +177,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         };
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
-    }, [fps, cues, cueStyles, speakers, baseStyle, project.id]);
+    }, [fps, cues, cueStyles, speakers, baseStyle, selectedCueId, project.id]);
 
     useEffect(() => {
         const input = frameInputRef.current;
@@ -227,15 +255,41 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         const canvas = canvasRef.current;
         if (!canvas) return;
         const rect = canvas.getBoundingClientRect();
+        const px = event.clientX - rect.left;
+        const py = event.clientY - rect.top;
+
         // Avatars draw on top of cue text, so they win a hit-test tie.
-        const avatarHit = hitTestCue(event.clientX - rect.left, event.clientY - rect.top, avatarBoxesRef.current);
+        const avatarHit = hitTestCue(px, py, avatarBoxesRef.current);
         if (avatarHit !== null) {
             canvas.setPointerCapture(event.pointerId);
             canvas.style.cursor = 'grabbing';
             avatarDragRef.current = { speakerId: avatarHit, ...ratioFromPointer(event.clientX, event.clientY, rect) };
             return;
         }
-        const hit = hitTestCue(event.clientX - rect.left, event.clientY - rect.top, boxesRef.current);
+
+        const selectedBox = selectedCueId === undefined ? undefined : boxesRef.current.get(selectedCueId);
+        if (selectedCueId !== undefined && hitTestHandle(px, py, selectedBox) && selectedBox) {
+            const cue = cues.find((entry) => entry.id === selectedCueId);
+            const startScale = cue
+                ? resolveCueStyle(
+                      cueStyles[selectedCueId],
+                      speakerThemeOf(speakers, cue.speakerId),
+                      baseStyle,
+                      speakerColorOf(speakers, cue.speakerId),
+                  ).scale
+                : 1;
+            canvas.setPointerCapture(event.pointerId);
+            canvas.style.cursor = 'nwse-resize';
+            resizeRef.current = {
+                cueId: selectedCueId,
+                scale: startScale,
+                startScale,
+                startDistance: distanceFromBoxCenter(px, py, selectedBox),
+            };
+            return;
+        }
+
+        const hit = hitTestCue(px, py, boxesRef.current);
         if (hit === null) return;
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'grabbing';
@@ -254,12 +308,37 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             };
             return;
         }
+        if (resizeRef.current) {
+            const box = boxesRef.current.get(resizeRef.current.cueId);
+            if (box) {
+                const px = event.clientX - rect.left;
+                const py = event.clientY - rect.top;
+                resizeRef.current = {
+                    ...resizeRef.current,
+                    scale: scaleFromHandleDrag(
+                        px,
+                        py,
+                        box,
+                        resizeRef.current.startScale,
+                        resizeRef.current.startDistance,
+                    ),
+                };
+            }
+            return;
+        }
         if (!dragRef.current) return;
         dragRef.current = { cueId: dragRef.current.cueId, ...ratioFromPointer(event.clientX, event.clientY, rect) };
     };
 
     const handlePointerUp = () => {
         const canvas = canvasRef.current;
+        if (canvas) canvas.style.cursor = '';
+        const resize = resizeRef.current;
+        resizeRef.current = null;
+        if (resize) {
+            onCueScaleCommit?.(resize.cueId, resize.scale);
+            return;
+        }
         const drag = dragRef.current;
         const avatarDrag = avatarDragRef.current;
         dragRef.current = null;
@@ -360,6 +439,8 @@ function drawOverlay(
     baseStyle: TextStyle,
     drag: { cueId: number; x: number; y: number } | null,
     boxesOut: Map<number, Box>,
+    selectedCueId: number | undefined,
+    resize: { cueId: number; scale: number } | null,
     projectId: number,
     avatarDrag: { speakerId: number; x: number; y: number } | null,
     avatarBoxesOut: Map<number, Box>,
@@ -431,6 +512,46 @@ function drawOverlay(
             height,
         );
     }
+    if (selectedCueId !== undefined) {
+        drawResizeHandle(ctx, canvas, boxesOut.get(selectedCueId), resize?.cueId === selectedCueId ? resize : null);
+    }
+}
+
+/** Corner resize handle on the selected cue's box, with a live percent readout while dragging. */
+function drawResizeHandle(
+    ctx: CanvasRenderingContext2D,
+    canvas: HTMLCanvasElement,
+    box: Box | undefined,
+    resize: { scale: number } | null,
+) {
+    if (!box) return;
+    const computed = getComputedStyle(canvas);
+    const accent = computed.getPropertyValue('--accent').trim() || '#2f6feb';
+    const hx = box.left + box.width;
+    const hy = box.top + box.height;
+
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = accent;
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(hx - 5, hy - 5, 10, 10);
+    ctx.strokeRect(hx - 5, hy - 5, 10, 10);
+
+    if (resize) {
+        const label = `${Math.round(resize.scale * 100)}%`;
+        ctx.font = '12px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const metrics = ctx.measureText(label);
+        const padX = 6;
+        const padY = 4;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.fillRect(hx - metrics.width / 2 - padX, hy - 14 - padY - 12, metrics.width + padX * 2, 14 + padY);
+        ctx.fillStyle = accent;
+        ctx.fillText(label, hx, hy - 12);
+    }
+    ctx.restore();
 }
 
 /**
@@ -624,7 +745,8 @@ function drawCue(
     if (fadeInMs > 0) alpha = Math.min(alpha, elapsedMs / fadeInMs);
     if (fadeOutMs > 0) alpha = Math.min(alpha, (cueMs - elapsedMs) / fadeOutMs);
 
-    // Motion effect timeline (shake/pop/wobble/karaoke/blink), one per cue.
+    // Motion effect timeline (shake/pop/wobble/karaoke/blink/word bounce/word
+    // glow), one per cue.
     const motion = motionEffect(style.effects);
     const transform = transformAt(style.effects, elapsedMs, cueMs, fps);
     if (transform.alpha === 0) return;
@@ -633,7 +755,8 @@ function drawCue(
     const cueFrames = toFrame(fps, cue.end) - toFrame(fps, cue.start);
     const cueFrame = frame - toFrame(fps, cue.start);
     const trans = transitionAt(style.inTransition, style.outTransition, cueFrame, cueFrames, style.effects, cue.text);
-    ctx.globalAlpha = Math.min(1, Math.max(0, alpha)) * transform.alpha;
+    // AE-style static opacity composes multiplicatively, same as ass.rs opacity_alpha_tags.
+    ctx.globalAlpha = Math.min(1, Math.max(0, alpha)) * transform.alpha * style.opacity;
 
     // Placement maps to the ASS alignment (lib/placement.ts); stacked tiers
     // offset away from it (bottom rows stack upward), one line height each.
@@ -662,10 +785,13 @@ function drawCue(
         ctx.clip();
     }
     ctx.translate((transform.dx + trans.dx) * scale, (transform.dy + trans.dy) * scale);
-    const totalScale = transform.scale * trans.scale;
-    if (transform.rotation !== 0 || totalScale !== 1) {
+    // AE-style static scale/rotation compose the same way as ass.rs
+    // scale_pct/wobble_tags: static baseline times/plus the dynamic effect.
+    const totalScale = transform.scale * trans.scale * style.scale;
+    const rotation = transform.rotation + style.rotation;
+    if (rotation !== 0 || totalScale !== 1) {
         ctx.translate(x, y);
-        ctx.rotate((transform.rotation * Math.PI) / 180);
+        ctx.rotate((rotation * Math.PI) / 180);
         ctx.scale(totalScale, totalScale);
         ctx.translate(-x, -y);
     }
@@ -689,6 +815,8 @@ function drawCue(
         return y + (index - (lines.length - 1) / 2) * lineHeight;
     };
     const karaokeLines = motion?.type === 'karaoke' ? karaokeWords(cue.text, elapsedMs, cueMs) : null;
+    const bounceLines = motion?.type === 'wordBounce' ? wordBounceWords(cue.text, elapsedMs, cueMs, style.scale) : null;
+    const glowLines = motion?.type === 'wordGlow' ? wordGlowWords(cue.text, elapsedMs, cueMs) : null;
     const typedWords = trans.hiddenWords;
     let wordOffset = 0;
 
@@ -696,6 +824,10 @@ function drawCue(
         const ly = lineY(index);
         if (karaokeLines) {
             drawKaraokeLine(ctx, karaokeLines[index] ?? [], x, ly, fontSize, style, outline, glow, scale);
+        } else if (bounceLines) {
+            drawBounceLine(ctx, bounceLines[index] ?? [], x, ly, style, outline, scale);
+        } else if (glowLines) {
+            drawGlowLine(ctx, glowLines[index] ?? [], x, ly, style, outline, scale);
         } else if (typedWords) {
             const words = line.split(/\s+/).filter(Boolean);
             const visible = words.map((_, word) => typedWords[wordOffset + word] ?? true);
@@ -786,6 +918,67 @@ function drawKaraokeLine(
             ctx.restore();
         }
         cursor += width + space;
+    });
+    ctx.restore();
+}
+
+// Per-word pop-in: scale ramps start -> peak -> rest around each word's own
+// bottom-center, matching ass.rs word_bounce_text's \fscx/\fscy ramps.
+function drawBounceLine(
+    ctx: CanvasRenderingContext2D,
+    words: WordBounceWord[],
+    x: number,
+    y: number,
+    style: TextStyle,
+    outline: number,
+    scale: number,
+) {
+    if (words.length === 0) return;
+    const space = ctx.measureText(' ').width;
+    const widths = words.map((entry) => ctx.measureText(entry.word).width);
+    const total = widths.reduce((sum, width) => sum + width, 0) + space * (words.length - 1);
+    const left = ctx.textAlign === 'left' ? x : ctx.textAlign === 'right' ? x - total : x - total / 2;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    let cursor = left;
+    words.forEach((entry, index) => {
+        const width = widths[index];
+        const originX = cursor + width / 2;
+        ctx.save();
+        ctx.translate(originX, y);
+        ctx.scale(entry.scale, entry.scale);
+        ctx.translate(-originX, -y);
+        paintText(ctx, entry.word, cursor, y, style.primaryColor, style, outline, 0, scale);
+        ctx.restore();
+        cursor += width + space;
+    });
+    ctx.restore();
+}
+
+// Per-word glow pulse: blur ramps 0 -> peak -> 0, matching ass.rs
+// word_glow_text's \blur ramps. Reuses paintText's own glow/shadowBlur path.
+function drawGlowLine(
+    ctx: CanvasRenderingContext2D,
+    words: WordGlowWord[],
+    x: number,
+    y: number,
+    style: TextStyle,
+    outline: number,
+    scale: number,
+) {
+    if (words.length === 0) return;
+    const space = ctx.measureText(' ').width;
+    const widths = words.map((entry) => ctx.measureText(entry.word).width);
+    const total = widths.reduce((sum, width) => sum + width, 0) + space * (words.length - 1);
+    const left = ctx.textAlign === 'left' ? x : ctx.textAlign === 'right' ? x - total : x - total / 2;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    let cursor = left;
+    words.forEach((entry, index) => {
+        paintText(ctx, entry.word, cursor, y, style.primaryColor, style, outline, entry.blur, scale);
+        cursor += widths[index] + space;
     });
     ctx.restore();
 }

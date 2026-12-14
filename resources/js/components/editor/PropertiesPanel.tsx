@@ -5,7 +5,7 @@ import { useT, type MessageKey } from '../../i18n';
 import { readOpenSections, saveOpenSections, type SectionId } from '../../lib/propertiesSections';
 import type { ImportedCue } from '../../lib/subtitleImport';
 import type { StyleScope } from '../../lib/styleScope';
-import { karaokeWords, motionEffect, transformAt } from '../../../../lib/effects';
+import { karaokeWords, motionEffect, transformAt, wordBounceWords, wordGlowWords } from '../../../../lib/effects';
 import { PLACEMENTS } from '../../../../lib/placement';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { Fps } from '../../../../lib/time';
@@ -83,10 +83,20 @@ const effectDefaults: Record<Effect['type'], Effect> = {
     wobble: { type: 'wobble' },
     karaoke: { type: 'karaoke' },
     blink: { type: 'blink' },
+    wordBounce: { type: 'wordBounce' },
+    wordGlow: { type: 'wordGlow' },
 };
 
 // Animated effects: exactly one per cue (matches the Rust renderer).
-const motionTypes: ReadonlyArray<Effect['type']> = ['shake', 'pop', 'wobble', 'karaoke', 'blink'];
+const motionTypes: ReadonlyArray<Effect['type']> = [
+    'shake',
+    'pop',
+    'wobble',
+    'karaoke',
+    'blink',
+    'wordBounce',
+    'wordGlow',
+];
 
 const transitionKinds: readonly TransitionKind[] = [
     'none',
@@ -228,6 +238,9 @@ export function PresetChip({
     }, 1);
     const motion = motionEffect(style.effects);
     const karaoke = motion?.type === 'karaoke' ? karaokeWords(PREVIEW_TEXT, elapsed, PREVIEW_CUE_MS)[0] : null;
+    const bounceWord =
+        motion?.type === 'wordBounce' ? wordBounceWords(PREVIEW_TEXT, elapsed, PREVIEW_CUE_MS, 1)[0][0] : null;
+    const glowWord = motion?.type === 'wordGlow' ? wordGlowWords(PREVIEW_TEXT, elapsed, PREVIEW_CUE_MS)[0][0] : null;
 
     return (
         <button
@@ -257,7 +270,9 @@ export function PresetChip({
                         fontStyle: style.italic ? 'italic' : undefined,
                         color: rgbaToCss(style.primaryColor),
                         // Chip keeps raw effect px (no 1080 scaling) so motion is visible at preview size.
-                        transform: `translate(${transform.dx}px, ${transform.dy}px) scale(${transform.scale}) rotate(${transform.rotation}deg)`,
+                        transform: `translate(${transform.dx}px, ${transform.dy}px) scale(${transform.scale * (bounceWord?.scale ?? 1)}) rotate(${transform.rotation}deg)`,
+                        textShadow:
+                            glowWord && glowWord.blur > 0 ? `0 0 ${glowWord.blur * 2}px currentColor` : undefined,
                         WebkitTextStroke: `${Math.max(0.4, style.outlineWidth * 0.3)}px ${rgbaToCss(style.outlineColor)}`,
                     }}
                 >
@@ -759,7 +774,73 @@ export function PropertiesPanel({
                                 />
                             </label>
                         </div>
-                        <div className="flex justify-end">
+                        <div className="flex gap-2">
+                            <label className="block flex-1">
+                                <span className="text-xs text-muted">{t('properties.transform.scale')}</span>
+                                <input
+                                    type="number"
+                                    min={10}
+                                    max={400}
+                                    step={1}
+                                    aria-label={t('properties.transform.scale')}
+                                    value={trimPercent(resolved.scale * 100)}
+                                    onChange={(event) => {
+                                        // Floor-clamping on every keystroke (as the upper bound does) would snap
+                                        // a value like "140" to 10 as soon as the first digit lands, corrupting
+                                        // the rest of the typed digits. Only the ceiling is safe to enforce live.
+                                        const percent = Math.min(numberOr(Number(event.target.value), 100), 400);
+                                        patch({ scale: percent / 100 });
+                                    }}
+                                    onBlur={(event) => {
+                                        const percent = clamp(numberOr(Number(event.target.value), 100), 10, 400);
+                                        patch({ scale: percent / 100 });
+                                    }}
+                                    className={inputClass}
+                                />
+                            </label>
+                            <label className="block flex-1">
+                                <span className="text-xs text-muted">{t('properties.transform.rotation')}</span>
+                                <input
+                                    type="number"
+                                    min={-180}
+                                    max={180}
+                                    step={1}
+                                    aria-label={t('properties.transform.rotation')}
+                                    value={trimPercent(resolved.rotation)}
+                                    onChange={(event) => {
+                                        const degrees = clamp(numberOr(Number(event.target.value), 0), -180, 180);
+                                        patch({ rotation: degrees });
+                                    }}
+                                    className={inputClass}
+                                />
+                            </label>
+                            <label className="block flex-1">
+                                <span className="text-xs text-muted">{t('properties.transform.opacity')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={1}
+                                    aria-label={t('properties.transform.opacity')}
+                                    value={trimPercent(resolved.opacity * 100)}
+                                    onChange={(event) => {
+                                        const percent = clamp(numberOr(Number(event.target.value), 100), 0, 100);
+                                        patch({ opacity: percent / 100 });
+                                    }}
+                                    className={inputClass}
+                                />
+                            </label>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                data-transform-reset
+                                disabled={resolved.scale === 1 && resolved.rotation === 0 && resolved.opacity === 1}
+                                onClick={() => patch({ scale: undefined, rotation: undefined, opacity: undefined })}
+                                className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                            >
+                                {t('properties.transform.reset')}
+                            </button>
                             <button
                                 type="button"
                                 data-position-reset

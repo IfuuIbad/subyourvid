@@ -24,6 +24,15 @@ describe('resolve() overlay parity', () => {
         expect(resolve({}, { ...baseFixture, position: { x: 0.5, y: 0.5 } }).position).toEqual({ x: 0.5, y: 0.5 });
         expect(resolve(undefined, baseFixture).position).toBeUndefined();
     });
+
+    it('cascades scale/rotation/opacity: override wins, else base', () => {
+        const base = { ...baseFixture, scale: 1.5, rotation: 10, opacity: 0.8 };
+        expect(resolve(undefined, base)).toMatchObject({ scale: 1.5, rotation: 10, opacity: 0.8 });
+        const resolved = resolve({ scale: 0.5 }, base);
+        expect(resolved.scale).toBe(0.5);
+        expect(resolved.rotation).toBe(10);
+        expect(resolved.opacity).toBe(0.8);
+    });
 });
 
 describe('serialization parity', () => {
@@ -49,6 +58,9 @@ describe('serialization parity', () => {
             'karaoke',
             'blink',
             'fade',
+            'mrbeast',
+            'karaoke-pop',
+            'neon-glow',
         ]);
     });
 
@@ -58,7 +70,7 @@ describe('serialization parity', () => {
             expect(preset.name.trim(), `${preset.id} name`).not.toBe('');
             expect(preset.style.fontSize).toBeGreaterThan(0);
             const motion = preset.style.effects.filter((effect) =>
-                ['shake', 'pop', 'wobble', 'karaoke', 'blink'].includes(effect.type),
+                ['shake', 'pop', 'wobble', 'karaoke', 'blink', 'wordBounce', 'wordGlow'].includes(effect.type),
             );
             expect(motion.length, `${preset.id} one-motion rule`).toBeLessThanOrEqual(1);
         }

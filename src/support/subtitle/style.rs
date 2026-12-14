@@ -151,18 +151,33 @@ impl CuePlacement {
 
 /// Per-cue visual effects. Serialized as `{"type": "fadeIn", "ms": 200}`.
 /// Fade and glow combine freely; the animated effects (shake, pop, wobble,
-/// karaoke, blink) allow ONE per cue — the ASS renderer uses the first.
+/// karaoke, blink, wordBounce, wordGlow) allow ONE per cue — the ASS renderer
+/// uses the first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Effect {
-    FadeIn { ms: u16 },
-    FadeOut { ms: u16 },
-    Glow { strength: f32 },
-    Shake { intensity: f32 },
+    FadeIn {
+        ms: u16,
+    },
+    FadeOut {
+        ms: u16,
+    },
+    Glow {
+        strength: f32,
+    },
+    Shake {
+        intensity: f32,
+    },
     Pop,
     Wobble,
     Karaoke,
     Blink,
+    /// Per-word pop-in: scale ramps from 60% to a small overshoot and settles
+    /// at 100% (times the static `scale` field), one word at a time.
+    WordBounce,
+    /// Per-word glow pulse timed to the same char-weighted word boundaries as
+    /// karaoke, instead of a sustained per-cue blur.
+    WordGlow,
 }
 
 /// Default transition length in whole frames when a transition is picked.
@@ -212,6 +227,14 @@ pub struct Position {
     pub y: f32,
 }
 
+fn default_scale() -> f32 {
+    1.0
+}
+
+fn default_opacity() -> f32 {
+    1.0
+}
+
 /// Full resolved text style. Sizes and margins are expressed against a
 /// 1080-height reference and scaled per output layout at render time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -235,6 +258,17 @@ pub struct TextStyle {
     /// Absent = anchor derived from alignment + margin_v (see ass.rs `anchor`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<Position>,
+    /// AE-style static transform (`\fscx`/`\fscy`): 1.0 = no scaling. Composes
+    /// with any animated scale effect (pop, zoom-pop, word bounce).
+    #[serde(default = "default_scale")]
+    pub scale: f32,
+    /// AE-style static transform (`\frz`), degrees. Composes with wobble.
+    #[serde(default)]
+    pub rotation: f32,
+    /// AE-style static transform (`\alpha`), 0..1. Composes with fade/shake;
+    /// ignored while Blink drives `\alpha` itself (see ass.rs).
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
 }
 
 impl Default for TextStyle {
@@ -259,6 +293,9 @@ impl Default for TextStyle {
             in_transition: Transition::default(),
             out_transition: Transition::default(),
             position: None,
+            scale: default_scale(),
+            rotation: 0.0,
+            opacity: default_opacity(),
         }
     }
 }
@@ -301,6 +338,12 @@ pub struct CueStyle {
     pub out_transition: Option<Transition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<Position>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
 }
 
 impl CueStyle {
@@ -320,6 +363,9 @@ impl CueStyle {
             in_transition: self.in_transition.unwrap_or(base.in_transition),
             out_transition: self.out_transition.unwrap_or(base.out_transition),
             position: self.position.or(base.position),
+            scale: self.scale.unwrap_or(base.scale),
+            rotation: self.rotation.unwrap_or(base.rotation),
+            opacity: self.opacity.unwrap_or(base.opacity),
         }
     }
 
@@ -512,6 +558,54 @@ pub fn builtin_presets() -> Vec<StylePreset> {
                 ..TextStyle::default()
             },
         },
+        StylePreset {
+            id: "mrbeast",
+            name: "MrBeast",
+            style: TextStyle {
+                font_family: "Impact".to_string(),
+                font_size: 60,
+                bold: true,
+                primary_color: Rgba::WHITE,
+                outline_color: Rgba::BLACK,
+                outline_width: 5.0,
+                effects: vec![Effect::WordBounce, Effect::FadeIn { ms: 100 }],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "karaoke-pop",
+            name: "Karaoke Pop",
+            style: TextStyle {
+                font_size: 54,
+                bold: true,
+                primary_color: Rgba {
+                    red: 255,
+                    green: 210,
+                    blue: 0,
+                    alpha: 255,
+                },
+                outline_width: 3.0,
+                effects: vec![Effect::Karaoke, Effect::FadeIn { ms: 150 }],
+                ..TextStyle::default()
+            },
+        },
+        StylePreset {
+            id: "neon-glow",
+            name: "Neon Glow",
+            style: TextStyle {
+                font_size: 54,
+                bold: true,
+                primary_color: Rgba {
+                    red: 110,
+                    green: 168,
+                    blue: 255,
+                    alpha: 255,
+                },
+                outline_width: 1.0,
+                effects: vec![Effect::WordGlow, Effect::FadeIn { ms: 200 }],
+                ..TextStyle::default()
+            },
+        },
     ]
 }
 
@@ -649,6 +743,14 @@ mod tests {
             serde_json::from_str::<Effect>(r#"{"type":"blink"}"#).unwrap(),
             Effect::Blink
         );
+        assert_eq!(
+            serde_json::to_string(&Effect::WordBounce).unwrap(),
+            r#"{"type":"wordBounce"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Effect::WordGlow).unwrap(),
+            r#"{"type":"wordGlow"}"#
+        );
     }
 
     #[test]
@@ -740,12 +842,56 @@ mod tests {
     }
 
     #[test]
+    fn scale_rotation_opacity_default_and_cascade() {
+        let old_base: TextStyle = serde_json::from_str(
+            r#"{"fontFamily":"Arial","fontSize":48,"bold":false,"italic":false,"primaryColor":{"red":255,"green":255,"blue":255,"alpha":255},"outlineColor":{"red":0,"green":0,"blue":0,"alpha":255},"backColor":{"red":0,"green":0,"blue":0,"alpha":150},"outlineWidth":2.0,"alignment":"BottomCenter","marginV":60,"effects":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(old_base.scale, 1.0);
+        assert_eq!(old_base.rotation, 0.0);
+        assert_eq!(old_base.opacity, 1.0);
+
+        let old_cue: CueStyle = serde_json::from_str(r#"{"fontSize":64}"#).unwrap();
+        assert_eq!(old_cue.scale, None);
+        assert_eq!(old_cue.rotation, None);
+        assert_eq!(old_cue.opacity, None);
+
+        let base = TextStyle {
+            scale: 1.5,
+            rotation: 10.0,
+            opacity: 0.8,
+            ..TextStyle::default()
+        };
+        assert_eq!(CueStyle::default().resolve(&base).scale, 1.5);
+        let override_style = CueStyle {
+            scale: Some(0.5),
+            ..CueStyle::default()
+        };
+        let resolved = override_style.resolve(&base);
+        assert_eq!(resolved.scale, 0.5);
+        assert_eq!(resolved.rotation, 10.0, "unset fields keep inheriting from base");
+        assert_eq!(resolved.opacity, 0.8);
+    }
+
+    #[test]
     fn presets_resolve_into_valid_styles() {
         let presets = builtin_presets();
 
-        assert_eq!(presets.len(), 12);
+        assert_eq!(presets.len(), 15);
         assert_eq!(presets[0].id, "default");
         assert!(TextStyle::preset("tiktok").unwrap().bold);
+        assert!(
+            TextStyle::preset("mrbeast")
+                .unwrap()
+                .effects
+                .contains(&Effect::WordBounce)
+        );
+        assert!(
+            TextStyle::preset("neon-glow")
+                .unwrap()
+                .effects
+                .contains(&Effect::WordGlow)
+        );
         assert!(TextStyle::preset("missing").is_none());
 
         for preset in &presets {
@@ -758,7 +904,13 @@ mod tests {
                 .filter(|e| {
                     matches!(
                         e,
-                        Effect::Shake { .. } | Effect::Pop | Effect::Wobble | Effect::Karaoke | Effect::Blink
+                        Effect::Shake { .. }
+                            | Effect::Pop
+                            | Effect::Wobble
+                            | Effect::Karaoke
+                            | Effect::Blink
+                            | Effect::WordBounce
+                            | Effect::WordGlow
                     )
                 })
                 .count();

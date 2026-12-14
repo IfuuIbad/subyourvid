@@ -451,6 +451,21 @@ function EditorShell({ project }: { project: Project }) {
         applyCueOp('set cue position', (draft) => setStyle(draft, cueId, { ...cueStyles[cueId], position }));
     };
 
+    // Corner-handle resize commit: same scope routing as handleSetPosition.
+    const handleSetScale = (cueId: number, scale: number) => {
+        if (styleScope === 'speaker') {
+            if (styleSpeakerId === null) return;
+            const speaker = (docRef.current.speakers ?? []).find((candidate) => candidate.id === styleSpeakerId);
+            if (speaker) handleSpeakerThemeChange({ ...speaker.theme, scale });
+            return;
+        }
+        if (styleScope === 'base') {
+            applyOp('set scale', { ...docRef.current, baseStyle: { ...docRef.current.baseStyle, scale } });
+            return;
+        }
+        applyCueOp('set cue scale', (draft) => setStyle(draft, cueId, { ...cueStyles[cueId], scale }));
+    };
+
     const handleSpeakersChange = (speakers: Speaker[]) => applyOp('update speakers', { ...docRef.current, speakers });
 
     const handleAvatarPositionCommit = (speakerId: number, position: Position) => {
@@ -1067,6 +1082,8 @@ function EditorShell({ project }: { project: Project }) {
                             speakers={doc.speakers}
                             onCueSelect={selectCue}
                             onCuePositionCommit={handleSetPosition}
+                            selectedCueId={selectedCueId ?? undefined}
+                            onCueScaleCommit={handleSetScale}
                             onAvatarPositionCommit={handleAvatarPositionCommit}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
