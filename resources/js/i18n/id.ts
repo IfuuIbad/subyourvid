@@ -57,6 +57,21 @@ export const id: typeof en = {
     'speakers.limitAdd': 'Dokumen maksimal 8 pembicara',
     'speakers.limitRemove': 'Dokumen minimal 2 pembicara',
 
+    // Avatar (overlay gaya vtuber) per pembicara
+    'speakers.avatar.title': 'Avatar',
+    'speakers.avatar.mode': 'Tampil di video',
+    'speakers.avatar.mode.subtitle': 'Subtitle saja',
+    'speakers.avatar.mode.name': 'Label nama',
+    'speakers.avatar.mode.avatar': 'Avatar',
+    'speakers.avatar.upload': 'Unggah gambar',
+    'speakers.avatar.remove': 'Hapus gambar',
+    'speakers.avatar.uploadFailed': 'Gagal mengunggah gambar avatar.',
+    'speakers.avatar.removeFailed': 'Gagal menghapus gambar avatar.',
+    'speakers.avatar.size': 'Ukuran',
+    'speakers.avatar.x': 'X',
+    'speakers.avatar.y': 'Y',
+    'speakers.avatar.reset': 'Reset posisi',
+
     // Cara deteksi pembicara (manual vs otomatis)
     'speakers.detect.title': 'Cara deteksi',
     'speakers.detect.hint':

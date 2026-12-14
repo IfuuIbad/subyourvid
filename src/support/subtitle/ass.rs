@@ -1863,12 +1863,13 @@ mod tests {
                 name: "Pembicara A".to_string(),
                 color: "#60a5fa".to_string(),
                 theme: Some(theme),
+                ..Speaker::default()
             },
             Speaker {
                 id: 2,
                 name: "Pembicara B".to_string(),
                 color: "#f472b6".to_string(),
-                theme: None,
+                ..Speaker::default()
             },
         ]);
         document.add_cue(0, 60, "dari tema").unwrap();
@@ -1896,7 +1897,7 @@ mod tests {
             id: 1,
             name: "Pembicara A".to_string(),
             color: "#ff0000".to_string(),
-            theme: None,
+            ..Speaker::default()
         }]);
         document.add_cue(0, 60, "merah").unwrap();
         document.cues[0].speaker_id = Some(1);
@@ -1927,6 +1928,7 @@ mod tests {
                 primary_color: Some(blue),
                 ..CueStyle::default()
             }),
+            ..Speaker::default()
         }]);
         document.add_cue(0, 60, "biru").unwrap();
         document.cues[0].speaker_id = Some(1);
@@ -1946,7 +1948,7 @@ mod tests {
             id: 1,
             name: "Pembicara A".to_string(),
             color: "#ff0000".to_string(),
-            theme: None,
+            ..Speaker::default()
         }]);
         document.add_cue(0, 60, "hijau").unwrap();
         document.cues[0].speaker_id = Some(1);

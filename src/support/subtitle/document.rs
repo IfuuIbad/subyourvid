@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::avatar::AvatarDisplayMode;
 use super::frame::Fps;
-use super::style::{CuePlacement, CueStyle, TextStyle};
+use super::style::{CuePlacement, CueStyle, Position, TextStyle};
 
 pub const DOCUMENT_VERSION: u32 = 1;
 
@@ -12,7 +13,7 @@ pub const MAX_SPEAKERS: usize = 8;
 /// One speaker row: timeline label/color plus a per-speaker theme bundle that
 /// writes through to the speaker's cues (per-cue overrides win). Mirrors
 /// lib/speakers.ts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Speaker {
     pub id: u64,
@@ -22,6 +23,22 @@ pub struct Speaker {
     pub color: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<CueStyle>,
+    /// Uploaded PNG/WebP avatar image path, served via the project's avatar route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_path: Option<String>,
+    /// Ratio of frame width/height (0-1); absent = `avatar::default_avatar_position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_position: Option<Position>,
+    /// Ratio of frame height (0-1); absent = `avatar::DEFAULT_AVATAR_SIZE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_size: Option<f32>,
+    /// What shows in the video for this speaker; absent = no overlay at all.
+    #[serde(default, skip_serializing_if = "is_subtitle_mode")]
+    pub display_mode: AvatarDisplayMode,
+}
+
+fn is_subtitle_mode(mode: &AvatarDisplayMode) -> bool {
+    *mode == AvatarDisplayMode::Subtitle
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -898,7 +915,7 @@ mod tests {
             id,
             name: name.to_string(),
             color: "#60a5fa".to_string(),
-            theme: None,
+            ..Speaker::default()
         }
     }
 
@@ -944,6 +961,7 @@ mod tests {
                     font_size: Some(64),
                     ..CueStyle::default()
                 }),
+                ..Speaker::default()
             },
             speaker(2, "Pembicara B"),
         ]);

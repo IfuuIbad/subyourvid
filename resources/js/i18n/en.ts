@@ -54,6 +54,21 @@ export const en = {
     'speakers.limitAdd': 'A document can hold at most 8 speakers',
     'speakers.limitRemove': 'A document needs at least 2 speakers',
 
+    // Avatar (vtuber-style overlay) per speaker
+    'speakers.avatar.title': 'Avatar',
+    'speakers.avatar.mode': 'Show in video',
+    'speakers.avatar.mode.subtitle': 'Subtitles only',
+    'speakers.avatar.mode.name': 'Name tag',
+    'speakers.avatar.mode.avatar': 'Avatar',
+    'speakers.avatar.upload': 'Upload image',
+    'speakers.avatar.remove': 'Remove image',
+    'speakers.avatar.uploadFailed': 'Could not upload the avatar image.',
+    'speakers.avatar.removeFailed': 'Could not remove the avatar image.',
+    'speakers.avatar.size': 'Size',
+    'speakers.avatar.x': 'X',
+    'speakers.avatar.y': 'Y',
+    'speakers.avatar.reset': 'Reset position',
+
     // Speaker detection mode (manual vs automatic)
     'speakers.detect.title': 'Detection mode',
     'speakers.detect.hint':
