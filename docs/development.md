@@ -96,6 +96,13 @@ For development with hot reload (rebuilds Rust on change, runs the queue worker 
 npm run dev
 ```
 
+`npm run dev` writes `public/hot` so the server points pages at Vite's dev server instead of the
+build in `public/build`. If Vite dies without removing it (for example, a background process
+killed by a time limit) while the server keeps running, the server probes the dev server's URL
+and ignores/deletes a stale `public/hot` on its own (`ignore_stale_vite_hot_file` in `src/app.rs`).
+When restarting a production-mode server after a dev session, run `rm public/hot` first anyway as
+defense in depth — the guard is primary, this is a backstop.
+
 On Windows use `copy .env.example .env` instead of relying on `key:generate` if you prefer, then set `APP_KEY` with `cargo run -- key:generate`.
 
 ## Whisper models
