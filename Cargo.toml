@@ -29,6 +29,7 @@ name = "subyourvid-launcher"
 path = "src/bin/launcher/main.rs"
 
 [dev-dependencies]
+dotenvy = "0.15"
 regex = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
