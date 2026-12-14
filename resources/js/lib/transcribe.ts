@@ -258,6 +258,17 @@ export function isFrozen(lastProgressAt: number, now: number): boolean {
     return now - lastProgressAt >= FROZEN_MS;
 }
 
+/** No progress at all (including a job that never left `queued`) this long
+ * reads as stuck rather than slow — past this we stop polling forever and
+ * offer a retry instead. Longer than `FROZEN_MS` (which still expects whisper
+ * to be alive and just quiet) since this also has to cover a worker that
+ * crashed before ever reserving the job. */
+export const STUCK_MS = 120_000;
+
+export function isStuck(lastProgressAt: number, now: number): boolean {
+    return now - lastProgressAt >= STUCK_MS;
+}
+
 export interface ProgressSample {
     at: number;
     progress: number;
@@ -319,6 +330,13 @@ export function progressDisplay(
     now: number,
 ): ProgressDisplay | null {
     if (!status || (status.state !== 'queued' && status.state !== 'running')) return null;
+    // Queued means no worker has started the job yet, however long that takes
+    // (a dead worker, a busy queue) — the elapsed/duration guess below only
+    // applies once work has actually begun, or a stalled queue would read as
+    // a climbing, almost-done bar instead of the truthful flat 0%.
+    if (status.state === 'queued') {
+        return { percent: status.progress, estimated: false, etaSeconds: null };
+    }
     const live = status.phase === 'transcribing' && !isFrozen(lastProgressAt, now);
     if (live) {
         return { percent: status.progress, estimated: false, etaSeconds: etaSeconds(samples, status.progress) };

@@ -28,6 +28,7 @@ import {
     formatSpeed,
     isCustomNoise,
     isFrozen,
+    isStuck,
     languageLabelKey,
     openPhase,
     phaseLabelKey,
@@ -82,6 +83,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
     const [acceptError, setAcceptError] = useState(false);
     const [checked, setChecked] = useState(false);
     const [samples, setSamples] = useState<ProgressSample[]>([]);
+    const [stuck, setStuck] = useState(false);
     const [models, setModels] = useState<ModelStatus[]>([]);
     // The model whose download carries the "start transcription after" intent.
     const [pendingModel, setPendingModel] = useState<string | null>(() =>
@@ -93,6 +95,9 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
     const start = async (overrideModel?: string) => {
         setPhase('starting');
         setStatus(null);
+        setSamples([]);
+        setStuck(false);
+        lastProgressRef.current = { progress: -1, at: Date.now() };
         try {
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
@@ -229,9 +234,11 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
         };
     }, [phase, loaded, projectId]);
 
-    // Poll the status endpoint until the run reaches done or error.
+    // Poll the status endpoint until the run reaches done or error — or gets
+    // flagged stuck, which stops polling instead of continuing forever.
     useEffect(() => {
         if (phase !== 'queued' && phase !== 'running') return;
+        if (stuck) return;
         let cancelled = false;
         const tick = async () => {
             if (inFlightRef.current) return;
@@ -256,9 +263,11 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
             cancelled = true;
             window.clearInterval(timer);
         };
-    }, [phase, projectId]);
+    }, [phase, projectId, stuck]);
 
-    // Record polled percents for the ETA rate and the stall clock.
+    // Record polled percents for the ETA rate and the stall clock, and flag
+    // stuck once that clock passes the threshold (covers a job that never
+    // leaves `queued`, not just a frozen `transcribing` percent).
     useEffect(() => {
         if (!status || (status.state !== 'queued' && status.state !== 'running')) return;
         const now = Date.now();
@@ -266,6 +275,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
             lastProgressRef.current = { progress: status.progress, at: now };
         }
         setSamples((current) => [...current.slice(-9), { at: now, progress: status.progress }]);
+        if (isStuck(lastProgressRef.current.at, now)) setStuck(true);
     }, [status]);
 
     const setRow = (id: number, patch: Partial<ReviewRow>) =>
@@ -305,6 +315,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
         setLoaded(null);
         setRows([]);
         setSamples([]);
+        setStuck(false);
         lastProgressRef.current = { progress: -1, at: Date.now() };
     };
 
@@ -631,7 +642,16 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                     </>
                 )}
 
-                {running && (
+                {running && stuck && (
+                    <div className="mt-4 space-y-2">
+                        <p className="text-sm font-medium text-ink">{t('transcribe.stuck')}</p>
+                        <button type="button" onClick={startPressed} className={btnPrimary}>
+                            {t('transcribe.retry')}
+                        </button>
+                    </div>
+                )}
+
+                {running && !stuck && (
                     <div className="mt-4 space-y-2">
                         <div className="flex items-center gap-2">
                             <span

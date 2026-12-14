@@ -30,8 +30,9 @@ pub struct Transcribe {
 /// `handle` long before it. Transcription easily outlives the 60s default, which
 /// killed jobs mid-run and left `state=running` behind. A timeout drops the run
 /// future, which kills the streaming whisper child before `failed` closes the
-/// state.
-#[job(timeout = 2.hours())]
+/// state. `tries` gives a run one retry past a transient failure (an ffmpeg
+/// hiccup, a Windows file-lock flake) before `failed` records it for good.
+#[job(timeout = 2.hours(), tries = 2, backoff = 30.seconds())]
 impl Transcribe {
     pub async fn handle(self, config: Section<Whisper>) -> laravel::Result<()> {
         match run(&self.project, self.model, self.language, &config).await {
