@@ -1,7 +1,10 @@
 //! First-run Windows runtime dependencies for the packaged desktop build:
 //! `ffmpeg` and `whisper-cli` don't ship with the installer, so this downloads
 //! each as a prebuilt zip (reusing `model_download`'s streamed-download
-//! primitives) and unpacks the binary into `./bin/`.
+//! primitives), validates it actually is a zip, and unpacks the binary into
+//! `./bin/`. Download and extract are each retried a few times with backoff
+//! before giving up, since both can flake on a shared connection or a
+//! just-written file still locked by an antivirus scan.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -22,7 +25,15 @@ pub enum RuntimeDepError {
     Extract(PathBuf, String),
     #[error("`{0}` did not contain `{1}`")]
     MissingBinary(PathBuf, &'static str),
+    #[error("`{0}` is not a valid zip file (corrupt or interrupted download)")]
+    CorruptZip(PathBuf),
 }
+
+/// Transient first-run steps (download + unzip can both flake on a shared
+/// connection or an antivirus scan locking the just-written file): retried a
+/// few times with backoff before surfacing the error to the user.
+const MAX_ATTEMPTS: u32 = 3;
+const RETRY_BACKOFF: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub fn ffmpeg_path() -> PathBuf {
     Path::new(BIN_DIR).join("ffmpeg.exe")
@@ -30,6 +41,14 @@ pub fn ffmpeg_path() -> PathBuf {
 
 pub fn whisper_cli_path() -> PathBuf {
     Path::new(BIN_DIR).join("whisper-cli.exe")
+}
+
+/// `app:bootstrap` skips re-downloading a binary once this is true. Checking
+/// more than existence catches a zero-byte leftover from a disk-full or
+/// antivirus-quarantined previous run, which would otherwise be trusted
+/// forever and only fail later, confusingly, when something tries to run it.
+pub fn is_installed(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0)
 }
 
 pub async fn ensure_binary(
@@ -40,17 +59,64 @@ pub async fn ensure_binary(
     std::fs::create_dir_all(BIN_DIR)?;
     let zip = Path::new(BIN_DIR).join(format!("{binary_name}.download.zip"));
     let part = Path::new(BIN_DIR).join(format!("{binary_name}.download.zip.part"));
-    let cancelled = AtomicBool::new(false);
-    model_download::fetch_file(url, &part, &zip, &cancelled, updates).await?;
 
-    let extracted = extract(&zip).await?;
-    let found =
-        find_file(&extracted, binary_name).ok_or_else(|| RuntimeDepError::MissingBinary(zip.clone(), binary_name))?;
+    let mut last_error = None;
+    for attempt in 1..=MAX_ATTEMPTS {
+        match try_install(url, binary_name, &zip, &part, updates.clone()).await {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                let _ = std::fs::remove_file(&part);
+                let _ = std::fs::remove_file(&zip);
+                let _ = std::fs::remove_dir_all(zip.with_extension("extracted"));
+                if attempt == MAX_ATTEMPTS {
+                    last_error = Some(error);
+                    break;
+                }
+                tokio::time::sleep(RETRY_BACKOFF * attempt).await;
+                last_error = Some(error);
+            }
+        }
+    }
+    Err(last_error.expect("loop always runs at least once and records an error before exiting"))
+}
+
+async fn try_install(
+    url: &str,
+    binary_name: &'static str,
+    zip: &Path,
+    part: &Path,
+    updates: UnboundedSender<(u64, u64)>,
+) -> Result<(), RuntimeDepError> {
+    let cancelled = AtomicBool::new(false);
+    model_download::fetch_file(url, part, zip, &cancelled, updates).await?;
+
+    if !is_valid_zip(zip)? {
+        return Err(RuntimeDepError::CorruptZip(zip.to_path_buf()));
+    }
+
+    let extracted = extract(zip).await?;
+    let found = find_file(&extracted, binary_name)
+        .ok_or_else(|| RuntimeDepError::MissingBinary(zip.to_path_buf(), binary_name))?;
     std::fs::copy(&found, Path::new(BIN_DIR).join(binary_name))?;
 
-    let _ = std::fs::remove_file(&zip);
+    let _ = std::fs::remove_file(zip);
     let _ = std::fs::remove_dir_all(&extracted);
     Ok(())
+}
+
+/// Checks the zip local-file-header magic bytes so a truncated download or an
+/// HTML error page served with a 200 status (e.g. a GitHub rate limit or an
+/// expired release asset) fails fast with a clear error instead of reaching
+/// `Expand-Archive`, which reports the same failure far less legibly.
+fn is_valid_zip(path: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut header = [0u8; 4];
+    let mut file = std::fs::File::open(path)?;
+    if file.read(&mut header)? < 4 {
+        return Ok(false);
+    }
+    // PK\x03\x04 (normal entry) or PK\x05\x06 (empty archive).
+    Ok(header[..2] == *b"PK" && (header[2..4] == [3, 4] || header[2..4] == [5, 6]))
 }
 
 /// Shells out to `Expand-Archive` rather than adding a zip-handling dependency
@@ -136,6 +202,64 @@ mod tests {
         let root = scratch_dir("missing");
 
         assert_eq!(find_file(&root, "ffmpeg.exe"), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_valid_zip_accepts_a_real_zip_header() {
+        let root = scratch_dir("zip-ok");
+        let path = root.join("x.zip");
+        std::fs::write(&path, [b'P', b'K', 3, 4, 0, 0]).unwrap();
+
+        assert!(is_valid_zip(&path).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_valid_zip_rejects_an_html_error_page_saved_as_zip() {
+        let root = scratch_dir("zip-html");
+        let path = root.join("x.zip");
+        std::fs::write(&path, b"<!DOCTYPE html><html>rate limited</html>").unwrap();
+
+        assert!(!is_valid_zip(&path).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_installed_rejects_a_zero_byte_leftover() {
+        let root = scratch_dir("installed-zero");
+        let path = root.join("ffmpeg.exe");
+        std::fs::write(&path, []).unwrap();
+
+        assert!(!is_installed(&path));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_installed_accepts_a_nonempty_file() {
+        let root = scratch_dir("installed-ok");
+        let path = root.join("ffmpeg.exe");
+        std::fs::write(&path, b"stub").unwrap();
+
+        assert!(is_installed(&path));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_installed_rejects_a_missing_file() {
+        let root = scratch_dir("installed-missing");
+
+        assert!(!is_installed(&root.join("ffmpeg.exe")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn is_valid_zip_rejects_a_truncated_file() {
+        let root = scratch_dir("zip-short");
+        let path = root.join("x.zip");
+        std::fs::write(&path, *b"PK").unwrap();
+
+        assert!(!is_valid_zip(&path).unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

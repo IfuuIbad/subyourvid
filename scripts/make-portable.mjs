@@ -10,6 +10,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
@@ -36,7 +37,7 @@ function run(command, args) {
     if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
 }
 
-const ENV_EXAMPLE = `APP_NAME=SubYourVid
+export const ENV_EXAMPLE = `APP_NAME=SubYourVid
 APP_ENV=production
 APP_KEY=
 APP_DEBUG=false
@@ -91,12 +92,41 @@ INERTIA_SSR=false
 // guarded by `.env`'s absence, so re-running start.bat never touches an
 // existing key or database.
 const START_BAT = `@echo off
-setlocal
+setlocal EnableDelayedExpansion
 
 set "INSTALL_DIR=%~dp0"
 if not defined SUBYOURVID_DATA_DIR set "SUBYOURVID_DATA_DIR=%LOCALAPPDATA%\\SubYourVid"
 set "DATA_DIR=%SUBYOURVID_DATA_DIR%"
 set "EXE=%INSTALL_DIR%subyourvid.exe"
+if not defined SERVER_PORT set "SERVER_PORT=8000"
+
+rem Drop the internet Mark-of-the-Web this folder's files got from being
+rem extracted from a downloaded zip, so SmartScreen does not prompt on first
+rem launch (see README-USER.txt). Best-effort: ignored on volumes that don't
+rem support alternate data streams.
+powershell -NoProfile -NonInteractive -Command "Get-ChildItem -LiteralPath '%INSTALL_DIR%' -Recurse -File | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1
+
+rem A server already answering on this port is either an earlier SubYourVid
+rem instance (just reopen the browser) or an unrelated program (fail with a
+rem clear message instead of starting a server nobody will be able to reach).
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "(Test-NetConnection -ComputerName 127.0.0.1 -Port %SERVER_PORT% -WarningAction SilentlyContinue).TcpTestSucceeded"') do set "PORT_BUSY=%%P"
+if /i "%PORT_BUSY%"=="True" (
+    for /f "delims=" %%S in ('powershell -NoProfile -NonInteractive -Command "try { (Invoke-WebRequest -Uri 'http://127.0.0.1:%SERVER_PORT%/up' -UseBasicParsing -TimeoutSec 2).StatusCode } catch { 0 }"') do set "UP_STATUS=%%S"
+    if "!UP_STATUS!"=="200" (
+        echo SubYourVid is already running.
+        start "" "http://127.0.0.1:%SERVER_PORT%"
+        exit /b 0
+    )
+    echo.
+    echo Port %SERVER_PORT% sedang dipakai program lain, jadi SubYourVid tidak bisa dijalankan.
+    echo Port %SERVER_PORT% is already in use by another program, so SubYourVid cannot start.
+    echo.
+    echo Tutup program itu lalu jalankan start.bat lagi, atau pakai port lain:
+    echo Close that program and run start.bat again, or use a different port:
+    echo   set SERVER_PORT=8001 ^&^& start.bat
+    pause
+    exit /b 1
+)
 
 if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
 
@@ -128,10 +158,10 @@ start "SubYourVid - queue worker" "%EXE%" queue:work
 echo Waiting for SubYourVid to start...
 timeout /t 3 /nobreak >nul
 
-start "" "http://127.0.0.1:8000"
+start "" "http://127.0.0.1:%SERVER_PORT%"
 
 echo.
-echo SubYourVid is running at http://127.0.0.1:8000
+echo SubYourVid is running at http://127.0.0.1:%SERVER_PORT%
 echo Close the two console windows above to stop it.
 endlocal
 exit /b 0
@@ -139,6 +169,7 @@ exit /b 0
 :error
 echo.
 echo Terjadi masalah saat menyiapkan SubYourVid. Lihat pesan di atas.
+echo Jika pesannya soal koneksi internet atau unduhan, cek internet lalu jalankan start.bat lagi.
 pause
 exit /b 1
 `;
@@ -168,6 +199,28 @@ Menjalankan lagi:
 Menutup aplikasi:
 - Tutup kedua jendela hitam (command prompt) yang terbuka saat start.bat
   berjalan. Menutup tab browser saja tidak menghentikan aplikasinya.
+
+Muncul "Windows protected your PC" (layar biru dari Windows SmartScreen)?
+- Ini normal untuk program baru yang belum dikenal Windows, bukan tanda virus.
+  Klik "More info", lalu klik "Run anyway" untuk melanjutkan.
+- This is normal for a new, unrecognized program, not a sign of a virus.
+  Click "More info", then "Run anyway" to continue.
+
+Muncul pesan "port sedang dipakai program lain" / "already in use"?
+- Program lain (atau SubYourVid yang belum ditutup dengan benar) sedang
+  memakai port 8000. Tutup program itu lalu jalankan start.bat lagi, atau
+  jalankan dengan port lain: buka Command Prompt di folder ini, ketik
+  "set SERVER_PORT=8001" lalu "start.bat".
+- Another program (or an unclosed SubYourVid) is using port 8000. Close it
+  and run start.bat again, or use a different port as shown above.
+
+Unduhan gagal karena koneksi internet terputus?
+- start.bat akan menampilkan pesan error dan berhenti. Cek koneksi internet,
+  lalu jalankan start.bat lagi - unduhan yang sudah selesai sebagian akan
+  diulang, tidak akan membuat instalasi rusak.
+- If the one-time download fails partway, start.bat stops with an error.
+  Check your internet connection and run start.bat again; it's safe to retry
+  as many times as needed.
 
 Butuh bantuan?
 - Jika start.bat menampilkan pesan error, catat pesannya dan laporkan ke tim
@@ -244,7 +297,11 @@ async function main() {
     console.log(`SHA256:   ${digest}`);
 }
 
-main().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-});
+// Guarded so `scripts/install-matrix.mjs` can import ENV_EXAMPLE without
+// triggering a full package build as a side effect of the import.
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main().catch((error) => {
+        console.error(error);
+        process.exitCode = 1;
+    });
+}

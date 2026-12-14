@@ -16,7 +16,7 @@ pub async fn bootstrap(config: Section<RuntimeDeps>, console: &mut Console) -> l
         std::fs::create_dir_all(dir)?;
     }
 
-    if runtime_deps::ffmpeg_path().exists() {
+    if runtime_deps::is_installed(&runtime_deps::ffmpeg_path()) {
         console.info("ffmpeg already installed.");
     } else {
         let (updates, progress) = unbounded_channel();
@@ -28,7 +28,7 @@ pub async fn bootstrap(config: Section<RuntimeDeps>, console: &mut Console) -> l
         result?;
     }
 
-    if runtime_deps::whisper_cli_path().exists() {
+    if runtime_deps::is_installed(&runtime_deps::whisper_cli_path()) {
         console.info("whisper-cli already installed.");
     } else {
         let (updates, progress) = unbounded_channel();
