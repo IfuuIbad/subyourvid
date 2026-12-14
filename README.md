@@ -7,14 +7,16 @@
 
 SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan di laptop/PC kamu sendiri, bukan di server orang. Edit subtitle frame-by-frame di browser, kasih style/efek/transisi, lalu render langsung jadi video siap upload — Shorts (9:16) atau landscape (16:9). Gratis, open source, videomu gak pernah keluar dari komputermu.
 
-![SubYourVid — editor subtitle](docs/qa/baseline/editor-default-dark.png)
+![SubYourVid — editor subtitle](docs/qa/ui-refresh/editor-chrome-dark.png)
 
 ## Kenapa SubYourVid?
 
 - **Auto-subtitle, akselerasi GPU** — transkrip otomatis pakai Whisper, jalan di komputer sendiri; GPU dipakai otomatis kalau terdeteksi.
 - **Deteksi pembicara** — bedain siapa ngomong apa secara otomatis.
+- **Avatar atau nama pembicara di video** — tampilan vtuber-style (avatar + nama), posisi digeser bebas; atau cukup nama, atau subtitle saja — pilih per proyek.
+- **Geser & ukur subtitle langsung di preview** — drag posisi (panduan snap), tarik sudut buat skala, angka X/Y presisi.
 - **Potong video per-frame** — trim, split, susun ulang, tanpa render ulang berkali-kali.
-- **Efek, transisi & template subtitle** — gaya ala software editing profesional, tinggal pilih.
+- **Efek, transisi & template subtitle** — gaya ala software editing profesional: highlight kata, bounce, glow, plus preset populer (MrBeast, Karaoke Pop, Neon Glow).
 - **Export Shorts (9:16) atau landscape (16:9)** — subtitle langsung di-burn ke video.
 - **Export langsung ke folder** — hasil render masuk ke `Videos\SubYourVid` (bisa diganti), tombol "Buka folder" langsung ke Explorer.
 - **Tur pemandu** — tur interaktif buat yang baru pertama kali pakai.
@@ -22,9 +24,9 @@ SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan
 
 ## Tampilan Aplikasi
 
-| Dashboard | Export | Tur Pemandu |
+| Dashboard | Export | Avatar Pembicara |
 | --- | --- | --- |
-| ![Dashboard proyek](docs/qa/baseline/dashboard-withprojects-dark.png) | ![Dialog export](docs/qa/baseline/editor-export-dialog-dark.png) | ![Tur pemandu](docs/qa/baseline/tour/welcome-splash-id.png) |
+| ![Dashboard proyek](docs/qa/ui-refresh/dashboard-dark.png) | ![Dialog export](docs/qa/ui-refresh/export-dialog-dark.png) | ![Avatar di video](docs/qa/avatar-display/probe-avatar-mode-avatar-dark.png) |
 
 ## Cara Pakai
 
@@ -32,8 +34,10 @@ SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan
 
 1. **Unduh** `SubYourVid-win64.zip` dari halaman [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest).
 2. **Ekstrak** (klik kanan file zip → *Extract All*).
-3. **Klik dua kali `start.bat`.**
-4. Browser kebuka otomatis → splash → pakai.
+3. **Klik dua kali `SubYourVid Launcher.exe`.** — jendela kecil muncul dengan progress bar (unduhan pertama ~150 MB), selesai → browser kebuka otomatis → splash → pakai. Gak ada jendela terminal sama sekali.
+4. Selesai. Launcher bisa ditutup kapan saja (server tetap jalan), atau tombol *Stop* buat benar-benar berhenti.
+
+> **Windows bilang "Windows protected your PC"?** → klik **More info → Run anyway**. Itu normal untuk aplikasi yang belum bersertifikat. Mau lihat terminal ala lama? `start.bat` tetap ada sebagai opsi power-user.
 
 ![Layar awal SubYourVid](docs/qa/firstrun/01-first-screen-welcome-splash.png)
 
