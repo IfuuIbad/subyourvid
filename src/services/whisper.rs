@@ -195,6 +195,9 @@ fn vulkan_loader_available() -> bool {
     true
 }
 
+// Only the Windows caller uses this; on other targets it would be dead code,
+// but the unit tests below exercise it everywhere, so silence the lib-target lint.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn vulkan_loader_present_at(system_root: &str) -> bool {
     Path::new(system_root).join("System32").join("vulkan-1.dll").exists()
 }
