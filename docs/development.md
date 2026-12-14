@@ -96,6 +96,13 @@ For development with hot reload (rebuilds Rust on change, runs the queue worker 
 npm run dev
 ```
 
+`npm run dev` writes `public/hot` so the server points pages at Vite's dev server instead of the
+build in `public/build`. If Vite dies without removing it (for example, a background process
+killed by a time limit) while the server keeps running, the server probes the dev server's URL
+and ignores/deletes a stale `public/hot` on its own (`ignore_stale_vite_hot_file` in `src/app.rs`).
+When restarting a production-mode server after a dev session, run `rm public/hot` first anyway as
+defense in depth — the guard is primary, this is a backstop.
+
 On Windows use `copy .env.example .env` instead of relying on `key:generate` if you prefer, then set `APP_KEY` with `cargo run -- key:generate`.
 
 ## Whisper models
@@ -152,3 +159,38 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the branch naming, PR, CI, review,
 | `npm run check` / `npm run check:fix` | Lint / format frontend |
 | `npm run types:check` | Typecheck frontend |
 | `cargo run -- route:list` | List routes |
+
+## Restarting the server vs. the queue worker
+
+The server and the queue worker (transcription, export) are two separate
+*processes* that happen to run the same binary — `npm run dev:server` /
+`npm run dev:queue` both exec `cargo run` locally, and the packaged build
+starts `subyourvid.exe` once with no arguments (server) and once with
+`queue:work` (queue). Stopping a process **by image name** (`taskkill /IM
+subyourvid.exe`, `pkill cargo`, Task Manager's "End task" on the wrong
+entry) kills both at once, dropping every open browser connection along
+with the worker. Stop the specific PID instead, or:
+
+```sh
+laravel queue:restart   # signals only the queue worker to finish its
+                         # current job and exit; your supervisor (nodemon,
+                         # systemd, the launcher) restarts it from there
+```
+
+A transcription or export that looks permanently stuck (dialog shows a
+"taking too long" retry prompt, or the job's `reserved_at` row is old) is
+usually a queue worker that died mid-job rather than a broken job: Laravel's
+worker already reclaims a stale reservation automatically once *any* worker
+polls again (lease + heartbeat, renewed while a worker holds the job — see
+`queues.md#the-jobs-table`), so check whether a queue worker process is
+actually running before assuming the job itself needs a fix.
+
+Failed jobs (`failed_jobs` table) prune automatically after 30 days via the
+daily `queue:flush --hours=720` schedule in `src/console/mod.rs`. To clear
+rows immediately — e.g. stale entries left by a job that failed to
+deserialize during development — run:
+
+```sh
+laravel queue:forget <id>       # one row
+laravel queue:flush --hours=48  # everything older than 48h
+```

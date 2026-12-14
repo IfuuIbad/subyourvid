@@ -163,6 +163,65 @@ async fn queued_exports_report_progress_and_produce_both_layouts(app: Applicatio
     Ok(())
 }
 
+/// Regression: a WIP build of the word-level effects once shipped a
+/// document with an `Effect` variant the final enum didn't match, so a
+/// queued export job deserialized its stored subtitle document, failed, and
+/// landed in `failed_jobs`. Covers the two effects that shipped in the final
+/// enum (`WordBounce`, `WordGlow`) by actually running the job end to end,
+/// not just round-tripping the enum in isolation.
+#[laravel::test]
+async fn exporting_a_video_with_word_bounce_and_word_glow_effects_succeeds(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let _queue = queue::fake();
+    let export_dir = test_export_dir();
+    set_export_dir(&export_dir).await;
+    let source = fixture_mp4(
+        "syv_jobs_word_effects.mp4",
+        "color=c=black:size=640x360:rate=30:duration=1",
+    );
+    let project = create!(Project {
+        id: unique_id(),
+        name: "Word Effects Export",
+        video_path: source.to_string_lossy(),
+        fps_num: 30,
+        fps_den: 1,
+        width: 640,
+        height: 360,
+        duration_frames: 30,
+    })
+    .await?;
+
+    app.put(format!("/api/projects/{}/subtitle", project.id))
+        .json(json!({
+            "version": 1,
+            "fps": { "numerator": 30, "denominator": 1 },
+            "cues": [
+                { "id": 1, "startFrame": 0, "endFrame": 15, "text": "bounce", "style": { "effects": [{ "type": "wordBounce" }] } },
+                { "id": 2, "startFrame": 15, "endFrame": 30, "text": "glow", "style": { "effects": [{ "type": "wordGlow" }] } },
+            ],
+        }))
+        .await
+        .assert_ok();
+
+    let response = app
+        .post(format!("/api/projects/{}/export-jobs", project.id))
+        .json(json!({ "kinds": ["mp4_shorts"] }))
+        .await;
+    response.assert_status(202);
+    let id = response.json()["jobs"][0]["id"].as_u64().unwrap();
+
+    app.job(ExportVideo {
+        export_job: ExportJob::find_or_fail(id).await?,
+    })
+    .await
+    .assert_succeeded();
+
+    let export_job = ExportJob::find_or_fail(id).await?;
+    assert_eq!(export_job.status, ExportStatus::Done);
+    assert!(Path::new(&export_job.output_path.unwrap()).exists());
+    Ok(())
+}
+
 #[laravel::test]
 async fn downloading_refuses_a_file_outside_the_configured_export_folder(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
