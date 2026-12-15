@@ -356,7 +356,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
             </header>
 
             <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-surface p-4">
-                <div className="relative aspect-video h-full overflow-hidden rounded-sm border border-line bg-black">
+                <div className="relative aspect-video h-full overflow-hidden rounded-sm border border-line bg-video">
                     <video
                         ref={videoRef}
                         src={project.videoSrc}

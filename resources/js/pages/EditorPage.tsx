@@ -959,10 +959,15 @@ function EditorShell({ project }: { project: Project }) {
 
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
                 <header className="flex items-center justify-between border-b border-subtle bg-panel px-4 py-2.5">
-                    <div className="flex items-center gap-3">
-                        <Link href="/dashboard" data-tour="project-home" className="text-xs text-muted hover:text-ink">
+                    <div className="flex items-center gap-2">
+                        <Link
+                            href="/dashboard"
+                            data-tour="project-home"
+                            className="text-xs text-secondary hover:text-ink"
+                        >
                             {t('editor.back')}
                         </Link>
+                        <span className="text-xs text-muted">/</span>
                         <h1 className="text-sm font-semibold">{project.name}</h1>
                         <SaveStatus state={saveState} onRetry={retrySave} />
                         <span className="text-xs text-muted">
@@ -1256,18 +1261,18 @@ function EditorShell({ project }: { project: Project }) {
                 />
             )}
             {pendingTheme && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6">
                     <div
                         role="dialog"
                         aria-label={t('confirm.themeAll.title')}
                         data-confirm-apply-all
-                        className="w-full max-w-sm rounded-md border border-red-500/60 bg-panel p-6 text-ink shadow-lg"
+                        className="w-full max-w-sm rounded-md border border-danger/60 bg-panel p-6 text-ink shadow-e2"
                     >
-                        <h2 className="text-sm font-semibold text-red-500">{t('confirm.themeAll.title')}</h2>
+                        <h2 className="text-sm font-semibold text-danger">{t('confirm.themeAll.title')}</h2>
                         <p data-confirm-affected className="mt-2 text-xs text-muted">
                             {t('confirm.themeAll.affected', { count: doc.cues.length })}
                         </p>
-                        <p className="mt-2 rounded-sm border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-xs text-red-500">
+                        <p className="mt-2 rounded-sm border border-danger/40 bg-danger/10 px-2 py-1.5 text-xs text-danger">
                             {t('confirm.themeAll.warning')}
                         </p>
                         <p data-confirm-overrides className="mt-2 text-xs text-muted">
@@ -1293,7 +1298,7 @@ function EditorShell({ project }: { project: Project }) {
                                 type="button"
                                 data-confirm-apply
                                 onClick={confirmThemeAll}
-                                className="rounded-sm border border-red-500/60 px-3 py-1.5 text-xs text-red-500 hover:bg-red-500/10"
+                                className="rounded-sm border border-danger/60 px-3 py-1.5 text-xs text-danger hover:bg-danger/10"
                             >
                                 {t('confirm.themeAll.confirm')}
                             </button>

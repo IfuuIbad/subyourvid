@@ -487,7 +487,7 @@ export function TimelinePanel(props: Props) {
             </header>
 
             <div className="flex min-h-0 flex-1 overflow-hidden">
-                <div className="flex w-24 shrink-0 flex-col border-r border-subtle">
+                <div className="flex w-32 shrink-0 flex-col border-r border-subtle">
                     <div className="h-6 border-b border-subtle" />
                     <div className="flex h-14 items-center border-b border-subtle px-2">
                         <span className="text-[10px] tracking-wide text-muted uppercase">
@@ -723,7 +723,7 @@ export function TimelinePanel(props: Props) {
                                                             <span
                                                                 data-speaker-overlap={cue.id}
                                                                 title={t('timeline.speakerOverlap')}
-                                                                className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-red-500"
+                                                                className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-danger"
                                                             />
                                                         )}
                                                         <CueHandle
