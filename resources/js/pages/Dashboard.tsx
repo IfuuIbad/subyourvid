@@ -4,16 +4,18 @@ import { Head, Link, router } from '@inertiajs/react';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { TourOverlay } from '../components/TourOverlay';
 import { WelcomeSplash } from '../components/WelcomeSplash';
-import { intlLocale, setLocale, useLocale, useT } from '../i18n';
+import { intlLocale, setLocale, useLocale, useT, type MessageKey } from '../i18n';
 import { btnBase, btnDanger, btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
 import { defaultLayoutsFor } from '../lib/export';
 import { failureKey } from '../lib/errors';
 import { formatBytes, formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { deleteProject, loadProjects } from '../lib/projectApi';
 import { freeProjectVideo, loadStorageUsage, type StorageUsage } from '../lib/storageApi';
+import { builtinTemplatePacks, readUserPacks } from '../lib/templates';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
 import type { Project, ProjectStatus } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
+import type { TextStyle } from '../../../lib/style';
 
 type ViewMode = 'grid' | 'list';
 type SortKey = 'recent' | 'name';
@@ -38,12 +40,43 @@ interface DeviceInfo {
     backend: 'vulkan' | 'cpu';
 }
 
+/** Applies a starting style template to a just-created project's subtitle document. */
+export async function applyStartingStyle(projectId: number, baseStyle: TextStyle): Promise<void> {
+    try {
+        const response = await fetch(`/api/projects/${projectId}/subtitle`);
+        if (!response.ok) return;
+        const document: unknown = await response.json();
+        await fetch(`/api/projects/${projectId}/subtitle`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...(document as Record<string, unknown>), baseStyle }),
+        });
+    } catch {
+        // best-effort: the project still opens fine with the default style
+    }
+}
+
 function UploadDropzone() {
     const t = useT();
     const [dragging, setDragging] = useState(false);
     const [progress, setProgress] = useState<number | null>(null);
     const [failStatus, setFailStatus] = useState<number | null | undefined>(undefined);
+    const [templateId, setTemplateId] = useState('');
     const lastFileRef = useRef<File | null>(null);
+
+    const templates = useMemo(() => {
+        const builtins = builtinTemplatePacks().map(({ id, pack }) => ({
+            id,
+            label: t(`template.pack.${id}` as MessageKey),
+            baseStyle: pack.baseStyle,
+        }));
+        const user = readUserPacks().map((pack) => ({
+            id: `user:${pack.name}`,
+            label: pack.name,
+            baseStyle: pack.baseStyle,
+        }));
+        return [...builtins, ...user];
+    }, [t]);
 
     // XHR instead of fetch: only its upload events carry progress.
     const upload = (file: File) => {
@@ -66,8 +99,12 @@ function UploadDropzone() {
                 setFailStatus(request.status);
                 return;
             }
+            const id = created.id;
             flagProjectJustCreated();
-            router.visit(`/editor?project=${created.id}`);
+            const template = templates.find((entry) => entry.id === templateId);
+            void (template ? applyStartingStyle(id, template.baseStyle) : Promise.resolve()).finally(() => {
+                router.visit(`/editor?project=${id}`);
+            });
         };
         request.onerror = () => {
             setProgress(null);
@@ -81,6 +118,25 @@ function UploadDropzone() {
 
     return (
         <div className="space-y-2">
+            <div className="flex items-center gap-2 text-xs">
+                <label htmlFor="dashboard-template-select" className="text-muted">
+                    {t('dashboard.template.label')}
+                </label>
+                <select
+                    id="dashboard-template-select"
+                    data-template-select
+                    value={templateId}
+                    onChange={(event) => setTemplateId(event.target.value)}
+                    className="h-7 rounded-sm border border-line bg-surface-2 px-2"
+                >
+                    <option value="">{t('dashboard.template.none')}</option>
+                    {templates.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                            {entry.label}
+                        </option>
+                    ))}
+                </select>
+            </div>
             <label
                 data-tour="dropzone"
                 className={`flex min-h-11 cursor-pointer flex-wrap items-center gap-2.5 rounded-md border border-dashed px-3 py-2 text-sm text-secondary transition-colors ${

@@ -296,6 +296,8 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
     const [error, setError] = useState<MessageKey | null>(null);
     const [subtitlePreview, setSubtitlePreview] = useState<SubtitlePreview | null>(null);
     const [subtitleError, setSubtitleError] = useState<SubtitleImportError | null>(null);
+    const [showSave, setShowSave] = useState(false);
+    const [saveName, setSaveName] = useState('');
 
     const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -333,6 +335,14 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
         URL.revokeObjectURL(url);
     };
 
+    const saveAsTemplate = () => {
+        const name = saveName.trim();
+        if (!name) return;
+        setUserPacks(saveUserPack(exportCurrentSetup(scope, resolved, name)));
+        setShowSave(false);
+        setSaveName('');
+    };
+
     return (
         <div>
             <div className="flex gap-1">
@@ -352,6 +362,14 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
                 >
                     {t('template.export')}
                 </button>
+                <button
+                    type="button"
+                    data-template-save-toggle
+                    onClick={() => setShowSave((current) => !current)}
+                    className="flex-1 rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                >
+                    {t('template.save')}
+                </button>
                 <input
                     ref={inputRef}
                     type="file"
@@ -362,6 +380,27 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
                     className="hidden"
                 />
             </div>
+            {showSave && (
+                <div className="mt-1 flex gap-1">
+                    <input
+                        type="text"
+                        value={saveName}
+                        onChange={(event) => setSaveName(event.target.value)}
+                        placeholder={t('template.save.namePlaceholder')}
+                        data-template-save-name
+                        className="min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                    />
+                    <button
+                        type="button"
+                        data-template-save-confirm
+                        disabled={!saveName.trim()}
+                        onClick={saveAsTemplate}
+                        className={btnPrimary}
+                    >
+                        {t('template.save.confirm')}
+                    </button>
+                </div>
+            )}
             <div className="mt-2 grid grid-cols-2 gap-1">
                 {builtinTemplatePacks().map(({ id, pack }) => (
                     <TemplateCard

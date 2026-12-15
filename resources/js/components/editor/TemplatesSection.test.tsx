@@ -35,6 +35,14 @@ describe('<TemplatesSection> grid', () => {
         expect(html).toContain('accept=".syvt.json,.prfpset,.srt,.ass,.ssa,.prproj"');
         expect(html).toContain('data-template-export=');
     });
+
+    it('renders a save-as-template toggle, collapsed until clicked', () => {
+        const html = sectionHtml();
+        expect(html).toContain('data-template-save-toggle');
+        expect(html).toContain(en['template.save']);
+        expect(html).not.toContain('data-template-save-name');
+        expect(html).not.toContain('data-template-save-confirm');
+    });
 });
 
 describe('<ImportPreviewDialog>', () => {
