@@ -1,8 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { ProjectThumbnail } from './Dashboard';
-import type { Project } from '../types/editor';
+import { ProjectThumbnail, StatusBadge } from './Dashboard';
+import type { Project, ProjectStatus } from '../types/editor';
 
 function project(patch: Partial<Project> = {}): Project {
     return {
@@ -15,6 +15,7 @@ function project(patch: Partial<Project> = {}): Project {
         videoSrc: '/api/projects/1/video',
         thumbnailSrc: '/api/projects/1/thumbnail',
         createdAt: '2026-12-12',
+        status: 'ready',
         ...patch,
     };
 }
@@ -30,5 +31,17 @@ describe('<ProjectThumbnail>', () => {
         const html = renderToString(<ProjectThumbnail project={project({ thumbnailSrc: null })} />);
         expect(html).not.toContain('<img');
         expect(html).toContain('<svg');
+    });
+});
+
+describe('<StatusBadge>', () => {
+    it.each<[ProjectStatus, string]>([
+        ['draft', 'Draft'],
+        ['transcribing', 'Transcribing'],
+        ['ready', 'Ready'],
+        ['exported', 'Exported'],
+        ['failed', 'Failed'],
+    ])('labels the %s status as %s', (status, label) => {
+        expect(renderToString(<StatusBadge status={status} />)).toContain(label);
     });
 });

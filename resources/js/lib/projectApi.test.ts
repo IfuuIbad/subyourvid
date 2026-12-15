@@ -13,6 +13,7 @@ function payload(patch: Partial<ProjectPayload> = {}): ProjectPayload {
         videoUrl: '/api/projects/7/video',
         thumbnailUrl: '/api/projects/7/thumbnail',
         createdAt: '2026-12-09T10:36:12.123456Z',
+        status: 'ready',
         ...patch,
     };
 }
@@ -35,6 +36,10 @@ describe('toProject', () => {
 
     it('trims createdAt to the date-only form the UI displays', () => {
         expect(toProject(payload()).createdAt).toBe('2026-12-09');
+    });
+
+    it('passes through the server-derived status badge', () => {
+        expect(toProject(payload({ status: 'transcribing' })).status).toBe('transcribing');
     });
 
     it('rejects an invalid fps instead of inventing one', () => {

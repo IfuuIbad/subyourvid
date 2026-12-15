@@ -27,6 +27,13 @@ export const en = {
     'dashboard.sort.name': 'Name',
     'dashboard.view.grid': 'Grid view',
     'dashboard.view.list': 'List view',
+    'dashboard.status.filterLabel': 'Filter by status',
+    'dashboard.status.all': 'All',
+    'dashboard.status.draft': 'Draft',
+    'dashboard.status.transcribing': 'Transcribing',
+    'dashboard.status.ready': 'Ready',
+    'dashboard.status.exported': 'Exported',
+    'dashboard.status.failed': 'Failed',
 
     // Actionable error strings (paired with a raw cause line under "error.detail")
     'error.retry': 'Try again',

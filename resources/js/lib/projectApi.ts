@@ -1,7 +1,7 @@
 // Thin client for the project API (src/http/handlers/projects.rs).
 
 import { makeFps } from '../../../lib/time';
-import type { Project } from '../types/editor';
+import type { Project, ProjectStatus } from '../types/editor';
 
 export interface ProjectPayload {
     id: number;
@@ -13,6 +13,7 @@ export interface ProjectPayload {
     videoUrl: string;
     thumbnailUrl: string | null;
     createdAt: string;
+    status: ProjectStatus;
 }
 
 export function toProject(payload: ProjectPayload): Project {
@@ -28,6 +29,7 @@ export function toProject(payload: ProjectPayload): Project {
         videoSrc: payload.videoUrl,
         thumbnailSrc: payload.thumbnailUrl,
         createdAt: payload.createdAt.slice(0, 10),
+        status: payload.status,
     };
 }
 

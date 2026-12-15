@@ -29,6 +29,13 @@ export const id: typeof en = {
     'dashboard.sort.name': 'Nama',
     'dashboard.view.grid': 'Tampilan kisi',
     'dashboard.view.list': 'Tampilan daftar',
+    'dashboard.status.filterLabel': 'Saring berdasarkan status',
+    'dashboard.status.all': 'Semua',
+    'dashboard.status.draft': 'Draf',
+    'dashboard.status.transcribing': 'Transkripsi',
+    'dashboard.status.ready': 'Siap',
+    'dashboard.status.exported': 'Diekspor',
+    'dashboard.status.failed': 'Gagal',
 
     // String error yang bisa ditindaklanjuti (dipasang baris penyebab mentah di "error.detail")
     'error.retry': 'Coba lagi',

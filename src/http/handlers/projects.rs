@@ -9,8 +9,9 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::Project;
+use crate::models::{ExportJob, ExportStatus, Project};
 use crate::support::subtitle::frame::Fps;
+use crate::support::transcription::{self, TranscriptionState};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -71,16 +72,45 @@ pub async fn index() -> laravel::Result<Json<Value>> {
         .order_by(Project::id.desc())
         .get()
         .await?;
-    let projects: Vec<Value> = projects.iter().map(body).collect();
-    Ok(Json(json!({ "projects": projects })))
+    let mut bodies = Vec::with_capacity(projects.len());
+    for project in &projects {
+        bodies.push(body(project, status(project).await?));
+    }
+    Ok(Json(json!({ "projects": bodies })))
 }
 
 /// Probe fields and the video URL the editor player loads.
-pub async fn show(project: Project) -> Json<Value> {
-    Json(body(&project))
+pub async fn show(project: Project) -> laravel::Result<Json<Value>> {
+    let status = status(&project).await?;
+    Ok(Json(body(&project, status)))
 }
 
-fn body(project: &Project) -> Value {
+/// Where a project stands for the dashboard's status badge: queued/running
+/// transcription wins over a past export, a finished export wins over a
+/// finished-but-unexported transcript, and a failed transcription or export
+/// both surface as "failed" so the user knows to retry.
+async fn status(project: &Project) -> laravel::Result<&'static str> {
+    if let Some(run) = transcription::load(project.id).await? {
+        match run.state {
+            TranscriptionState::Queued | TranscriptionState::Running => return Ok("transcribing"),
+            TranscriptionState::Error => return Ok("failed"),
+            TranscriptionState::Done => {}
+        }
+    }
+    let latest_export = ExportJob::query()
+        .filter(ExportJob::project_id.eq(project.id))
+        .order_by(ExportJob::created_at.desc())
+        .first()
+        .await?;
+    Ok(match latest_export {
+        Some(job) if job.status == ExportStatus::Done => "exported",
+        Some(job) if job.status == ExportStatus::Failed => "failed",
+        _ if project.subtitle_doc_path.is_some() => "ready",
+        _ => "draft",
+    })
+}
+
+fn body(project: &Project, status: &'static str) -> Value {
     json!({
         "id": project.id,
         "name": project.name,
@@ -94,6 +124,7 @@ fn body(project: &Project) -> Value {
             .as_ref()
             .map(|_| format!("/api/projects/{}/thumbnail", project.id)),
         "createdAt": project.created_at,
+        "status": status,
     })
 }
 

@@ -10,11 +10,21 @@ import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { loadProjects } from '../lib/projectApi';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
-import type { Project } from '../types/editor';
+import type { Project, ProjectStatus } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
 
 type ViewMode = 'grid' | 'list';
 type SortKey = 'recent' | 'name';
+type StatusFilter = ProjectStatus | 'all';
+
+const STATUS_ORDER: ProjectStatus[] = ['draft', 'transcribing', 'ready', 'exported', 'failed'];
+const STATUS_BADGE_STYLE: Record<ProjectStatus, string> = {
+    draft: 'bg-surface-2 text-muted',
+    transcribing: 'bg-accent-subtle text-accent-text',
+    ready: 'bg-surface-3 text-ink',
+    exported: 'bg-success-subtle text-success',
+    failed: 'bg-danger-subtle text-danger',
+};
 
 interface InstalledModel {
     name: string;
@@ -357,6 +367,52 @@ function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (view: ViewM
     );
 }
 
+export function StatusBadge({ status }: { status: ProjectStatus }) {
+    const t = useT();
+    return (
+        <span
+            className={`inline-flex shrink-0 items-center rounded-xs px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${STATUS_BADGE_STYLE[status]}`}
+        >
+            {t(`dashboard.status.${status}`)}
+        </span>
+    );
+}
+
+function StatusFilterTabs({
+    counts,
+    value,
+    onChange,
+}: {
+    counts: Record<StatusFilter, number>;
+    value: StatusFilter;
+    onChange: (status: StatusFilter) => void;
+}) {
+    const t = useT();
+    const options: StatusFilter[] = ['all', ...STATUS_ORDER];
+
+    return (
+        <div role="tablist" aria-label={t('dashboard.status.filterLabel')} className="flex flex-wrap gap-1">
+            {options.map((option) => (
+                <button
+                    key={option}
+                    type="button"
+                    role="tab"
+                    aria-selected={value === option}
+                    onClick={() => onChange(option)}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 text-xs ${
+                        value === option
+                            ? 'border-accent-border bg-accent-subtle text-accent-text'
+                            : 'border-line text-secondary hover:border-strong'
+                    }`}
+                >
+                    {option === 'all' ? t('dashboard.status.all') : t(`dashboard.status.${option}`)}
+                    <span className="font-mono text-[10px] text-muted">{counts[option]}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
@@ -375,6 +431,7 @@ export default function Dashboard() {
     const [showTour, setShowTour] = useState(false);
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState<SortKey>('recent');
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [view, setView] = useState<ViewMode>('grid');
     const [models, setModels] = useState<InstalledModel[]>([]);
     const [device, setDevice] = useState<DeviceInfo | null>(null);
@@ -431,13 +488,27 @@ export default function Dashboard() {
         };
     }, []);
 
-    const visibleProjects = useMemo(() => {
+    const searchedProjects = useMemo(() => {
         const query = search.trim().toLowerCase();
-        const filtered = query ? projects.filter((project) => project.name.toLowerCase().includes(query)) : projects;
+        return query ? projects.filter((project) => project.name.toLowerCase().includes(query)) : projects;
+    }, [projects, search]);
+
+    const statusCounts = useMemo(() => {
+        const counts = { all: searchedProjects.length } as Record<StatusFilter, number>;
+        for (const status of STATUS_ORDER) counts[status] = 0;
+        for (const project of searchedProjects) counts[project.status] += 1;
+        return counts;
+    }, [searchedProjects]);
+
+    const visibleProjects = useMemo(() => {
+        const filtered =
+            statusFilter === 'all'
+                ? searchedProjects
+                : searchedProjects.filter((project) => project.status === statusFilter);
         return [...filtered].sort((a, b) =>
             sort === 'name' ? a.name.localeCompare(b.name, intlLocale()) : b.createdAt.localeCompare(a.createdAt),
         );
-    }, [projects, search, sort]);
+    }, [searchedProjects, statusFilter, sort]);
 
     return (
         <>
@@ -547,6 +618,10 @@ export default function Dashboard() {
                             </div>
                         </div>
 
+                        {loadState === 'ready' && projects.length > 0 && (
+                            <StatusFilterTabs counts={statusCounts} value={statusFilter} onChange={setStatusFilter} />
+                        )}
+
                         <UploadDropzone />
 
                         {loadState === 'loading' && (
@@ -604,9 +679,12 @@ export default function Dashboard() {
                                     >
                                         <ProjectThumbnail project={project} />
                                         <div className="space-y-1 p-3">
-                                            <h2 className="truncate text-sm font-semibold group-hover:text-accent-text">
-                                                {project.name}
-                                            </h2>
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                <h2 className="min-w-0 truncate text-sm font-semibold group-hover:text-accent-text">
+                                                    {project.name}
+                                                </h2>
+                                                <StatusBadge status={project.status} />
+                                            </div>
                                             <ProjectMeta project={project} />
                                         </div>
                                     </Link>
@@ -626,9 +704,12 @@ export default function Dashboard() {
                                             <ProjectThumbnail project={project} />
                                         </div>
                                         <div className="min-w-0 flex-1">
-                                            <h2 className="truncate text-sm font-medium group-hover:text-accent-text">
-                                                {project.name}
-                                            </h2>
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                <h2 className="min-w-0 truncate text-sm font-medium group-hover:text-accent-text">
+                                                    {project.name}
+                                                </h2>
+                                                <StatusBadge status={project.status} />
+                                            </div>
                                             <ProjectMeta project={project} />
                                         </div>
                                     </Link>

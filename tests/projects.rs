@@ -1,7 +1,10 @@
 use std::process::Command;
 
-use app::models::Project;
+use app::models::{ExportJob, ExportKind, ExportStatus, Project};
+use app::services::whisper::{WhisperLanguage, WhisperModel};
+use app::support::transcription::{self, TranscriptionState, TranscriptionStatus};
 use laravel::http::client::Attachment;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -189,6 +192,113 @@ async fn an_old_project_without_a_thumbnail_404s(app: Application) -> laravel::R
     app.get(format!("/api/projects/{}/thumbnail", project.id))
         .await
         .assert_status(404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_freshly_uploaded_project_has_the_draft_status(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("draft"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_queued_or_running_transcription_reports_the_transcribing_status(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+    transcription::save(
+        project.id,
+        &TranscriptionStatus::at(
+            TranscriptionState::Running,
+            40,
+            WhisperModel::Tiny,
+            WhisperLanguage::default(),
+        ),
+    )
+    .await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("transcribing"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failed_transcription_reports_the_failed_status(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+    transcription::save(
+        project.id,
+        &TranscriptionStatus::failed(WhisperModel::Tiny, WhisperLanguage::default(), "boom"),
+    )
+    .await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("failed"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_transcribed_project_without_an_export_reports_the_ready_status(app: Application) -> laravel::Result<()> {
+    let mut project = Project::factory().create().await?;
+    update!(project {
+        subtitle_doc_path: Some(format!("storage/app/projects/{}/subtitles.json", project.id)),
+    })
+    .await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("ready"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_project_with_a_finished_export_reports_the_exported_status(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+    let mut export_job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Mp4Landscape }).await?;
+    update!(export_job {
+        status: ExportStatus::Done
+    })
+    .await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("exported"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_project_whose_latest_export_failed_reports_the_failed_status(app: Application) -> laravel::Result<()> {
+    let project = Project::factory().create().await?;
+    let mut export_job = create!(ExportJob::factory() { project: &project, kind: ExportKind::Srt }).await?;
+    update!(export_job {
+        status: ExportStatus::Failed
+    })
+    .await?;
+
+    let body = app
+        .get(format!("/api/projects/{}", project.id))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["status"], json!("failed"));
     Ok(())
 }
 
