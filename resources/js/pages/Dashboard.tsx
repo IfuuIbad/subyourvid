@@ -8,8 +8,9 @@ import { intlLocale, setLocale, useLocale, useT } from '../i18n';
 import { btnBase, btnDanger, btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
 import { defaultLayoutsFor } from '../lib/export';
 import { failureKey } from '../lib/errors';
-import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
+import { formatBytes, formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { deleteProject, loadProjects } from '../lib/projectApi';
+import { freeProjectVideo, loadStorageUsage, type StorageUsage } from '../lib/storageApi';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
 import type { Project, ProjectStatus } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
@@ -461,6 +462,63 @@ function SelectionBar({
     );
 }
 
+function FreeSpaceDialog({
+    usage,
+    freeingId,
+    error,
+    onFree,
+    onClose,
+}: {
+    usage: StorageUsage;
+    freeingId: number | null;
+    error: string | null;
+    onFree: (id: number) => void;
+    onClose: () => void;
+}) {
+    const t = useT();
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+            <div className="w-full max-w-sm space-y-3 rounded-md border border-line bg-panel p-4 shadow-e2">
+                <h2 className="text-sm font-semibold text-ink">{t('dashboard.storage.title')}</h2>
+                {error && <p className="text-xs text-danger">{error}</p>}
+                {usage.projects.length === 0 ? (
+                    <p className="text-xs text-muted">{t('dashboard.storage.empty')}</p>
+                ) : (
+                    <ul className="max-h-64 space-y-1 overflow-y-auto">
+                        {usage.projects.map((project) => (
+                            <li key={project.id} className="flex items-center gap-2 py-1 text-xs">
+                                <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                                <span className="font-mono text-muted">
+                                    {formatBytes(project.videoBytes, intlLocale())}
+                                </span>
+                                {project.canFreeSpace ? (
+                                    <button
+                                        type="button"
+                                        disabled={freeingId === project.id}
+                                        onClick={() => onFree(project.id)}
+                                        className={btnSecondary}
+                                    >
+                                        {freeingId === project.id
+                                            ? t('dashboard.storage.freeing')
+                                            : t('dashboard.storage.freeAction')}
+                                    </button>
+                                ) : (
+                                    <span className="text-muted">{t('dashboard.storage.needsExport')}</span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <div className="flex justify-end">
+                    <button type="button" onClick={onClose} className={btnSecondary}>
+                        {t('dashboard.storage.close')}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
@@ -489,6 +547,10 @@ export default function Dashboard() {
     const [models, setModels] = useState<InstalledModel[]>([]);
     const [device, setDevice] = useState<DeviceInfo | null>(null);
     const [libraryCount, setLibraryCount] = useState<number | null>(null);
+    const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
+    const [showFreeSpace, setShowFreeSpace] = useState(false);
+    const [freeingId, setFreeingId] = useState<number | null>(null);
+    const [freeError, setFreeError] = useState<string | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -548,6 +610,29 @@ export default function Dashboard() {
             cancelled = true;
         };
     }, []);
+
+    const refreshStorageUsage = () => {
+        loadStorageUsage()
+            .then(setStorageUsage)
+            .catch(() => {
+                // sidebar meter stays empty; not critical path for the dashboard
+            });
+    };
+
+    useEffect(refreshStorageUsage, [reloadTick]);
+
+    const freeVideo = async (id: number) => {
+        setFreeingId(id);
+        setFreeError(null);
+        try {
+            await freeProjectVideo(id);
+            refreshStorageUsage();
+        } catch {
+            setFreeError(t('dashboard.storage.error'));
+        } finally {
+            setFreeingId(null);
+        }
+    };
 
     const statusCounts = useMemo(() => {
         const counts = { all: projects.length } as Record<StatusFilter, number>;
@@ -630,6 +715,7 @@ export default function Dashboard() {
         setProjects((current) => current.filter((project) => !deletedIds.has(project.id)));
         setLibraryCount((current) => (current === null ? current : current - deletedIds.size));
         setSelectedIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))));
+        if (deletedIds.size > 0) refreshStorageUsage();
         setBulkBusy(null);
         if (failed > 0) setBulkMessage(t('dashboard.select.deleteError', { count: failed }));
         if (deletedIds.size === targets.length) exitSelectMode();
@@ -726,6 +812,24 @@ export default function Dashboard() {
                             ) : (
                                 models.map((model) => <span key={model.name}>{model.name}</span>)
                             )}
+                        </div>
+                        <div className="mt-3 space-y-1 border-t border-subtle px-2 pt-3 text-xs">
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted">{t('dashboard.storage.label')}</span>
+                                <span className="font-mono">
+                                    {storageUsage ? formatBytes(storageUsage.totalBytes, intlLocale()) : '—'}
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setFreeError(null);
+                                    setShowFreeSpace(true);
+                                }}
+                                className="text-accent-text hover:underline"
+                            >
+                                {t('dashboard.storage.freeUp')}
+                            </button>
                         </div>
                     </nav>
 
@@ -951,6 +1055,16 @@ export default function Dashboard() {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {showFreeSpace && storageUsage && (
+                <FreeSpaceDialog
+                    usage={storageUsage}
+                    freeingId={freeingId}
+                    error={freeError}
+                    onFree={freeVideo}
+                    onClose={() => setShowFreeSpace(false)}
+                />
             )}
         </>
     );
