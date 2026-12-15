@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteProject, toProject, type ProjectPayload } from './projectApi';
+import { deleteProject, loadProjects, toProject, type ProjectPayload } from './projectApi';
 
 function payload(patch: Partial<ProjectPayload> = {}): ProjectPayload {
     return {
@@ -44,6 +44,39 @@ describe('toProject', () => {
 
     it('rejects an invalid fps instead of inventing one', () => {
         expect(() => toProject(payload({ fps: { numerator: 0, denominator: 1 } }))).toThrow(/invalid fps/);
+    });
+});
+
+describe('loadProjects', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('fetches the unfiltered list with no query', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ projects: [] }) }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await loadProjects();
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/projects');
+    });
+
+    it('sends a trimmed, encoded q param when searching', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ projects: [] }) }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await loadProjects('  jelly fish  ');
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/projects?q=jelly%20fish');
+    });
+
+    it('skips the q param for an empty or whitespace-only search', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ projects: [] }) }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await loadProjects('   ');
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/projects');
     });
 });
 

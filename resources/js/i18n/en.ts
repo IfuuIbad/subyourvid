@@ -15,6 +15,7 @@ export const en = {
     'dashboard.dropBrowse': 'Browse…',
     'dashboard.search.placeholder': 'Search projects…',
     'dashboard.search.label': 'Search',
+    'dashboard.search.noResults': 'No projects match "{query}" — searches titles and transcripts.',
     'dashboard.newProject': 'New project',
     'dashboard.settings': 'Settings',
     'dashboard.nav.projects': 'Projects',

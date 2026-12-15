@@ -488,6 +488,7 @@ export default function Dashboard() {
     const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [models, setModels] = useState<InstalledModel[]>([]);
     const [device, setDevice] = useState<DeviceInfo | null>(null);
+    const [libraryCount, setLibraryCount] = useState<number | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -505,13 +506,20 @@ export default function Dashboard() {
         return () => window.removeEventListener('keydown', onKeyDown);
     }, []);
 
+    const [debouncedSearch, setDebouncedSearch] = useState('');
+    useEffect(() => {
+        const timer = window.setTimeout(() => setDebouncedSearch(search), 250);
+        return () => window.clearTimeout(timer);
+    }, [search]);
+
     useEffect(() => {
         let cancelled = false;
         setLoadState('loading');
-        loadProjects()
+        loadProjects(debouncedSearch)
             .then((loaded) => {
                 if (cancelled) return;
                 setProjects(loaded);
+                if (debouncedSearch === '') setLibraryCount(loaded.length);
                 setLoadState('ready');
             })
             .catch(() => {
@@ -522,7 +530,7 @@ export default function Dashboard() {
         return () => {
             cancelled = true;
         };
-    }, [reloadTick]);
+    }, [reloadTick, debouncedSearch]);
 
     useEffect(() => {
         let cancelled = false;
@@ -541,27 +549,20 @@ export default function Dashboard() {
         };
     }, []);
 
-    const searchedProjects = useMemo(() => {
-        const query = search.trim().toLowerCase();
-        return query ? projects.filter((project) => project.name.toLowerCase().includes(query)) : projects;
-    }, [projects, search]);
-
     const statusCounts = useMemo(() => {
-        const counts = { all: searchedProjects.length } as Record<StatusFilter, number>;
+        const counts = { all: projects.length } as Record<StatusFilter, number>;
         for (const status of STATUS_ORDER) counts[status] = 0;
-        for (const project of searchedProjects) counts[project.status] += 1;
+        for (const project of projects) counts[project.status] += 1;
         return counts;
-    }, [searchedProjects]);
+    }, [projects]);
 
     const visibleProjects = useMemo(() => {
         const filtered =
-            statusFilter === 'all'
-                ? searchedProjects
-                : searchedProjects.filter((project) => project.status === statusFilter);
+            statusFilter === 'all' ? projects : projects.filter((project) => project.status === statusFilter);
         return [...filtered].sort((a, b) =>
             sort === 'name' ? a.name.localeCompare(b.name, intlLocale()) : b.createdAt.localeCompare(a.createdAt),
         );
-    }, [searchedProjects, statusFilter, sort]);
+    }, [projects, statusFilter, sort]);
 
     const toggleSelected = (id: number) => {
         setSelectedIds((current) => {
@@ -627,6 +628,7 @@ export default function Dashboard() {
             }
         }
         setProjects((current) => current.filter((project) => !deletedIds.has(project.id)));
+        setLibraryCount((current) => (current === null ? current : current - deletedIds.size));
         setSelectedIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))));
         setBulkBusy(null);
         if (failed > 0) setBulkMessage(t('dashboard.select.deleteError', { count: failed }));
@@ -714,7 +716,7 @@ export default function Dashboard() {
                         <span className="flex h-7 items-center gap-2 rounded-sm bg-surface-3 px-2 text-sm font-medium">
                             {t('dashboard.nav.projects')}
                             <span className="ml-auto font-mono text-xs text-muted">
-                                {loadState === 'ready' ? formatNumber(projects.length, intlLocale()) : ''}
+                                {libraryCount !== null ? formatNumber(libraryCount, intlLocale()) : ''}
                             </span>
                         </span>
                         <div className="mt-3 px-2 text-xs font-medium text-muted">{t('dashboard.nav.models')}</div>
@@ -732,7 +734,7 @@ export default function Dashboard() {
                             <div className="flex items-baseline gap-2">
                                 <h1 className="text-xl font-semibold tracking-tight">{t('dashboard.title')}</h1>
                                 <span className="font-mono text-sm text-muted">
-                                    {loadState === 'ready' ? formatNumber(projects.length, intlLocale()) : ''}
+                                    {libraryCount !== null ? formatNumber(libraryCount, intlLocale()) : ''}
                                 </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -789,7 +791,15 @@ export default function Dashboard() {
                             </div>
                         )}
 
-                        {loadState === 'ready' && projects.length === 0 && (
+                        {loadState === 'ready' && projects.length === 0 && debouncedSearch !== '' && (
+                            <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
+                                <p className="text-sm font-medium text-ink">
+                                    {t('dashboard.search.noResults', { query: debouncedSearch })}
+                                </p>
+                            </div>
+                        )}
+
+                        {loadState === 'ready' && projects.length === 0 && debouncedSearch === '' && (
                             <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
                                 <p className="text-sm font-medium text-ink">{t('dashboard.emptyTitle')}</p>
                                 <p className="mt-1 text-xs text-muted">{t('dashboard.emptyHint')}</p>
@@ -895,7 +905,7 @@ export default function Dashboard() {
 
             {showWelcome && (
                 <WelcomeSplash
-                    hasProject={projects.length > 0}
+                    hasProject={(libraryCount ?? 0) > 0}
                     onUpload={() => {
                         markWelcomeSeen();
                         setShowWelcome(false);

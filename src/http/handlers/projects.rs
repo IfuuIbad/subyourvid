@@ -11,6 +11,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::config::services::Storage;
+use crate::http::handlers::project_subtitles;
 use crate::models::{ExportJob, ExportStatus, Project};
 use crate::support::subtitle::frame::Fps;
 use crate::support::transcription::{self, TranscriptionState};
@@ -67,18 +68,47 @@ pub async fn store(storage: Section<Storage>, Valid(input): Valid<StoreProject>)
     })))
 }
 
-/// Project list for the dashboard, newest first.
-pub async fn index() -> laravel::Result<Json<Value>> {
+#[laravel::query]
+pub struct IndexQuery {
+    pub q: Option<String>,
+}
+
+/// Project list for the dashboard, newest first. `q` matches the project name or, for a
+/// project that has been transcribed, its cue text -- a draft with no subtitle document
+/// yet never triggers `load_document`, which would otherwise create one as a side effect.
+pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Json<Value>> {
     let projects = Project::query()
         .order_by(Project::created_at.desc())
         .order_by(Project::id.desc())
         .get()
         .await?;
+    let needle = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(str::to_lowercase);
     let mut bodies = Vec::with_capacity(projects.len());
     for project in &projects {
+        if let Some(needle) = &needle
+            && !matches_search(project, needle).await?
+        {
+            continue;
+        }
         bodies.push(body(project, status(project).await?));
     }
     Ok(Json(json!({ "projects": bodies })))
+}
+
+async fn matches_search(project: &Project, needle: &str) -> laravel::Result<bool> {
+    if project.name.to_lowercase().contains(needle) {
+        return Ok(true);
+    }
+    if project.subtitle_doc_path.is_none() {
+        return Ok(false);
+    }
+    let document = project_subtitles::load_document(project).await?;
+    Ok(document.cues.iter().any(|cue| cue.text.to_lowercase().contains(needle)))
 }
 
 /// Probe fields and the video URL the editor player loads.

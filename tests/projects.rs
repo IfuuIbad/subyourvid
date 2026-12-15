@@ -354,6 +354,70 @@ async fn deleting_a_project_removes_its_row_and_video_directory(app: Application
 }
 
 #[laravel::test]
+async fn searching_matches_a_project_by_title(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    let matching = create!(Project::factory() { name: "Interview with the unicorn farmer".to_string() }).await?;
+    let other = create!(Project::factory() { name: "Quarterly earnings call".to_string() }).await?;
+
+    let body = app.get("/api/projects?q=unicorn").await.assert_ok().json();
+    let ids: Vec<u64> = body["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![matching.id]);
+    assert!(!ids.contains(&other.id));
+    Ok(())
+}
+
+#[laravel::test]
+async fn searching_matches_a_project_by_cue_text(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    let mut project = Project::factory().create().await?;
+    update!(project {
+        subtitle_doc_path: Some(format!("storage/app/projects/{}/subtitles.json", project.id)),
+    })
+    .await?;
+    app.put(format!("/api/projects/{}/subtitle", project.id))
+        .json(json!({
+            "version": 1,
+            "fps": { "numerator": 30, "denominator": 1 },
+            "cues": [{ "id": 1, "startFrame": 0, "endFrame": 30, "text": "the jellyfish parade starts at noon" }],
+        }))
+        .await
+        .assert_ok();
+
+    let body = app.get("/api/projects?q=jellyfish").await.assert_ok().json();
+    let ids: Vec<u64> = body["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|project| project["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![project.id]);
+    Ok(())
+}
+
+/// A draft project (never transcribed) has no subtitle document on disk. Search must not
+/// call `project_subtitles::load_document` for it -- that call creates an empty document as
+/// a side effect, which would silently give every draft a subtitle file just by searching.
+#[laravel::test]
+async fn searching_does_not_create_a_subtitle_document_for_a_draft_project(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let disk = storage::fake("app")?;
+    let project = create!(Project::factory() { name: "Untouched draft".to_string() }).await?;
+
+    let body = app.get("/api/projects?q=jellyfish").await.assert_ok().json();
+    assert_eq!(body["projects"].as_array().unwrap().len(), 0);
+    disk.assert_missing(&format!("projects/{}/subtitle.json", project.id))
+        .await;
+    Ok(())
+}
+
+#[laravel::test]
 async fn deleting_a_project_cascades_its_export_jobs(app: Application) -> laravel::Result<()> {
     let _guard = STORAGE_GUARD.lock().await;
     let project = Project::factory().create().await?;

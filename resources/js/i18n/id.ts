@@ -17,6 +17,7 @@ export const id: typeof en = {
     'dashboard.dropBrowse': 'Telusuri…',
     'dashboard.search.placeholder': 'Cari proyek…',
     'dashboard.search.label': 'Cari',
+    'dashboard.search.noResults': 'Tidak ada proyek yang cocok dengan "{query}" — mencari judul dan transkrip.',
     'dashboard.newProject': 'Proyek baru',
     'dashboard.settings': 'Pengaturan',
     'dashboard.nav.projects': 'Proyek',

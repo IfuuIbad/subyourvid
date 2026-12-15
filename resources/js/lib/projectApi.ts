@@ -33,8 +33,10 @@ export function toProject(payload: ProjectPayload): Project {
     };
 }
 
-export async function loadProjects(): Promise<Project[]> {
-    const response = await fetch('/api/projects');
+export async function loadProjects(query?: string): Promise<Project[]> {
+    const search = query?.trim();
+    const url = search ? `/api/projects?q=${encodeURIComponent(search)}` : '/api/projects';
+    const response = await fetch(url);
     if (!response.ok) throw new Error(`projects load failed: ${response.status}`);
     const body = (await response.json()) as { projects: ProjectPayload[] };
     return body.projects.map(toProject);
