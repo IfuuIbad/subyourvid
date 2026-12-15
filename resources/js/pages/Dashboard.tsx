@@ -1,18 +1,30 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 
-import { LanguageToggle } from '../components/LanguageToggle';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { TourOverlay } from '../components/TourOverlay';
 import { WelcomeSplash } from '../components/WelcomeSplash';
-import { intlLocale, useT } from '../i18n';
-import { btnGhost, btnSecondary } from '../lib/buttons';
+import { intlLocale, setLocale, useLocale, useT } from '../i18n';
+import { btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
 import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
 import { loadProjects } from '../lib/projectApi';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
 import type { Project } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
+
+type ViewMode = 'grid' | 'list';
+type SortKey = 'recent' | 'name';
+
+interface InstalledModel {
+    name: string;
+    installed: boolean;
+}
+
+interface DeviceInfo {
+    name: string;
+    backend: 'vulkan' | 'cpu';
+}
 
 function UploadDropzone() {
     const t = useT();
@@ -59,8 +71,8 @@ function UploadDropzone() {
         <div className="space-y-2">
             <label
                 data-tour="dropzone"
-                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed bg-surface-2 px-6 py-10 text-center transition-colors ${
-                    dragging ? 'border-accent bg-accent-subtle' : 'border-line hover:border-strong'
+                className={`flex min-h-11 cursor-pointer flex-wrap items-center gap-2.5 rounded-md border border-dashed px-3 py-2 text-sm text-secondary transition-colors ${
+                    dragging ? 'border-accent bg-accent-subtle' : 'border-strong hover:border-accent-border'
                 }`}
                 onDragOver={(event) => {
                     event.preventDefault();
@@ -84,26 +96,40 @@ function UploadDropzone() {
                         if (file) upload(file);
                     }}
                 />
+                <svg
+                    viewBox="0 0 16 16"
+                    className="h-4 w-4 flex-none"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                >
+                    <path d="M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10" />
+                </svg>
                 {progress === null ? (
                     <>
-                        <p className="text-sm font-medium text-ink">{t('dashboard.dropTitle')}</p>
-                        <p className="text-xs text-muted">{t('dashboard.dropHint')}</p>
+                        <span>{t('dashboard.dropTitle')}</span>
+                        <span className="font-mono text-xs text-muted">{t('dashboard.dropHint')}</span>
                     </>
                 ) : (
-                    <>
-                        <p className="text-sm font-medium text-ink">
-                            {t('dashboard.uploading', { percent: progress })}
-                        </p>
-                        <div className="mt-1 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
-                            <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
-                        </div>
-                    </>
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                        {t('dashboard.uploading', { percent: progress })}
+                        <span className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-line">
+                            <span className="block h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
+                        </span>
+                    </span>
                 )}
+                <span className="flex-1" />
+                <button type="button" className={btnSecondary}>
+                    {t('dashboard.dropBrowse')}
+                </button>
             </label>
 
             {progress === null && failStatus !== undefined && (
                 <div className="space-y-1 rounded-md border border-line bg-panel px-4 py-3 text-center">
-                    <p className="text-xs font-medium text-red-500">{t('dashboard.uploadError')}</p>
+                    <p className="text-xs font-medium text-danger">{t('dashboard.uploadError')}</p>
                     <p className="text-xs text-muted">{t(failureKey(failStatus))}</p>
                     {lastFileRef.current && (
                         <button type="button" onClick={() => upload(lastFileRef.current!)} className={btnSecondary}>
@@ -121,7 +147,7 @@ export function ProjectThumbnail({ project }: { project: Project }) {
 
     if (!project.thumbnailSrc || broken) {
         return (
-            <div className="flex aspect-video items-center justify-center rounded-sm bg-line/40 text-muted">
+            <div className="flex aspect-video items-center justify-center rounded-xs bg-line/40 text-muted">
                 <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.5">
                     <rect x="3" y="5" width="18" height="14" rx="1.5" />
                     <path d="M8 9.5v5l4.5-2.5z" fill="currentColor" stroke="none" />
@@ -135,14 +161,14 @@ export function ProjectThumbnail({ project }: { project: Project }) {
             src={project.thumbnailSrc}
             alt=""
             loading="lazy"
-            className="aspect-video w-full rounded-sm object-cover"
+            className="aspect-video w-full rounded-xs object-cover"
             onError={() => setBroken(true)}
         />
     );
 }
 
-/** "⋯" header menu: currently a single re-trigger entry for the welcome splash. */
-function HeaderMenu({ onShowWelcome }: { onShowWelcome: () => void }) {
+/** Settings menu: theme cycling + re-triggering the welcome splash. */
+function SettingsMenu({ onShowWelcome }: { onShowWelcome: () => void }) {
     const t = useT();
     const [open, setOpen] = useState(false);
 
@@ -153,16 +179,33 @@ function HeaderMenu({ onShowWelcome }: { onShowWelcome: () => void }) {
                 data-header-menu
                 aria-haspopup="menu"
                 aria-expanded={open}
+                aria-label={t('dashboard.settings')}
+                title={t('dashboard.settings')}
                 onClick={() => setOpen((current) => !current)}
-                className={btnGhost}
+                className={`${btnGhost} h-7 w-7 px-0`}
             >
-                {t('header.menu')}
+                <svg
+                    viewBox="0 0 16 16"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                >
+                    <circle cx="8" cy="8" r="2" />
+                    <path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" />
+                </svg>
             </button>
             {open && (
                 <div
                     role="menu"
-                    className="absolute right-0 z-10 mt-1 min-w-max rounded-md border border-line bg-panel p-1 shadow-lg"
+                    className="absolute right-0 z-10 mt-1 min-w-max space-y-1 rounded-md border border-line bg-panel p-1 shadow-lg"
                 >
+                    <div role="menuitem">
+                        <ThemeToggle />
+                    </div>
                     <button
                         type="button"
                         role="menuitem"
@@ -181,6 +224,148 @@ function HeaderMenu({ onShowWelcome }: { onShowWelcome: () => void }) {
     );
 }
 
+/** ID/EN segmented control (mockup chrome) over the shared locale store. */
+function LanguageSegmented() {
+    const locale = useLocale();
+    const t = useT();
+
+    return (
+        <div
+            role="radiogroup"
+            aria-label={t('language.label')}
+            className="inline-flex gap-0.5 rounded-sm border border-line bg-surface-2 p-0.5"
+        >
+            {(['id', 'en'] as const).map((option) => (
+                <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={locale === option}
+                    onClick={() => setLocale(option)}
+                    className={`h-5 rounded-xs px-1.5 text-xs font-medium ${
+                        locale === option ? 'bg-surface-4 text-ink' : 'text-secondary'
+                    }`}
+                >
+                    {option.toUpperCase()}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function DevicePill({ device }: { device: DeviceInfo | null }) {
+    const t = useT();
+    if (!device) return null;
+
+    return (
+        <span className="inline-flex items-center gap-1.5 rounded-sm border border-line px-2 py-0.5 text-xs text-secondary">
+            <span className={`h-1.5 w-1.5 rounded-full ${device.backend === 'vulkan' ? 'bg-success' : 'bg-muted'}`} />
+            {device.backend === 'vulkan'
+                ? t('dashboard.device.gpu', { name: device.name })
+                : t('dashboard.device.cpu', { name: device.name })}
+        </span>
+    );
+}
+
+function SortMenu({ sort, onChange }: { sort: SortKey; onChange: (sort: SortKey) => void }) {
+    const t = useT();
+    const [open, setOpen] = useState(false);
+    const label = sort === 'recent' ? t('dashboard.sort.recent') : t('dashboard.sort.name');
+
+    return (
+        <div className="relative">
+            <button
+                type="button"
+                aria-haspopup="listbox"
+                onClick={() => setOpen((current) => !current)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2 text-xs"
+            >
+                <span className="text-muted">{t('dashboard.sort.label')}</span>
+                {label}
+            </button>
+            {open && (
+                <div
+                    role="listbox"
+                    className="absolute right-0 z-10 mt-1 min-w-max rounded-md border border-line bg-panel p-1 shadow-lg"
+                >
+                    {(['recent', 'name'] as const).map((option) => (
+                        <button
+                            key={option}
+                            type="button"
+                            role="option"
+                            aria-selected={sort === option}
+                            onClick={() => {
+                                onChange(option);
+                                setOpen(false);
+                            }}
+                            className="block w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-surface"
+                        >
+                            {option === 'recent' ? t('dashboard.sort.recent') : t('dashboard.sort.name')}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (view: ViewMode) => void }) {
+    const t = useT();
+    return (
+        <div className="inline-flex gap-0.5">
+            <button
+                type="button"
+                aria-label={t('dashboard.view.grid')}
+                aria-pressed={view === 'grid'}
+                onClick={() => onChange('grid')}
+                className={`flex h-7 w-7 items-center justify-center rounded-sm ${view === 'grid' ? 'bg-surface-3 text-ink' : 'text-secondary'}`}
+            >
+                <svg
+                    viewBox="0 0 16 16"
+                    className="h-3.5 w-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    aria-hidden="true"
+                >
+                    <rect x="2" y="2" width="5" height="5" rx="1" />
+                    <rect x="9" y="2" width="5" height="5" rx="1" />
+                    <rect x="2" y="9" width="5" height="5" rx="1" />
+                    <rect x="9" y="9" width="5" height="5" rx="1" />
+                </svg>
+            </button>
+            <button
+                type="button"
+                aria-label={t('dashboard.view.list')}
+                aria-pressed={view === 'list'}
+                onClick={() => onChange('list')}
+                className={`flex h-7 w-7 items-center justify-center rounded-sm ${view === 'list' ? 'bg-surface-3 text-ink' : 'text-secondary'}`}
+            >
+                <svg
+                    viewBox="0 0 16 16"
+                    className="h-3.5 w-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                >
+                    <path d="M2 4h12M2 8h12M2 12h12" />
+                </svg>
+            </button>
+        </div>
+    );
+}
+
+function ProjectMeta({ project }: { project: Project }) {
+    return (
+        <p className="mt-1 text-xs text-muted">
+            {formatTimeShort(toSeconds(project.fps, project.durationFrames))} · {project.width}×{project.height} ·{' '}
+            {formatDate(project.createdAt, intlLocale())}
+        </p>
+    );
+}
+
 export default function Dashboard() {
     const t = useT();
     const [projects, setProjects] = useState<Project[]>([]);
@@ -188,9 +373,26 @@ export default function Dashboard() {
     const [reloadTick, setReloadTick] = useState(0);
     const [showWelcome, setShowWelcome] = useState(false);
     const [showTour, setShowTour] = useState(false);
+    const [search, setSearch] = useState('');
+    const [sort, setSort] = useState<SortKey>('recent');
+    const [view, setView] = useState<ViewMode>('grid');
+    const [models, setModels] = useState<InstalledModel[]>([]);
+    const [device, setDevice] = useState<DeviceInfo | null>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         if (!isWelcomeSeen()) setShowWelcome(true);
+    }, []);
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+                event.preventDefault();
+                searchRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
     }, []);
 
     useEffect(() => {
@@ -212,102 +414,229 @@ export default function Dashboard() {
         };
     }, [reloadTick]);
 
+    useEffect(() => {
+        let cancelled = false;
+        fetch('/api/models')
+            .then((response) => (response.ok ? response.json() : null))
+            .then((body: { models?: InstalledModel[]; device?: DeviceInfo | null } | null) => {
+                if (cancelled || !body) return;
+                setModels((body.models ?? []).filter((model) => model.installed));
+                setDevice(body.device ?? null);
+            })
+            .catch(() => {
+                // sidebar/pill stay empty; not critical path for the dashboard
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const visibleProjects = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        const filtered = query ? projects.filter((project) => project.name.toLowerCase().includes(query)) : projects;
+        return [...filtered].sort((a, b) =>
+            sort === 'name' ? a.name.localeCompare(b.name, intlLocale()) : b.createdAt.localeCompare(a.createdAt),
+        );
+    }, [projects, search, sort]);
+
     return (
         <>
             <Head title={t('dashboard.title')} />
 
-            <div className="min-h-screen bg-surface text-ink">
-                <header className="flex items-center justify-between border-b border-subtle bg-panel px-6 py-3">
-                    <Link href="/" className="text-sm font-medium hover:text-accent-text">
-                        SubYourVid
+            <div className="flex min-h-screen flex-col bg-surface text-ink">
+                <header className="flex min-h-12 flex-wrap items-center gap-3 border-b border-subtle bg-panel px-3 py-2">
+                    <Link href="/" className="flex items-center gap-2 pr-2">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-sm bg-accent">
+                            <svg
+                                viewBox="0 0 16 16"
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="#fff"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                aria-hidden="true"
+                            >
+                                <rect x="1.5" y="3" width="13" height="10" rx="2" />
+                                <path d="M4.5 10h3M9.5 10h2" />
+                            </svg>
+                        </span>
+                        <span className="text-sm font-semibold">SubYourVid</span>
                     </Link>
-                    <div className="flex items-center gap-2">
-                        <LanguageToggle />
-                        <ThemeToggle />
-                        <HeaderMenu onShowWelcome={() => setShowWelcome(true)} />
-                    </div>
+                    <label className="flex h-7 min-w-[200px] flex-[0_1_360px] items-center gap-2 rounded-sm border border-line bg-surface-2 px-2">
+                        <svg
+                            viewBox="0 0 16 16"
+                            className="h-3.5 w-3.5 flex-none text-muted"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                        >
+                            <circle cx="7" cy="7" r="4.5" />
+                            <path d="M10.5 10.5L14 14" />
+                        </svg>
+                        <input
+                            ref={searchRef}
+                            type="search"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder={t('dashboard.search.placeholder')}
+                            aria-label={t('dashboard.search.label')}
+                            className="min-w-0 flex-1 border-0 bg-transparent text-sm outline-none"
+                        />
+                        <kbd className="hidden h-[18px] flex-none items-center rounded-xs border border-strong px-1 font-mono text-[11px] text-muted sm:inline-flex">
+                            Ctrl K
+                        </kbd>
+                    </label>
+                    <span className="flex-1" />
+                    <DevicePill device={device} />
+                    <LanguageSegmented />
+                    <SettingsMenu onShowWelcome={() => setShowWelcome(true)} />
+                    <button
+                        type="button"
+                        onClick={() => document.querySelector<HTMLInputElement>('[data-upload-input]')?.click()}
+                        className={btnPrimary}
+                    >
+                        <svg
+                            viewBox="0 0 16 16"
+                            className="h-3.5 w-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M8 3v10M3 8h10" />
+                        </svg>
+                        {t('dashboard.newProject')}
+                    </button>
                 </header>
 
-                <main className="mx-auto max-w-5xl space-y-8 px-6 py-8">
-                    <div className="flex items-baseline justify-between">
-                        <h1 className="text-xl font-semibold">{t('dashboard.title')}</h1>
-                        <p className="text-xs text-muted">
-                            {loadState === 'loading'
-                                ? t('dashboard.loading')
-                                : loadState === 'ready'
-                                  ? t('dashboard.count', { count: formatNumber(projects.length, intlLocale()) })
-                                  : ''}
-                        </p>
-                    </div>
-
-                    <UploadDropzone />
-
-                    {loadState === 'loading' && (
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
-                            {[0, 1, 2].map((index) => (
-                                <div
-                                    key={index}
-                                    className="h-20 animate-pulse rounded-md border border-line bg-panel/60"
-                                />
-                            ))}
+                <div className="flex flex-1 flex-wrap">
+                    <nav
+                        aria-label={t('dashboard.nav.projects')}
+                        className="flex w-full flex-col gap-0.5 border-b border-subtle bg-panel p-2 sm:w-[220px] sm:border-r sm:border-b-0"
+                    >
+                        <span className="flex h-7 items-center gap-2 rounded-sm bg-surface-3 px-2 text-sm font-medium">
+                            {t('dashboard.nav.projects')}
+                            <span className="ml-auto font-mono text-xs text-muted">
+                                {loadState === 'ready' ? formatNumber(projects.length, intlLocale()) : ''}
+                            </span>
+                        </span>
+                        <div className="mt-3 px-2 text-xs font-medium text-muted">{t('dashboard.nav.models')}</div>
+                        <div className="flex flex-col gap-1 px-2 py-1 text-xs">
+                            {models.length === 0 ? (
+                                <span className="text-muted">{t('dashboard.nav.modelsEmpty')}</span>
+                            ) : (
+                                models.map((model) => <span key={model.name}>{model.name}</span>)
+                            )}
                         </div>
-                    )}
+                    </nav>
 
-                    {loadState === 'error' && (
-                        <div className="space-y-2 rounded-md border border-line px-6 py-8 text-center">
-                            <p className="text-sm font-medium text-ink">{t('dashboard.loadError')}</p>
-                            <button
-                                type="button"
-                                onClick={() => setReloadTick((tick) => tick + 1)}
-                                className={btnSecondary}
-                            >
-                                {t('error.retry')}
-                            </button>
+                    <main className="min-w-0 flex-[999_1_560px] space-y-4 p-6">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-baseline gap-2">
+                                <h1 className="text-xl font-semibold tracking-tight">{t('dashboard.title')}</h1>
+                                <span className="font-mono text-sm text-muted">
+                                    {loadState === 'ready' ? formatNumber(projects.length, intlLocale()) : ''}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <SortMenu sort={sort} onChange={setSort} />
+                                <ViewToggle view={view} onChange={setView} />
+                            </div>
                         </div>
-                    )}
 
-                    {loadState === 'ready' && projects.length === 0 && (
-                        <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
-                            <p className="text-sm font-medium text-ink">{t('dashboard.emptyTitle')}</p>
-                            <p className="mt-1 text-xs text-muted">{t('dashboard.emptyHint')}</p>
-                            <button
-                                type="button"
-                                data-tour-start
-                                onClick={() => {
-                                    clearTourStep();
-                                    setShowTour(true);
-                                }}
-                                className={`mt-3 ${btnSecondary}`}
-                            >
-                                {t('tour.start')}
-                            </button>
-                        </div>
-                    )}
+                        <UploadDropzone />
 
-                    {loadState === 'ready' && projects.length > 0 && (
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                            {projects.map((project) => (
-                                <Link
-                                    key={project.id}
-                                    href={`/editor?project=${project.id}`}
-                                    className="group rounded-md border border-line bg-panel p-4 hover:border-strong"
+                        {loadState === 'loading' && (
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
+                                {[0, 1, 2].map((index) => (
+                                    <div
+                                        key={index}
+                                        className="h-20 animate-pulse rounded-md border border-line bg-panel/60"
+                                    />
+                                ))}
+                            </div>
+                        )}
+
+                        {loadState === 'error' && (
+                            <div className="space-y-2 rounded-md border border-line px-6 py-8 text-center">
+                                <p className="text-sm font-medium text-ink">{t('dashboard.loadError')}</p>
+                                <button
+                                    type="button"
+                                    onClick={() => setReloadTick((tick) => tick + 1)}
+                                    className={btnSecondary}
                                 >
-                                    <ProjectThumbnail project={project} />
-                                    <h2 className="mt-3 text-sm font-medium group-hover:text-accent-text">
-                                        {project.name}
-                                    </h2>
-                                    <p className="mt-2 text-xs text-muted">
-                                        {formatTimeShort(toSeconds(project.fps, project.durationFrames))} ·{' '}
-                                        {project.width}×{project.height}
-                                    </p>
-                                    <p className="mt-1 text-xs text-muted">
-                                        {formatDate(project.createdAt, intlLocale())}
-                                    </p>
-                                </Link>
-                            ))}
-                        </div>
-                    )}
-                </main>
+                                    {t('error.retry')}
+                                </button>
+                            </div>
+                        )}
+
+                        {loadState === 'ready' && projects.length === 0 && (
+                            <div className="rounded-md border border-dashed border-line px-6 py-10 text-center">
+                                <p className="text-sm font-medium text-ink">{t('dashboard.emptyTitle')}</p>
+                                <p className="mt-1 text-xs text-muted">{t('dashboard.emptyHint')}</p>
+                                <button
+                                    type="button"
+                                    data-tour-start
+                                    onClick={() => {
+                                        clearTourStep();
+                                        setShowTour(true);
+                                    }}
+                                    className={`mt-3 ${btnSecondary}`}
+                                >
+                                    {t('tour.start')}
+                                </button>
+                            </div>
+                        )}
+
+                        {loadState === 'ready' && projects.length > 0 && view === 'grid' && (
+                            <div
+                                className="grid gap-4"
+                                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}
+                            >
+                                {visibleProjects.map((project) => (
+                                    <Link
+                                        key={project.id}
+                                        href={`/editor?project=${project.id}`}
+                                        className="group flex flex-col overflow-hidden rounded-md border border-line bg-panel hover:border-strong"
+                                    >
+                                        <ProjectThumbnail project={project} />
+                                        <div className="space-y-1 p-3">
+                                            <h2 className="truncate text-sm font-semibold group-hover:text-accent-text">
+                                                {project.name}
+                                            </h2>
+                                            <ProjectMeta project={project} />
+                                        </div>
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
+
+                        {loadState === 'ready' && projects.length > 0 && view === 'list' && (
+                            <div className="divide-y divide-subtle rounded-md border border-line">
+                                {visibleProjects.map((project) => (
+                                    <Link
+                                        key={project.id}
+                                        href={`/editor?project=${project.id}`}
+                                        className="group flex items-center gap-3 p-2 hover:bg-surface-3"
+                                    >
+                                        <div className="w-16 flex-none">
+                                            <ProjectThumbnail project={project} />
+                                        </div>
+                                        <div className="min-w-0 flex-1">
+                                            <h2 className="truncate text-sm font-medium group-hover:text-accent-text">
+                                                {project.name}
+                                            </h2>
+                                            <ProjectMeta project={project} />
+                                        </div>
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
+                    </main>
+                </div>
             </div>
 
             {showWelcome && (
