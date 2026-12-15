@@ -3,12 +3,14 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use laravel::config::Section;
 use laravel::http::{Created, UploadedFile};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::config::services::Storage;
 use crate::models::{ExportJob, ExportStatus, Project};
 use crate::support::subtitle::frame::Fps;
 use crate::support::transcription::{self, TranscriptionState};
@@ -22,7 +24,7 @@ pub struct StoreProject {
     name: Option<String>,
 }
 
-pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created<Value>> {
+pub async fn store(storage: Section<Storage>, Valid(input): Valid<StoreProject>) -> laravel::Result<Created<Value>> {
     let probe = probe_video(input.video.path())?;
     let name = input.name.unwrap_or_else(|| {
         Path::new(&input.video.client_name())
@@ -41,14 +43,14 @@ pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created
     })
     .await?;
 
-    let video_path = format!("storage/app/videos/{}/source.mp4", project.id);
+    let video_path = format!("{}/videos/{}/source.mp4", storage.app_root, project.id);
     let destination = Path::new(&video_path);
     fs::create_dir_all(destination.parent().unwrap())?;
     copy_when_unlocked(input.video.path(), destination)?;
     wait_until_readable(destination)?;
 
     let seek_seconds = 1.0_f64.min(probe.fps.to_seconds(probe.duration_frames) / 2.0).max(0.0);
-    let thumbnail_path = grab_thumbnail(destination, project.id, seek_seconds);
+    let thumbnail_path = grab_thumbnail(destination, &storage.app_root, project.id, seek_seconds);
     update!(project {
         video_path,
         thumbnail_path
@@ -110,6 +112,41 @@ async fn status(project: &Project) -> laravel::Result<&'static str> {
     })
 }
 
+/// Delete the project: app-owned files on disk (source video, thumbnail,
+/// subtitle doc, transcription/diarization status) plus the row itself, which
+/// cascades to its export job rows. Already-exported files in the user's
+/// configured export folder are left alone -- deleting a project must never
+/// reach into a folder the user picked and remove files they exported there.
+pub async fn destroy(project: Project, storage: Section<Storage>) -> laravel::Result<StatusCode> {
+    let id = project.id;
+    let root = &storage.app_root;
+    for dir in [format!("{root}/videos/{id}"), format!("{root}/projects/{id}")] {
+        remove_dir_when_unlocked(Path::new(&dir))?;
+    }
+    Project::query().filter(Project::id.eq(id)).delete().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Windows can briefly hold a project's video or thumbnail open (antivirus or search
+/// indexing scanning it), the same race `copy_when_unlocked` guards on upload. Retry
+/// past it instead of failing the delete; a directory that never existed (e.g. a
+/// project that was never transcribed) is not an error.
+fn remove_dir_when_unlocked(dir: &Path) -> std::io::Result<()> {
+    let mut last_error = None;
+    for _ in 0..20 {
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if matches!(error.raw_os_error(), Some(5) | Some(32) | Some(33)) => {
+                last_error = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err(last_error.unwrap())
+}
+
 fn body(project: &Project, status: &'static str) -> Value {
     json!({
         "id": project.id,
@@ -129,8 +166,8 @@ fn body(project: &Project, status: &'static str) -> Value {
 }
 
 /// Best-effort first-frame grab for the dashboard card; a failure here must not fail the upload.
-fn grab_thumbnail(video_path: &Path, project_id: u64, seek_seconds: f64) -> Option<String> {
-    let thumbnail_path = format!("storage/app/videos/{project_id}/thumbnail.jpg");
+fn grab_thumbnail(video_path: &Path, app_root: &str, project_id: u64, seek_seconds: f64) -> Option<String> {
+    let thumbnail_path = format!("{app_root}/videos/{project_id}/thumbnail.jpg");
     let status = Command::new("ffmpeg")
         .args(["-y", "-hide_banner", "-loglevel", "error"])
         .args(["-ss", &seek_seconds.to_string()])

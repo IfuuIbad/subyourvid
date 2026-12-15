@@ -45,3 +45,8 @@ export async function loadProject(id: number): Promise<Project> {
     if (!response.ok) throw new Error(`project load failed: ${response.status}`);
     return toProject((await response.json()) as ProjectPayload);
 }
+
+export async function deleteProject(id: number): Promise<void> {
+    const response = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(`project delete failed: ${response.status}`);
+}

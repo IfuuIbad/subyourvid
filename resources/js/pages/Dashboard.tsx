@@ -5,10 +5,11 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { TourOverlay } from '../components/TourOverlay';
 import { WelcomeSplash } from '../components/WelcomeSplash';
 import { intlLocale, setLocale, useLocale, useT } from '../i18n';
-import { btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
+import { btnBase, btnDanger, btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
+import { defaultLayoutsFor } from '../lib/export';
 import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
-import { loadProjects } from '../lib/projectApi';
+import { deleteProject, loadProjects } from '../lib/projectApi';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
 import type { Project, ProjectStatus } from '../types/editor';
 import { toSeconds } from '../../../lib/time';
@@ -413,6 +414,53 @@ function StatusFilterTabs({
     );
 }
 
+/** Toolbar shown instead of sort/view while bulk-selecting projects. */
+function SelectionBar({
+    selectedCount,
+    busy,
+    onSelectAll,
+    onExport,
+    onDelete,
+    onCancel,
+}: {
+    selectedCount: number;
+    busy: 'deleting' | 'exporting' | null;
+    onSelectAll: () => void;
+    onExport: () => void;
+    onDelete: () => void;
+    onCancel: () => void;
+}) {
+    const t = useT();
+    return (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-3 py-2 text-xs">
+            <button type="button" onClick={onSelectAll} className="font-medium text-accent-text hover:underline">
+                {t('dashboard.select.all')}
+            </button>
+            <span className="text-muted">{t('dashboard.select.count', { count: selectedCount })}</span>
+            <span className="flex-1" />
+            <button
+                type="button"
+                disabled={selectedCount === 0 || busy !== null}
+                onClick={onExport}
+                className={btnSecondary}
+            >
+                {busy === 'exporting' ? t('dashboard.select.exporting') : t('dashboard.select.export')}
+            </button>
+            <button
+                type="button"
+                disabled={selectedCount === 0 || busy !== null}
+                onClick={onDelete}
+                className={btnDanger}
+            >
+                {busy === 'deleting' ? t('dashboard.select.deleting') : t('dashboard.select.delete')}
+            </button>
+            <button type="button" onClick={onCancel} className={btnGhost}>
+                {t('dashboard.select.cancel')}
+            </button>
+        </div>
+    );
+}
+
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
@@ -433,6 +481,11 @@ export default function Dashboard() {
     const [sort, setSort] = useState<SortKey>('recent');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [view, setView] = useState<ViewMode>('grid');
+    const [selectMode, setSelectMode] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+    const [bulkBusy, setBulkBusy] = useState<'deleting' | 'exporting' | null>(null);
+    const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+    const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
     const [models, setModels] = useState<InstalledModel[]>([]);
     const [device, setDevice] = useState<DeviceInfo | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
@@ -509,6 +562,76 @@ export default function Dashboard() {
             sort === 'name' ? a.name.localeCompare(b.name, intlLocale()) : b.createdAt.localeCompare(a.createdAt),
         );
     }, [searchedProjects, statusFilter, sort]);
+
+    const toggleSelected = (id: number) => {
+        setSelectedIds((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
+    const selectAllVisible = () => {
+        setSelectedIds((current) =>
+            current.size === visibleProjects.length ? new Set() : new Set(visibleProjects.map((project) => project.id)),
+        );
+    };
+
+    const exitSelectMode = () => {
+        setSelectMode(false);
+        setSelectedIds(new Set());
+        setBulkMessage(null);
+    };
+
+    const bulkExport = async () => {
+        const targets = visibleProjects.filter((project) => selectedIds.has(project.id));
+        setBulkBusy('exporting');
+        setBulkMessage(null);
+        let failed = 0;
+        await Promise.all(
+            targets.map(async (project) => {
+                try {
+                    const response = await fetch(`/api/projects/${project.id}/export-jobs`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ kinds: defaultLayoutsFor(project.width, project.height) }),
+                    });
+                    if (!response.ok) failed += 1;
+                } catch {
+                    failed += 1;
+                }
+            }),
+        );
+        setBulkBusy(null);
+        setBulkMessage(
+            failed === 0
+                ? t('dashboard.select.exportStarted', { count: targets.length })
+                : t('dashboard.select.exportError', { count: failed }),
+        );
+    };
+
+    const bulkDelete = async () => {
+        const targets = visibleProjects.filter((project) => selectedIds.has(project.id));
+        setConfirmBulkDelete(false);
+        setBulkBusy('deleting');
+        setBulkMessage(null);
+        let failed = 0;
+        const deletedIds = new Set<number>();
+        for (const project of targets) {
+            try {
+                await deleteProject(project.id);
+                deletedIds.add(project.id);
+            } catch {
+                failed += 1;
+            }
+        }
+        setProjects((current) => current.filter((project) => !deletedIds.has(project.id)));
+        setSelectedIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))));
+        setBulkBusy(null);
+        if (failed > 0) setBulkMessage(t('dashboard.select.deleteError', { count: failed }));
+        if (deletedIds.size === targets.length) exitSelectMode();
+    };
 
     return (
         <>
@@ -615,8 +738,26 @@ export default function Dashboard() {
                             <div className="flex flex-wrap items-center gap-2">
                                 <SortMenu sort={sort} onChange={setSort} />
                                 <ViewToggle view={view} onChange={setView} />
+                                {!selectMode && projects.length > 0 && (
+                                    <button type="button" onClick={() => setSelectMode(true)} className={btnSecondary}>
+                                        {t('dashboard.select.enter')}
+                                    </button>
+                                )}
                             </div>
                         </div>
+
+                        {selectMode && (
+                            <SelectionBar
+                                selectedCount={selectedIds.size}
+                                busy={bulkBusy}
+                                onSelectAll={selectAllVisible}
+                                onExport={bulkExport}
+                                onDelete={() => setConfirmBulkDelete(true)}
+                                onCancel={exitSelectMode}
+                            />
+                        )}
+
+                        {bulkMessage && <p className="text-xs text-secondary">{bulkMessage}</p>}
 
                         {loadState === 'ready' && projects.length > 0 && (
                             <StatusFilterTabs counts={statusCounts} value={statusFilter} onChange={setStatusFilter} />
@@ -675,8 +816,25 @@ export default function Dashboard() {
                                     <Link
                                         key={project.id}
                                         href={`/editor?project=${project.id}`}
-                                        className="group flex flex-col overflow-hidden rounded-md border border-line bg-panel hover:border-strong"
+                                        onClick={(event) => {
+                                            if (!selectMode) return;
+                                            event.preventDefault();
+                                            toggleSelected(project.id);
+                                        }}
+                                        className={`group relative flex flex-col overflow-hidden rounded-md border bg-panel hover:border-strong ${
+                                            selectMode && selectedIds.has(project.id) ? 'border-accent' : 'border-line'
+                                        }`}
                                     >
+                                        {selectMode && (
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedIds.has(project.id)}
+                                                onChange={() => toggleSelected(project.id)}
+                                                onClick={(event) => event.stopPropagation()}
+                                                aria-label={t('dashboard.select.checkbox', { name: project.name })}
+                                                className="absolute top-2 left-2 z-10 h-4 w-4 accent-accent"
+                                            />
+                                        )}
                                         <ProjectThumbnail project={project} />
                                         <div className="space-y-1 p-3">
                                             <div className="flex min-w-0 items-center gap-1.5">
@@ -698,8 +856,23 @@ export default function Dashboard() {
                                     <Link
                                         key={project.id}
                                         href={`/editor?project=${project.id}`}
+                                        onClick={(event) => {
+                                            if (!selectMode) return;
+                                            event.preventDefault();
+                                            toggleSelected(project.id);
+                                        }}
                                         className="group flex items-center gap-3 p-2 hover:bg-surface-3"
                                     >
+                                        {selectMode && (
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedIds.has(project.id)}
+                                                onChange={() => toggleSelected(project.id)}
+                                                onClick={(event) => event.stopPropagation()}
+                                                aria-label={t('dashboard.select.checkbox', { name: project.name })}
+                                                className="h-4 w-4 flex-none accent-accent"
+                                            />
+                                        )}
                                         <div className="w-16 flex-none">
                                             <ProjectThumbnail project={project} />
                                         </div>
@@ -746,6 +919,29 @@ export default function Dashboard() {
                 />
             )}
             {showTour && <TourOverlay onClose={() => setShowTour(false)} />}
+
+            {confirmBulkDelete && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+                    <div className="w-full max-w-sm space-y-3 rounded-md border border-danger/40 bg-panel p-4 shadow-e2">
+                        <h2 className="text-sm font-semibold text-ink">
+                            {t('dashboard.select.confirmTitle', { count: selectedIds.size })}
+                        </h2>
+                        <p className="text-xs text-muted">{t('dashboard.select.confirmBody')}</p>
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setConfirmBulkDelete(false)} className={btnSecondary}>
+                                {t('dashboard.select.confirmCancel')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={bulkDelete}
+                                className={`${btnBase} border border-danger/60 bg-danger/10 px-3 py-1.5 text-danger hover:bg-danger/20`}
+                            >
+                                {t('dashboard.select.confirmDelete')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </>
     );
 }

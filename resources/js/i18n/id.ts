@@ -36,6 +36,23 @@ export const id: typeof en = {
     'dashboard.status.ready': 'Siap',
     'dashboard.status.exported': 'Diekspor',
     'dashboard.status.failed': 'Gagal',
+    'dashboard.select.enter': 'Pilih',
+    'dashboard.select.cancel': 'Batal',
+    'dashboard.select.checkbox': 'Pilih {name}',
+    'dashboard.select.all': 'Pilih semua',
+    'dashboard.select.count': '{count} dipilih',
+    'dashboard.select.export': 'Ekspor',
+    'dashboard.select.exporting': 'Memulai ekspor…',
+    'dashboard.select.exportStarted': 'Ekspor dimulai untuk {count} proyek.',
+    'dashboard.select.exportError': 'Gagal memulai ekspor untuk {count} proyek.',
+    'dashboard.select.delete': 'Hapus',
+    'dashboard.select.deleting': 'Menghapus…',
+    'dashboard.select.deleteError': 'Gagal menghapus {count} proyek.',
+    'dashboard.select.confirmTitle': 'Hapus {count} proyek?',
+    'dashboard.select.confirmBody':
+        'Ini menghapus video, subtitle, dan riwayat ekspornya. Tindakan ini tidak bisa dibatalkan.',
+    'dashboard.select.confirmDelete': 'Hapus',
+    'dashboard.select.confirmCancel': 'Batal',
 
     // String error yang bisa ditindaklanjuti (dipasang baris penyebab mentah di "error.detail")
     'error.retry': 'Coba lagi',

@@ -19,6 +19,7 @@ pub fn routes(route: &mut Router) {
         .middleware((LimitUploads::megabytes(2048), Timeout::after(10.minutes())));
     route.get("/projects", projects::index);
     route.get("/projects/{project}", projects::show);
+    route.delete("/projects/{project}", projects::destroy);
     route.get("/projects/{project}/video", project_videos::show);
     route.get("/projects/{project}/thumbnail", project_thumbnails::show);
     route.get("/projects/{project}/timeline", project_timelines::show);

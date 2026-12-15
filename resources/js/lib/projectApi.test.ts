@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { toProject, type ProjectPayload } from './projectApi';
+import { deleteProject, toProject, type ProjectPayload } from './projectApi';
 
 function payload(patch: Partial<ProjectPayload> = {}): ProjectPayload {
     return {
@@ -44,5 +44,28 @@ describe('toProject', () => {
 
     it('rejects an invalid fps instead of inventing one', () => {
         expect(() => toProject(payload({ fps: { numerator: 0, denominator: 1 } }))).toThrow(/invalid fps/);
+    });
+});
+
+describe('deleteProject', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('DELETEs the project', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, status: 204 }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await deleteProject(7);
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/projects/7', { method: 'DELETE' });
+    });
+
+    it('throws when the delete fails', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => ({ ok: false, status: 404 })),
+        );
+        await expect(deleteProject(7)).rejects.toThrow('project delete failed: 404');
     });
 });

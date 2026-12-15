@@ -1,5 +1,15 @@
 use laravel::config::Section;
 
+/// Root of the "app" disk (see config::filesystems): source videos, thumbnails,
+/// and per-project status/subtitle JSON. Handlers that build these paths by hand
+/// (bypassing the disk abstraction, for the Windows-lock-retry helpers) read the
+/// same root here so dev and test storage never collide.
+#[derive(Debug, Clone, Section)]
+pub struct Storage {
+    #[env("APP_STORAGE_PATH", default = "storage/app")]
+    pub app_root: String,
+}
+
 #[derive(Debug, Clone, Section)]
 pub struct Sentry {
     #[env("SENTRY_DSN")]

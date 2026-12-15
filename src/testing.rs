@@ -12,6 +12,10 @@ pub fn configure() -> ApplicationBuilder {
         .with_envs([
             ("APP_ENV", "testing"),
             ("APP_DEBUG", "true"),
+            // Project ids restart at 1 inside every isolated test transaction, so
+            // storage/app must not be shared with the dev server's real data --
+            // see src/support/storage.rs.
+            ("APP_STORAGE_PATH", "storage/testing/app"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),
             ("CACHE_STORE", "memory"),
