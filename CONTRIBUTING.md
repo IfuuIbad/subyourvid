@@ -62,6 +62,25 @@ Standar verifikasi — poin yang sudah pernah menjebak kita:
 
 ---
 
+## Dampak (checklist PR)
+
+Template PR punya bagian **Dampak** — centang kalau PR menyentuh:
+
+- Migration (`database/`)
+- Config/.env (`src/config`, `.env.example`)
+- Schema/serde payload (enum `CueStyle`/`TextStyle`/`Effect`)
+
+Kalau ada yang dicentang, isi **Fitur terpengaruh** dan **Test yang dijalankan** sebelum merge —
+sebutkan fitur konkret yang bisa kena dampak, dan tes yang benar-benar sudah dijalankan untuk
+memverifikasinya (bukan "sudah dites", tapi nama tes/perintahnya). Migration yang menambah/ubah
+kolom tambahan wajib lolos regression/upgrade gate (`feat/upgrade-gate`) sebelum rilis, bukan cuma
+sebelum merge — lihat [regression gate](#regression-gate--wajib-sebelum-pushrelease) di atas.
+
+PR yang tidak menyentuh area ini biarkan bagian ini kosong/dihapus — jangan jadi beban tambahan
+untuk PR fitur biasa.
+
+---
+
 ## Contributing to SubYourVid (English, brief)
 
 This project follows [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow) — `main` is never pushed to directly.
@@ -72,3 +91,4 @@ This project follows [GitHub Flow](https://docs.github.com/en/get-started/using-
 - Branch protection (require PR, require CI to pass before merge) is configured by the manager on GitHub — this doc describes the intended rule, it doesn't set it.
 - Before opening a PR, run the CI-equivalent gates: `cargo test`, **`cargo clippy --all-targets -- -D warnings`** (CI denies ALL warnings — a clean plain `clippy` is NOT proof), `npm run test`, `npm run check`, `npm run types:check`, `npm run build`, and `npm run e2e` if your change touches the UI.
 - New top-level asset directories (like `templates/`) must be added to the Dockerfile `COPY` list — a local green build does not prove the Docker job green.
+- PR touches `database/`, `src/config`/`.env.example`, or the `CueStyle`/`TextStyle`/`Effect` enums? Check the matching box in the PR template's **Dampak** section and fill in affected features + tests run before merge. Migration changes additionally need the upgrade gate (`feat/upgrade-gate`) green before release.

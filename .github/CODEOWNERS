@@ -1,0 +1,5 @@
+# Risky paths from CONTRIBUTING.md "Dampak" checklist get an automatic review
+# request. No effect while IfuuIbad is both author and owner; it activates the
+# moment a second contributor opens a PR touching these paths.
+database/      @IfuuIbad
+src/config/    @IfuuIbad
