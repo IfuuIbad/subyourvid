@@ -17,27 +17,34 @@ function job(patch: Partial<ExportJob> = {}): ExportJob {
 }
 
 describe('<ExportDialog>', () => {
-    it('offers both format tabs and both layout cards with their sizes', () => {
+    it('defaults to the MP4 format with both layout cards and their sizes', () => {
         const html = renderToString(
             <ExportDialog projectId={5} sourceWidth={1920} sourceHeight={1080} onClose={() => {}} />,
         );
 
-        expect(html).toContain('Subtitle files');
-        expect(html).toContain('Video (MP4)');
+        expect(html).toContain('>MP4<');
+        expect(html).toContain('>SRT<');
+        expect(html).toContain('>VTT<');
+        expect(html).toContain('>ASS<');
         expect(html).toContain('Landscape 16:9');
-        expect(html).toContain('1920×1080');
         expect(html).toContain('Shorts 9:16');
-        expect(html).toContain('1080×1920');
+        expect(html).toContain('Start export');
     });
 
-    it('links each subtitle format at the export endpoint', () => {
+    it('shows the project meta line when the caller provides it', () => {
         const html = renderToString(
-            <ExportDialog projectId={5} sourceWidth={1920} sourceHeight={1080} onClose={() => {}} />,
+            <ExportDialog
+                projectId={5}
+                projectName="Interview Ep. 12"
+                durationLabel="03:41,200"
+                cueCount={48}
+                sourceWidth={1920}
+                sourceHeight={1080}
+                onClose={() => {}}
+            />,
         );
 
-        for (const format of ['srt', 'vtt', 'ass']) {
-            expect(html).toContain(`href="/api/projects/5/export?format=${format}"`);
-        }
+        expect(html).toContain('Interview Ep. 12 · 03:41,200 · 48 cue');
     });
 
     it('shows the export folder setting with its label and an editable path', () => {
@@ -48,16 +55,6 @@ describe('<ExportDialog>', () => {
         expect(html).toContain('Export folder');
         expect(html).toContain('id="export-folder"');
         expect(html).toContain('no download needed');
-    });
-
-    it('shows a one-line hint for each subtitle format', () => {
-        const html = renderToString(
-            <ExportDialog projectId={5} sourceWidth={1920} sourceHeight={1080} onClose={() => {}} />,
-        );
-
-        expect(html).toContain('SRT — plain text, works everywhere.');
-        expect(html).toContain('VTT — plain text, built for the web.');
-        expect(html).toContain('ASS — styled, for video editors.');
     });
 });
 

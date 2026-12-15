@@ -314,10 +314,13 @@ export const id: typeof en = {
 
     // Dialog ekspor
     'export.title': 'Ekspor',
-    'export.tab.subtitles': 'Berkas takarir',
-    'export.tab.video': 'Video (MP4)',
-    'export.subtitles.hint': 'Unduh takarir saat ini sebagai berkas.',
-    'export.video.hint': 'Bakar takarir ke dalam video — pilih satu atau kedua tata letak.',
+    'export.close': 'Tutup',
+    'export.meta': '{name} · {duration} · {count} cue',
+    'export.format.label': 'Format',
+    'export.format.mp4': 'MP4',
+    'export.format.mp4.sub': 'video + subtitle',
+    'export.layout.label': 'Tata letak',
+    'export.video.hint': 'Subtitle dan avatar pembicara dibakar langsung ke dalam video.',
     'export.layout.landscape': 'Lanskap 16:9',
     'export.layout.landscape.desc': '1920 × 1080 — video lebar untuk YouTube dan desktop.',
     'export.layout.shorts': 'Shorts 9:16',

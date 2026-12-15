@@ -1182,6 +1182,9 @@ function EditorShell({ project }: { project: Project }) {
             {showExport && (
                 <ExportDialog
                     projectId={project.id}
+                    projectName={project.name}
+                    durationLabel={timecode(fps, project.durationFrames)}
+                    cueCount={doc.cues.length}
                     sourceWidth={project.width}
                     sourceHeight={project.height}
                     onClose={() => setShowExport(false)}

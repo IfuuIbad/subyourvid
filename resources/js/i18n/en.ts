@@ -311,10 +311,13 @@ export const en = {
 
     // Export dialog
     'export.title': 'Export',
-    'export.tab.subtitles': 'Subtitle files',
-    'export.tab.video': 'Video (MP4)',
-    'export.subtitles.hint': 'Download the current subtitles as a file.',
-    'export.video.hint': 'Burn the subtitles into the video — select one or both layouts.',
+    'export.close': 'Close',
+    'export.meta': '{name} · {duration} · {count} cue',
+    'export.format.label': 'Format',
+    'export.format.mp4': 'MP4',
+    'export.format.mp4.sub': 'video + subtitle',
+    'export.video.hint': 'The subtitles and speaker avatars are burned straight into the video.',
+    'export.layout.label': 'Layout',
     'export.layout.landscape': 'Landscape 16:9',
     'export.layout.landscape.desc': '1920 × 1080 — wide video for YouTube and desktop.',
     'export.layout.shorts': 'Shorts 9:16',
