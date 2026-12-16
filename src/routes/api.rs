@@ -3,9 +3,9 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    export_settings, model_downloads, models, project_avatars, project_diarizations, project_export_job_folders,
-    project_export_jobs, project_exports, project_subtitles, project_thumbnails, project_timelines,
-    project_transcriptions, project_videos, projects, speaker_library, storage,
+    export_jobs, export_settings, model_downloads, models, project_avatars, project_diarizations,
+    project_export_job_folders, project_export_jobs, project_exports, project_subtitles, project_thumbnails,
+    project_timelines, project_transcriptions, project_videos, projects, speaker_library, storage,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -23,6 +23,7 @@ pub fn routes(route: &mut Router) {
     route.get("/projects/{project}/video", project_videos::show);
     route.delete("/projects/{project}/video", project_videos::destroy);
     route.get("/storage/usage", storage::usage);
+    route.get("/export-jobs", export_jobs::index);
     route.get("/projects/{project}/thumbnail", project_thumbnails::show);
     route.get("/projects/{project}/timeline", project_timelines::show);
     route.put("/projects/{project}/timeline", project_timelines::update);

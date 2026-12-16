@@ -1,5 +1,6 @@
 pub mod dashboard;
 pub mod editor;
+pub mod export_jobs;
 pub mod export_settings;
 pub mod model_downloads;
 pub mod models;

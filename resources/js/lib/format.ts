@@ -25,6 +25,16 @@ export function formatDate(iso: string, locale: string): string {
     );
 }
 
+export function formatDateTime(iso: string, locale: string): string {
+    return new Intl.DateTimeFormat(locale, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    }).format(new Date(iso));
+}
+
 export function formatNumber(value: number, locale: string): string {
     return new Intl.NumberFormat(locale).format(value);
 }

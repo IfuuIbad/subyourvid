@@ -6,9 +6,10 @@ import { TourOverlay } from '../components/TourOverlay';
 import { WelcomeSplash } from '../components/WelcomeSplash';
 import { intlLocale, setLocale, useLocale, useT, type MessageKey } from '../i18n';
 import { btnBase, btnDanger, btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
-import { defaultLayoutsFor } from '../lib/export';
+import { defaultLayoutsFor, hasActiveJobs, jobView, kindLabelKey } from '../lib/export';
 import { failureKey } from '../lib/errors';
-import { formatBytes, formatDate, formatNumber, formatTimeShort } from '../lib/format';
+import { loadExportQueue, type ExportQueueJob } from '../lib/exportJobsApi';
+import { formatBytes, formatDate, formatDateTime, formatNumber, formatTimeShort } from '../lib/format';
 import { deleteProject, loadProjects } from '../lib/projectApi';
 import { freeProjectVideo, loadStorageUsage, type StorageUsage } from '../lib/storageApi';
 import { builtinTemplatePacks, readUserPacks } from '../lib/templates';
@@ -575,6 +576,73 @@ function FreeSpaceDialog({
     );
 }
 
+function ExportQueueDialog({ jobs, onClose }: { jobs: ExportQueueJob[]; onClose: () => void }) {
+    const t = useT();
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
+            <div className="w-full max-w-md space-y-3 rounded-md border border-line bg-panel p-4 shadow-e2">
+                <h2 className="text-sm font-semibold text-ink">{t('dashboard.queue.title')}</h2>
+                {jobs.length === 0 ? (
+                    <p className="text-xs text-muted">{t('dashboard.queue.empty')}</p>
+                ) : (
+                    <ul className="max-h-80 space-y-2 overflow-y-auto">
+                        {jobs.map((job) => {
+                            const view = jobView(job);
+                            return (
+                                <li
+                                    key={job.id}
+                                    className="rounded-sm border border-line bg-surface-2 px-3 py-2 text-xs"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="min-w-0 flex-1 truncate font-medium">{job.projectName}</span>
+                                        <span className="text-muted">{t(kindLabelKey(job.kind))}</span>
+                                    </div>
+                                    <div className="mt-1 flex items-center gap-2">
+                                        <span className="text-muted">{t(view.stageKey)}</span>
+                                        {view.showProgress && (
+                                            <span className="font-mono text-[10px] text-muted">
+                                                {t('export.progress', { percent: job.progress })}
+                                            </span>
+                                        )}
+                                        <span className="ml-auto font-mono text-[10px] text-muted">
+                                            {formatDateTime(job.createdAt, intlLocale())}
+                                        </span>
+                                        {view.action === 'download' && (
+                                            <a href={job.outputUrl} download className={btnSecondary}>
+                                                {t('export.download')}
+                                            </a>
+                                        )}
+                                    </div>
+                                    {view.showProgress && (
+                                        <div
+                                            role="progressbar"
+                                            aria-valuenow={job.progress}
+                                            aria-valuemin={0}
+                                            aria-valuemax={100}
+                                            aria-label={job.projectName}
+                                            className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                                        >
+                                            <div className="h-full bg-accent" style={{ width: `${job.progress}%` }} />
+                                        </div>
+                                    )}
+                                    {job.status === 'failed' && job.error && (
+                                        <p className="mt-1 text-[10px] text-danger">{job.error}</p>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+                <div className="flex justify-end">
+                    <button type="button" onClick={onClose} className={btnSecondary}>
+                        {t('dashboard.queue.close')}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
@@ -607,6 +675,8 @@ export default function Dashboard() {
     const [showFreeSpace, setShowFreeSpace] = useState(false);
     const [freeingId, setFreeingId] = useState<number | null>(null);
     const [freeError, setFreeError] = useState<string | null>(null);
+    const [exportQueue, setExportQueue] = useState<ExportQueueJob[]>([]);
+    const [showExportQueue, setShowExportQueue] = useState(false);
     const searchRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -676,6 +746,24 @@ export default function Dashboard() {
     };
 
     useEffect(refreshStorageUsage, [reloadTick]);
+
+    const refreshExportQueue = () => {
+        loadExportQueue()
+            .then(setExportQueue)
+            .catch(() => {
+                // queue panel is best-effort; not critical path for the dashboard
+            });
+    };
+
+    useEffect(refreshExportQueue, [reloadTick]);
+
+    // Poll while the queue panel is open and at least one job is still in flight.
+    useEffect(() => {
+        if (!showExportQueue || !hasActiveJobs(exportQueue)) return;
+        const timer = window.setInterval(refreshExportQueue, 1000);
+        return () => window.clearInterval(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showExportQueue, exportQueue]);
 
     const freeVideo = async (id: number) => {
         setFreeingId(id);
@@ -885,6 +973,21 @@ export default function Dashboard() {
                                 className="text-accent-text hover:underline"
                             >
                                 {t('dashboard.storage.freeUp')}
+                            </button>
+                        </div>
+                        <div className="mt-3 space-y-1 border-t border-subtle px-2 pt-3 text-xs">
+                            <button
+                                type="button"
+                                data-queue-open
+                                onClick={() => setShowExportQueue(true)}
+                                className="flex w-full items-center justify-between text-accent-text hover:underline"
+                            >
+                                <span>{t('dashboard.queue.open')}</span>
+                                {hasActiveJobs(exportQueue) && (
+                                    <span className="rounded-full bg-accent-subtle px-1.5 py-0.5 font-mono text-[10px] text-accent-text">
+                                        {exportQueue.filter((job) => !jobView(job).terminal).length}
+                                    </span>
+                                )}
                             </button>
                         </div>
                     </nav>
@@ -1122,6 +1225,7 @@ export default function Dashboard() {
                     onClose={() => setShowFreeSpace(false)}
                 />
             )}
+            {showExportQueue && <ExportQueueDialog jobs={exportQueue} onClose={() => setShowExportQueue(false)} />}
         </>
     );
 }
