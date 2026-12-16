@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    export_jobs, export_settings, model_downloads, models, project_avatars, project_diarizations,
+    export_jobs, export_settings, model_downloads, models, project_avatars, project_diarizations, project_duplicates,
     project_export_job_folders, project_export_jobs, project_exports, project_subtitles, project_thumbnails,
     project_timelines, project_transcriptions, project_videos, projects, speaker_library, storage,
 };
@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.get("/projects", projects::index);
     route.get("/projects/{project}", projects::show);
     route.delete("/projects/{project}", projects::destroy);
+    route.post("/projects/{project}/duplicate", project_duplicates::store);
     route.get("/projects/{project}/video", project_videos::show);
     route.delete("/projects/{project}/video", project_videos::destroy);
     route.get("/storage/usage", storage::usage);

@@ -10,7 +10,7 @@ import { defaultLayoutsFor, hasActiveJobs, jobView, kindLabelKey } from '../lib/
 import { failureKey } from '../lib/errors';
 import { loadExportQueue, type ExportQueueJob } from '../lib/exportJobsApi';
 import { formatBytes, formatDate, formatDateTime, formatNumber, formatTimeShort } from '../lib/format';
-import { deleteProject, loadProjects } from '../lib/projectApi';
+import { deleteProject, duplicateProject, loadProjects } from '../lib/projectApi';
 import { freeProjectVideo, loadStorageUsage, type StorageUsage } from '../lib/storageApi';
 import { builtinTemplatePacks, readUserPacks } from '../lib/templates';
 import { clearTourStep, flagProjectJustCreated, isWelcomeSeen, markWelcomeSeen } from '../lib/tour';
@@ -646,7 +646,7 @@ function ExportQueueDialog({ jobs, onClose }: { jobs: ExportQueueJob[]; onClose:
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
-            {formatTimeShort(toSeconds(project.fps, project.durationFrames))} · {project.width}×{project.height} ·{' '}
+            {formatTimeShort(toSeconds(project.fps, project.durationFrames))} Â· {project.width}Ã—{project.height} Â·{' '}
             {formatDate(project.createdAt, intlLocale())}
         </p>
     );
@@ -677,6 +677,7 @@ export default function Dashboard() {
     const [freeError, setFreeError] = useState<string | null>(null);
     const [exportQueue, setExportQueue] = useState<ExportQueueJob[]>([]);
     const [showExportQueue, setShowExportQueue] = useState(false);
+    const [duplicatingId, setDuplicatingId] = useState<number | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -865,6 +866,20 @@ export default function Dashboard() {
         if (deletedIds.size === targets.length) exitSelectMode();
     };
 
+    const duplicateOne = async (project: Project) => {
+        setDuplicatingId(project.id);
+        setBulkMessage(null);
+        try {
+            const created = await duplicateProject(project.id);
+            setReloadTick((tick) => tick + 1);
+            setBulkMessage(t('dashboard.duplicate.success', { name: created.name }));
+        } catch {
+            setBulkMessage(t('dashboard.duplicate.error'));
+        } finally {
+            setDuplicatingId(null);
+        }
+    };
+
     return (
         <>
             <Head title={t('dashboard.title')} />
@@ -961,7 +976,7 @@ export default function Dashboard() {
                             <div className="flex items-center justify-between">
                                 <span className="text-muted">{t('dashboard.storage.label')}</span>
                                 <span className="font-mono">
-                                    {storageUsage ? formatBytes(storageUsage.totalBytes, intlLocale()) : '—'}
+                                    {storageUsage ? formatBytes(storageUsage.totalBytes, intlLocale()) : 'â€”'}
                                 </span>
                             </div>
                             <button
@@ -1108,6 +1123,23 @@ export default function Dashboard() {
                                                 className="absolute top-2 left-2 z-10 h-4 w-4 accent-accent"
                                             />
                                         )}
+                                        {!selectMode && (
+                                            <button
+                                                type="button"
+                                                data-duplicate-project={project.id}
+                                                disabled={duplicatingId === project.id}
+                                                onClick={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    void duplicateOne(project);
+                                                }}
+                                                className="absolute top-2 right-2 z-10 rounded-xs bg-panel/90 px-1.5 py-0.5 text-[10px] font-medium text-ink opacity-0 transition-opacity hover:bg-surface-3 group-hover:opacity-100"
+                                            >
+                                                {duplicatingId === project.id
+                                                    ? t('dashboard.duplicate.busy')
+                                                    : t('dashboard.duplicate.action')}
+                                            </button>
+                                        )}
                                         <ProjectThumbnail project={project} />
                                         <div className="space-y-1 p-3">
                                             <div className="flex min-w-0 items-center gap-1.5">
@@ -1158,6 +1190,23 @@ export default function Dashboard() {
                                             </div>
                                             <ProjectMeta project={project} />
                                         </div>
+                                        {!selectMode && (
+                                            <button
+                                                type="button"
+                                                data-duplicate-project={project.id}
+                                                disabled={duplicatingId === project.id}
+                                                onClick={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    void duplicateOne(project);
+                                                }}
+                                                className="ml-auto shrink-0 rounded-xs px-1.5 py-0.5 text-[10px] font-medium text-ink opacity-0 transition-opacity hover:bg-surface-3 group-hover:opacity-100"
+                                            >
+                                                {duplicatingId === project.id
+                                                    ? t('dashboard.duplicate.busy')
+                                                    : t('dashboard.duplicate.action')}
+                                            </button>
+                                        )}
                                     </Link>
                                 ))}
                             </div>

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteProject, loadProjects, toProject, type ProjectPayload } from './projectApi';
+import { deleteProject, duplicateProject, loadProjects, toProject, type ProjectPayload } from './projectApi';
 
 function payload(patch: Partial<ProjectPayload> = {}): ProjectPayload {
     return {
@@ -100,5 +100,28 @@ describe('deleteProject', () => {
             vi.fn(async () => ({ ok: false, status: 404 })),
         );
         await expect(deleteProject(7)).rejects.toThrow('project delete failed: 404');
+    });
+});
+
+describe('duplicateProject', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('POSTs to the duplicate endpoint and returns the new project', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ id: 8, name: 'clip copy' }) }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(duplicateProject(7)).resolves.toEqual({ id: 8, name: 'clip copy' });
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/projects/7/duplicate', { method: 'POST' });
+    });
+
+    it('throws when the duplicate fails', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => ({ ok: false, status: 422 })),
+        );
+        await expect(duplicateProject(7)).rejects.toThrow('project duplicate failed: 422');
     });
 });

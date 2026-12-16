@@ -72,7 +72,7 @@ pub(crate) async fn load_timeline(project: &Project) -> laravel::Result<Timeline
 }
 
 /// Write via a temp file + move so a crash can never leave a half-written timeline.
-async fn save_timeline(project_id: u64, timeline: &Timeline) -> laravel::Result<()> {
+pub(crate) async fn save_timeline(project_id: u64, timeline: &Timeline) -> laravel::Result<()> {
     let disk = storage::disk("app")?;
     let path = timeline_path(project_id);
     let tmp = format!("{path}.tmp");

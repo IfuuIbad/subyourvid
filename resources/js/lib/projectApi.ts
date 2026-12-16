@@ -52,3 +52,9 @@ export async function deleteProject(id: number): Promise<void> {
     const response = await fetch(`/api/projects/${id}`, { method: 'DELETE' });
     if (!response.ok) throw new Error(`project delete failed: ${response.status}`);
 }
+
+export async function duplicateProject(id: number): Promise<{ id: number; name: string }> {
+    const response = await fetch(`/api/projects/${id}/duplicate`, { method: 'POST' });
+    if (!response.ok) throw new Error(`project duplicate failed: ${response.status}`);
+    return (await response.json()) as { id: number; name: string };
+}
