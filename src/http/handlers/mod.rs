@@ -14,4 +14,5 @@ pub mod project_timelines;
 pub mod project_transcriptions;
 pub mod project_videos;
 pub mod projects;
+pub mod speaker_library;
 pub mod storage;

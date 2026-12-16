@@ -5,7 +5,7 @@ use serde_json::json;
 use crate::http::handlers::{
     export_settings, model_downloads, models, project_avatars, project_diarizations, project_export_job_folders,
     project_export_jobs, project_exports, project_subtitles, project_thumbnails, project_timelines,
-    project_transcriptions, project_videos, projects, storage,
+    project_transcriptions, project_videos, projects, speaker_library, storage,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -62,4 +62,11 @@ pub fn routes(route: &mut Router) {
     route.post("/projects/{project}/diarize", project_diarizations::store);
     route.get("/projects/{project}/diarize", project_diarizations::show);
     route.delete("/projects/{project}/diarize", project_diarizations::destroy);
+    route.get("/speaker-library", speaker_library::index);
+    route.post("/speaker-library", speaker_library::store);
+    route.delete("/speaker-library/{speaker}", speaker_library::destroy);
+    route
+        .post("/speaker-library/{speaker}/avatar", speaker_library::store_avatar)
+        .middleware(LimitUploads::megabytes(8));
+    route.get("/speaker-library/{speaker}/avatar", speaker_library::show_avatar);
 }
