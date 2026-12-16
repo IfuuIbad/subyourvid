@@ -36,3 +36,6 @@ syv-noise-run.exe
 
 # QA evidence (probes/screenshots/audits) - local only, not shipped
 docs/qa/
+
+# knowledge-graph output (skill-graphify)
+graphify-out/
