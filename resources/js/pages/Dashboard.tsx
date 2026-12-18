@@ -392,7 +392,7 @@ function SelectionBar({
 function ProjectMeta({ project }: { project: Project }) {
     return (
         <p className="mt-1 text-xs text-muted">
-            {formatTimeShort(toSeconds(project.fps, project.durationFrames))} Â· {project.width}Ã—{project.height} Â·{' '}
+            {formatTimeShort(toSeconds(project.fps, project.durationFrames))} · {project.width}×{project.height} ·{' '}
             {formatDate(project.createdAt, intlLocale())}
         </p>
     );

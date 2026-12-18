@@ -18,7 +18,7 @@ export const id: typeof en = {
     'dashboard.search.placeholder': 'Cari proyek, cue, atau pembicara…',
     'dashboard.search.label': 'Cari',
     'dashboard.search.noResults': 'Tidak ada proyek yang cocok dengan "{query}" — mencari judul dan transkrip.',
-    'dashboard.storage.label': 'Penyimpanan lokal terpakai',
+    'dashboard.storage.label': 'Penyimpanan lokal',
     'dashboard.storage.freeUp': 'Bebaskan ruang',
     'dashboard.storage.title': 'Bebaskan ruang',
     'dashboard.storage.empty': 'Belum ada yang bisa dibebaskan.',

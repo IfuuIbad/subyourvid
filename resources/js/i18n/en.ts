@@ -16,7 +16,7 @@ export const en = {
     'dashboard.search.placeholder': 'Search projects, cues, or speakers…',
     'dashboard.search.label': 'Search',
     'dashboard.search.noResults': 'No projects match "{query}" — searches titles and transcripts.',
-    'dashboard.storage.label': 'Local storage used',
+    'dashboard.storage.label': 'Local storage',
     'dashboard.storage.freeUp': 'Free up space',
     'dashboard.storage.title': 'Free up space',
     'dashboard.storage.empty': 'Nothing to free up yet.',
