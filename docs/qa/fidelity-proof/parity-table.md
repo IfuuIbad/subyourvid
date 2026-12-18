@@ -74,6 +74,79 @@ style-preset grid ("Putih Bersih"… "Neon Glow") is also visually identical in 
 just vertically offset by the differing panel content above it, which is why it isn't included
 in the scored rectangle (a raster diff would misreport the offset as a style mismatch).
 
+## Round 3 — `feat/editor-percue`: literal-port the Properties panel
+
+Decision B (user-approved): close the round-1/round-2 "different interaction model" gap on the
+Editor's Properties panel. Investigated first instead of assumed: `CueStyle.resolve()`
+(`src/support/subtitle/style.rs`) already composes base → speaker theme → cue override correctly
+(covered by that file's own unit tests), `ass.rs:876-882` already applies it at export render
+time, and `lib/styleScope.ts`'s `nextScope`/`defaultScopeFor` already auto-targets the selected
+cue the instant one is selected. **Per-cue direct editing already worked functionally before this
+round** — `ass.rs`'s existing `per_cue_override_gets_its_own_style` test already proves a font-size
+override on one cue produces a distinct ASS `Style:` line while a sibling cue keeps the base one,
+which is the acceptance bar for "change one cue, only that cue changes in the export." No backend
+change was needed or made.
+
+The actual, scoped gap was `PropertiesPanel.tsx`'s own structure: a flat list of collapsible
+`<details>` sections (style/templates/colors/align/position/transitions/effects) behind an
+always-visible 3-way scope toggle, versus the artifact's `Gaya`/`Efek`/`Transform` tabs with
+inline `Teks`/`Posisi`/`Pembicara` groupings and no visible scope control at all. This round:
+
+- Regrouped the existing sections (verbatim logic — `patch()`, `effectOf`, `toggleEffect`,
+  `toggleMotion`, `setTransition`, `ColorField`, `AlignmentDot`, `PresetChip` all unchanged) under
+  a `role="tablist"` of Gaya/Efek/Transform, Gaya active by default (matches the artifact's
+  `aria-selected="true"` on first load). All three panels stay mounted and toggle via the `hidden`
+  attribute rather than conditional unmounting, so every existing substring-based test kept
+  passing unchanged.
+- Replaced the plain `<select>` speaker-assign control with a pressed-chip row per speaker
+  (`data-speaker-chip`), matching the artifact's toggle-chip "Pembicara" picker, wired to the same
+  `onCueSpeaker` handler.
+- Kept the scope strip ("Terapkan ke" / cue-speaker-base toggle) exactly as-is, unchanged,
+  **intentionally** — it's the already-correct default-to-selected-cue mechanism, not something the
+  mockup shows an equivalent of, and removing a real shipped mechanism to match a static demo would
+  be a regression (same precedent as the dashboard's storage box and export's VTT format elsewhere
+  in this doc). This is the one deliberate scope decision in this round most worth a second look.
+- Kept presets, Templates, and the 9-point alignment grid working exactly as before (superset of
+  the mockup's 3-way horizontal align) — nothing preset/template-related was removed.
+- Mapped `transitions` → the "Transform" tab as the closest existing semantic fit. The artifact's
+  own capture never showed Transform's content (only Gaya was the active/rendered tab in the
+  static snapshot), so this mapping is inferred, not literally captured.
+
+**Pixel-proof.** Re-ran `scripts/fidelity-capture.mjs` (now reading `FIDELITY_APP_BASE` so it can
+target a server other than the shared `:8000` one — this worktree's own server ran on `:8010` for
+the capture, built assets only, same shared sqlite DB, stopped again afterward; `:8000`, which a
+sibling `feat/artifact-fidelity` worktree serves, was never touched). `docs/qa/fidelity-proof/_diff.py`
+(ported over from `feat/export-deep`, which had it; it was never on this branch) computes, in
+addition to the existing FULL-FRAME/STYLING-ONLY numbers, an **unmasked** diff of just the
+right-hand properties-panel column (`x=1133..1440`), since that column is exactly what this round
+changed:
+
+| Pair | FULL-FRAME beda jelas | STYLING-ONLY beda jelas | properties-panel column (unmasked) |
+|---|---|---|---|
+| editor_dark | 33.28% (was 33.25%) | 18.48%¹ | 20.01% |
+| editor_light | 34.73% (was 34.70%) | 18.57%¹ | 18.23% |
+
+¹ Not directly comparable to round 2's 16.77%/16.97% — the `EDITOR_MASK`'s panel rectangle shrank
+from `(1133,130)-(1440,900)` to `(1133,280)-(1440,900)` so the new tab bar and "GAYA" section
+header (now real, comparable chrome) are scored instead of masked away.
+
+**Honest reading of the numbers:** the properties-panel-column percentage barely moved
+(19.85%→20.01% dark, pre-existing→18.23% light — within rendering noise). Visually confirmed via
+cropped screenshots that the change is real and live (Gaya/Efek/Transform tabs render, Pembicara
+chips render) — the flat percentage is unsurprising, not a sign nothing happened: this round closed
+the **structural/interaction-model** gap (tabs + direct per-cue edit semantics, which is what
+decision B asked for), not the **pixel-density** gap. The artifact's inner rows are compact
+28px-tall inline controls with icon-only color swatches and a 3-way horizontal align toggle; the
+app still renders its existing multi-line Tailwind cards (full `ColorField` with hex+alpha inputs,
+9-point alignment grid, numeric scale/rotation/opacity inputs instead of the mockup's slider). That
+remaining gap is a full visual rebuild of every control, not a grouping change, and is out of scope
+for this round — logged here rather than silently dropped.
+
+Gates: `cargo build`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (all existing
+suites, unchanged, green), `npm run types:check`, `npm run check`, `npm run test -- --run` (47
+files / 442 tests, including updated `PropertiesPanel.test.tsx`), `npm run build`,
+`npm run test:regression` (12/12 PASS) — all green.
+
 ## Dashboard (`66a1bbf7…` dark / `5f1e7960…` light)
 
 | Artifact element | Where it lives in app | Status |
@@ -125,7 +198,7 @@ This surface has the largest honest gap: the artifact's Export mockup depicts a 
 | Top bar: breadcrumb, Pembicara/Transkripsi-ulang/Ekspor buttons | `EditorPage.tsx` toolbar | done, app toolbar additionally has undo/redo, auto-subtitle, keyboard-shortcut hint, language and theme switches — real shipped features beyond the static mockup, kept (not a bug) |
 | Cue list (left panel) with per-speaker filter chips | left panel | present; literal filter-chip row not independently re-verified against a populated project (test project used for capture had no cues) |
 | Timeline with per-speaker colored cue track | bottom timeline | done, structurally equivalent |
-| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel ("PROPERTI") | **different interaction model** — app uses a preset style-card grid + "Terapkan ke" scope picker, not direct per-cue transform/typography controls shown in the mockup. This is a deep, pre-existing feature-architecture difference (preset-based styling vs. freeform per-cue editing), not a CSS/pixel gap. Reworking it is a substantial redesign of the core editing surface, out of scope for a fidelity pass — documented honestly rather than reinterpreted under deadline. |
+| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel, `PropertiesPanel.tsx` | **structural gap closed in Round 3** (`feat/editor-percue`) — panel now groups as Gaya/Efek/Transform tabs with a Pembicara chip row, matching the mockup's tab/group structure; per-cue direct editing already worked functionally underneath (scope auto-defaults to the selected cue, `CueStyle` composes over base/speaker theme, proven by `ass.rs`'s `per_cue_override_gets_its_own_style` test). The scope strip is intentionally kept (see Round 3 section). **Remaining gap:** inner control pixel-density (compact inline rows + icon color swatches + slider opacity in the mockup vs. the app's existing multi-line Tailwind cards) is unchanged — a full control rebuild, not a grouping change, out of scope for this round. |
 
 ## Tokens reference (`tokens.html`)
 
