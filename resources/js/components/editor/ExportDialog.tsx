@@ -518,6 +518,7 @@ export function ExportDialog({
                         </span>
                         <input
                             type="range"
+                            className="accent-accent"
                             min={0}
                             max={51}
                             value={options.crf}
@@ -544,6 +545,7 @@ export function ExportDialog({
                                 <input
                                     type="checkbox"
                                     role="switch"
+                                    className="accent-accent"
                                     aria-checked={options[key]}
                                     checked={options[key]}
                                     onChange={() =>
