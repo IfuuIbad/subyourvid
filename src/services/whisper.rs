@@ -195,6 +195,15 @@ fn vulkan_loader_available() -> bool {
     true
 }
 
+/// Best-effort "a GPU is probably usable" hint for the export dialog's encoder
+/// badge: it's the same Vulkan loader check whisper transcription falls back
+/// on, so it can say a GPU is present without AMD/Intel/NVIDIA-specific
+/// detection, but it doesn't prove ffmpeg's NVENC specifically will init —
+/// `services::export_video` still falls back to `libx264` if that fails.
+pub fn gpu_hint() -> bool {
+    vulkan_loader_available()
+}
+
 // Only the Windows caller uses this; on other targets it would be dead code,
 // but the unit tests below exercise it everywhere, so silence the lib-target lint.
 #[cfg_attr(not(windows), allow(dead_code))]

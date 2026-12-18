@@ -5,15 +5,27 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::jobs::ExportVideo;
-use crate::models::{ExportJob, ExportKind, ExportStatus, Project};
+use crate::models::{Encoder, ExportJob, ExportKind, ExportStatus, Project};
 
 #[laravel::input]
 #[validate(anyone)]
+#[serde(rename_all = "camelCase")]
 pub struct StoreExportJobs {
     kinds: Vec<ExportKind>,
+    #[validate(min_value(2), max_value(4320))]
+    resolution_height: Option<i32>,
+    #[validate(min_value(1), max_value(240))]
+    fps: Option<i32>,
+    encoder: Option<Encoder>,
+    #[validate(min_value(0), max_value(51))]
+    crf: Option<i32>,
+    burn_subtitles: Option<bool>,
+    burn_avatars: Option<bool>,
+    separate_srt: Option<bool>,
 }
 
-/// Queue one video export per requested layout (Shorts / Landscape).
+/// Queue one video export per requested layout (Shorts / Landscape / Square),
+/// all sharing the same request's resolution/fps/encoder/quality/burn options.
 pub async fn store(
     project: Project,
     Valid(input): Valid<StoreExportJobs>,
@@ -21,7 +33,7 @@ pub async fn store(
     let mut kinds = Vec::new();
     for kind in input.kinds {
         match kind {
-            ExportKind::Mp4Shorts | ExportKind::Mp4Landscape => {}
+            ExportKind::Mp4Shorts | ExportKind::Mp4Landscape | ExportKind::Mp4Square => {}
             other => invalid!("kinds" => format!("{other:?} is not a video export kind")),
         }
         if !kinds.contains(&kind) {
@@ -36,7 +48,14 @@ pub async fn store(
     for kind in kinds {
         let export_job = create!(ExportJob {
             project: &project,
-            kind
+            kind,
+            resolution_height: input.resolution_height,
+            fps: input.fps,
+            encoder: input.encoder.unwrap_or(Encoder::Libx264),
+            crf: input.crf.unwrap_or(20),
+            burn_subtitles: input.burn_subtitles.unwrap_or(true),
+            burn_avatars: input.burn_avatars.unwrap_or(true),
+            separate_srt: input.separate_srt.unwrap_or(false),
         })
         .await?;
         ExportVideo {
@@ -101,5 +120,12 @@ fn body(project_id: u64, export_job: &ExportJob) -> Value {
         "progress": export_job.progress,
         "outputUrl": format!("/api/projects/{project_id}/export-jobs/{}/download", export_job.id),
         "error": export_job.error,
+        "resolutionHeight": export_job.resolution_height,
+        "fps": export_job.fps,
+        "encoder": export_job.encoder,
+        "crf": export_job.crf,
+        "burnSubtitles": export_job.burn_subtitles,
+        "burnAvatars": export_job.burn_avatars,
+        "separateSrt": export_job.separate_srt,
     })
 }

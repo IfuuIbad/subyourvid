@@ -7,29 +7,43 @@ import { useT, type MessageKey } from '../../i18n';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
 import { failureKey } from '../../lib/errors';
 import {
+    DEFAULT_EXPORT_OPTIONS,
     LAYOUTS,
+    buildExportOptionsBody,
     buildVideoExportBody,
     defaultLayoutsFor,
+    estimateExport,
     hasActiveJobs,
     isVideoKind,
     jobView,
     kindLabelKey,
     openFolderUrl,
+    qualityLabelKey,
     subtitleDownloadUrl,
+    type Encoder,
     type ExportJob,
+    type ExportOptions,
     type ExportSettings,
     type SubtitleFormat,
     type VideoKind,
 } from '../../lib/export';
+import { formatTimeShort } from '../../lib/format';
+import { formatMegabytes } from '../../lib/transcribe';
 
 const POLL_MS = 1000;
 
 const SUBTITLE_FORMATS: SubtitleFormat[] = ['srt', 'vtt', 'ass'];
+const RESOLUTION_HEIGHTS = [480, 720, 1080, 1440, 2160];
+const FRAME_RATES = [24, 25, 30, 50, 60];
+const ENCODERS: Encoder[] = ['libx264', 'h264_nvenc'];
+const selectClass = 'rounded-sm border border-strong bg-panel px-2 py-1 text-xs';
 
 interface ExportDialogProps {
     projectId: number;
     sourceWidth: number;
     sourceHeight: number;
+    durationSeconds: number;
+    sourceFps: number;
     onClose: () => void;
 }
 
@@ -79,7 +93,9 @@ export function JobList({ jobs, onRetry, onOpenFolder, openFolderFallback }: Job
                         </div>
                         {openFolderFallback?.jobId === job.id && (
                             <p className="mt-1 font-mono text-[10px] text-muted">
-                                {t('export.openFolder.fallback', { path: openFolderFallback.path })}
+                                {t('export.openFolder.fallback', {
+                                    path: openFolderFallback.path,
+                                })}
                             </p>
                         )}
                         {view.showProgress && (
@@ -112,6 +128,14 @@ export function JobList({ jobs, onRetry, onOpenFolder, openFolderFallback }: Job
 }
 
 function LayoutIcon({ kind }: { kind: VideoKind }) {
+    if (kind === 'mp4_square') {
+        return (
+            <svg viewBox="0 0 36 36" className="h-9 w-9" aria-hidden>
+                <rect x="1" y="1" width="34" height="34" rx="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                <path d="M13.5 13 L22.5 18 L13.5 23 Z" fill="currentColor" />
+            </svg>
+        );
+    }
     const portrait = kind === 'mp4_shorts';
     return (
         <svg
@@ -134,17 +158,28 @@ function LayoutIcon({ kind }: { kind: VideoKind }) {
     );
 }
 
-export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: ExportDialogProps) {
+export function ExportDialog({
+    projectId,
+    sourceWidth,
+    sourceHeight,
+    durationSeconds,
+    sourceFps,
+    onClose,
+}: ExportDialogProps) {
     const t = useT();
     const [tab, setTab] = useState<'subtitles' | 'video'>('subtitles');
     const [selected, setSelected] = useState<VideoKind[]>(() => defaultLayoutsFor(sourceWidth, sourceHeight));
+    const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
     const [jobs, setJobs] = useState<ExportJob[]>([]);
     const [startFailStatus, setStartFailStatus] = useState<number | null | undefined>(undefined);
     const [settings, setSettings] = useState<ExportSettings | null>(null);
     const [folderDraft, setFolderDraft] = useState('');
     const [savingFolder, setSavingFolder] = useState(false);
     const [folderError, setFolderError] = useState<string | null>(null);
-    const [openFallback, setOpenFallback] = useState<{ jobId: number; path: string } | null>(null);
+    const [openFallback, setOpenFallback] = useState<{
+        jobId: number;
+        path: string;
+    } | null>(null);
     const inFlightRef = useRef(false);
     const jobsRef = useRef(jobs);
     jobsRef.current = jobs;
@@ -219,13 +254,18 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
         };
     }, [polling, projectId]);
 
+    const estimate = selected.length > 0 ? estimateExport(selected, options, sourceFps, durationSeconds) : null;
+
     const toggleLayout = (kind: VideoKind) =>
         setSelected((current) =>
             current.includes(kind) ? current.filter((item) => item !== kind) : [...current, kind],
         );
 
     const start = async (kinds: VideoKind[]) => {
-        const body = buildVideoExportBody(kinds);
+        const body = {
+            ...buildVideoExportBody(kinds),
+            ...buildExportOptionsBody(options),
+        };
         if (body.kinds.length === 0) return;
         setStartFailStatus(undefined);
         try {
@@ -275,7 +315,9 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
     const handleOpenFolder = async (job: ExportJob) => {
         setOpenFallback(null);
         try {
-            const response = await fetch(openFolderUrl(projectId, job.id), { method: 'POST' });
+            const response = await fetch(openFolderUrl(projectId, job.id), {
+                method: 'POST',
+            });
             if (!response.ok) return;
             const body: { opened: boolean; path: string } = await response.json();
             if (!body.opened) setOpenFallback({ jobId: job.id, path: body.path });
@@ -351,7 +393,11 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                                 value={folderDraft}
                                 onChange={(event) => setFolderDraft(event.target.value)}
                                 placeholder={
-                                    settings ? t('export.folder.defaultHint', { path: settings.defaultPath }) : ''
+                                    settings
+                                        ? t('export.folder.defaultHint', {
+                                              path: settings.defaultPath,
+                                          })
+                                        : ''
                                 }
                                 className="min-w-0 grow rounded-sm border border-strong bg-panel px-2 py-1 text-xs"
                             />
@@ -367,7 +413,7 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                         {folderError && <p className="mt-1 text-xs font-medium text-red-500">{folderError}</p>}
                     </div>
 
-                    <div className="mt-2 grid grid-cols-2 gap-2">
+                    <div className="mt-2 grid grid-cols-3 gap-2">
                         {LAYOUTS.map((layout) => (
                             <label
                                 key={layout.kind}
@@ -397,6 +443,134 @@ export function ExportDialog({ projectId, sourceWidth, sourceHeight, onClose }: 
                             </label>
                         ))}
                     </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                        <label className="flex flex-col gap-1">
+                            <span className="text-[10px] font-medium text-muted">{t('export.resolution.label')}</span>
+                            <select
+                                value={options.resolutionHeight ?? ''}
+                                onChange={(event) =>
+                                    setOptions((current) => ({
+                                        ...current,
+                                        resolutionHeight: event.target.value === '' ? null : Number(event.target.value),
+                                    }))
+                                }
+                                className={selectClass}
+                            >
+                                <option value="">{t('export.resolution.source')}</option>
+                                {RESOLUTION_HEIGHTS.map((height) => (
+                                    <option key={height} value={height}>
+                                        {height}p
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-[10px] font-medium text-muted">{t('export.fps.label')}</span>
+                            <select
+                                value={options.fps ?? ''}
+                                onChange={(event) =>
+                                    setOptions((current) => ({
+                                        ...current,
+                                        fps: event.target.value === '' ? null : Number(event.target.value),
+                                    }))
+                                }
+                                className={selectClass}
+                            >
+                                <option value="">{t('export.fps.source')}</option>
+                                {FRAME_RATES.map((fps) => (
+                                    <option key={fps} value={fps}>
+                                        {fps}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="text-[10px] font-medium text-muted">{t('export.encoder.label')}</span>
+                            <select
+                                value={options.encoder}
+                                onChange={(event) =>
+                                    setOptions((current) => ({
+                                        ...current,
+                                        encoder: event.target.value as Encoder,
+                                    }))
+                                }
+                                className={selectClass}
+                            >
+                                {ENCODERS.map((encoder) => (
+                                    <option key={encoder} value={encoder}>
+                                        {t(`export.encoder.${encoder}`)}
+                                        {encoder === 'h264_nvenc' && settings?.gpuAvailable
+                                            ? ` (${t('export.encoder.gpuBadge')})`
+                                            : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    </div>
+
+                    <label className="mt-3 flex flex-col gap-1">
+                        <span className="flex items-center justify-between text-[10px] font-medium text-muted">
+                            <span>{t('export.quality.label')}</span>
+                            <span>
+                                {t(qualityLabelKey(options.crf))} · {t('export.quality.value', { crf: options.crf })}
+                            </span>
+                        </span>
+                        <input
+                            type="range"
+                            min={0}
+                            max={51}
+                            value={options.crf}
+                            onChange={(event) =>
+                                setOptions((current) => ({
+                                    ...current,
+                                    crf: Number(event.target.value),
+                                }))
+                            }
+                            aria-label={t('export.quality.label')}
+                        />
+                    </label>
+
+                    <div className="mt-3 space-y-2">
+                        {(
+                            [
+                                ['burnSubtitles', 'export.toggle.burnSubtitles'],
+                                ['burnAvatars', 'export.toggle.burnAvatars'],
+                                ['separateSrt', 'export.toggle.separateSrt'],
+                            ] as const
+                        ).map(([key, labelKey]) => (
+                            <label key={key} className="flex items-center justify-between gap-2 text-xs">
+                                <span>{t(labelKey)}</span>
+                                <input
+                                    type="checkbox"
+                                    role="switch"
+                                    aria-checked={options[key]}
+                                    checked={options[key]}
+                                    onChange={() =>
+                                        setOptions((current) => ({
+                                            ...current,
+                                            [key]: !current[key],
+                                        }))
+                                    }
+                                />
+                            </label>
+                        ))}
+                    </div>
+
+                    {estimate && (
+                        <p className="mt-2 text-[10px] text-muted">
+                            {t('export.estimate', {
+                                size: formatMegabytes(estimate.bytes),
+                                time: formatTimeShort(estimate.seconds),
+                                withGpu: t(
+                                    options.encoder === 'h264_nvenc'
+                                        ? 'export.estimate.withGpu'
+                                        : 'export.estimate.withCpu',
+                                ),
+                            })}
+                        </p>
+                    )}
+
                     <button
                         type="button"
                         onClick={() => void start(selected)}
