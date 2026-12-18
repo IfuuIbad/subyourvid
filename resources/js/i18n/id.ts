@@ -268,7 +268,6 @@ export const id: typeof en = {
     'properties.cueText': 'Teks takarir',
     'properties.cueProps': 'Takarir',
     'properties.speaker': 'Pembicara',
-    'properties.speakerNone': 'Tidak ada',
     'properties.placement': 'Penempatan',
     'placement.center': 'Tengah',
     'placement.top': 'Atas',
@@ -378,6 +377,7 @@ export const id: typeof en = {
     'properties.effect.intensity': 'Intensitas',
 
     // Cue transitions (entrance / exit)
+    'properties.tab.transform': 'Transform',
     'properties.transitions': 'Transisi',
     'properties.transition.in': 'Masuk',
     'properties.transition.out': 'Keluar',

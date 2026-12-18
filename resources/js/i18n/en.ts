@@ -263,7 +263,6 @@ export const en = {
     'properties.cueText': 'Cue text',
     'properties.cueProps': 'Cue',
     'properties.speaker': 'Speaker',
-    'properties.speakerNone': 'None',
     'properties.placement': 'Placement',
     'placement.center': 'Center',
     'placement.top': 'Top',
@@ -373,6 +372,7 @@ export const en = {
     'properties.effect.intensity': 'Intensity',
 
     // Cue transitions (entrance / exit)
+    'properties.tab.transform': 'Transform',
     'properties.transitions': 'Transitions',
     'properties.transition.in': 'In',
     'properties.transition.out': 'Out',
