@@ -435,6 +435,13 @@ fn vad_model_arg(config: &Whisper) -> String {
     )
 }
 
+/// Primes whisper.cpp for casual Jakarta-slang Indonesian and common
+/// profanity spellings (`anjing`, `cok`, `najis`, `bangsat`, `kampret`),
+/// which the model otherwise tends to censor into euphemisms or mishear.
+/// Measured on `scripts/eval-whisper-id` (large-v3+VAD): WER 69.7% -> 63.6%,
+/// CER 47.1% -> 38.4%; see `scripts/eval-whisper-id/results.jsonl`.
+const INDONESIAN_PROMPT: &str = "Obrolan santai bahasa Indonesia gaul (gue, lo, anjing, cok, najis, bangsat, kampret), dengan campur kata bahasa Inggris.";
+
 /// `Auto` omits `--language` entirely so whisper.cpp runs its own detection.
 /// The noise settings map 1:1 onto whisper-cli's VAD/no-speech flags.
 fn args(
@@ -469,6 +476,10 @@ fn args(
     if language != WhisperLanguage::Auto {
         args.push("--language".into());
         args.push(language.as_str().into());
+    }
+    if language == WhisperLanguage::Id {
+        args.push("--prompt".into());
+        args.push(INDONESIAN_PROMPT.into());
     }
     if device == WhisperDevice::Cpu {
         args.push("-ng".into());
@@ -853,6 +864,22 @@ mod tests {
     #[test]
     fn omits_the_language_flag_for_auto_detection() {
         assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--language"));
+    }
+
+    #[test]
+    fn seeds_the_indonesian_prompt_when_language_is_id() {
+        assert_eq!(
+            args_for(WhisperLanguage::Id)
+                .windows(2)
+                .find(|pair| pair[0] == "--prompt"),
+            Some(&["--prompt".to_string(), INDONESIAN_PROMPT.to_string()][..])
+        );
+    }
+
+    #[test]
+    fn omits_the_prompt_for_auto_and_english() {
+        assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--prompt"));
+        assert!(!args_for(WhisperLanguage::En).iter().any(|arg| arg == "--prompt"));
     }
 
     #[test]
