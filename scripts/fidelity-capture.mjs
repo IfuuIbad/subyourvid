@@ -25,16 +25,21 @@ async function screenshotArtifact(browser, file, outPath, { fullPage = true } = 
     await page.close();
 }
 
-async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click } = {}) {
+async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click, selectCue } = {}) {
     const page = await browser.newPage({ viewport: VIEWPORT });
     await page.addInitScript((t) => {
         window.localStorage.setItem('subyourvid.locale', 'id');
         window.localStorage.setItem('subyourvid.theme', t);
         window.localStorage.setItem('subyourvid.welcomeSeen', '1');
         window.localStorage.setItem('subyourvid.tourSeen', '1');
+        window.localStorage.setItem('subyourvid.hintDismissed', '1');
     }, theme);
     await page.goto(APP_BASE + url, { waitUntil: 'networkidle' });
     await page.waitForTimeout(400);
+    if (selectCue) {
+        await page.click('[data-cue-row]');
+        await page.waitForTimeout(200);
+    }
     if (click) {
         await page.click(click);
         await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
@@ -78,42 +83,48 @@ async function main() {
             artifact: '66a1bbf7-e498-4773-9478-90464706f5ab.html',
             appUrl: '/dashboard',
             theme: 'dark',
+            fullPage: false,
         },
         {
             name: 'dashboard_light',
-            artifact: '5f1e7960-2ec1-4d1a-89a2-466cd4860f0a.html',
+            artifact: 'f3162bc2-10e2-4aa6-bc6b-7b3b9b8b8148.html',
             appUrl: '/dashboard',
             theme: 'light',
+            fullPage: false,
         },
         {
             name: 'export_dark',
             artifact: '8468db6c-c053-4d64-9461-b52fd710eb9e.html',
-            appUrl: '/editor?project=1',
+            appUrl: '/editor?project=27',
             theme: 'dark',
             fullPage: false,
+            selectCue: true,
             click: '[data-tour="export"]',
         },
         {
             name: 'export_light',
-            artifact: 'f3162bc2-10e2-4aa6-bc6b-7b3b9b8b8148.html',
-            appUrl: '/editor?project=1',
+            artifact: '5f1e7960-2ec1-4d1a-89a2-466cd4860f0a.html',
+            appUrl: '/editor?project=27',
             theme: 'light',
             fullPage: false,
+            selectCue: true,
             click: '[data-tour="export"]',
         },
         {
             name: 'editor_dark',
             artifact: '62683541-b3bc-4c2e-8074-99d491f3d828.html',
-            appUrl: '/editor?project=1',
+            appUrl: '/editor?project=27',
             theme: 'dark',
             fullPage: false,
+            selectCue: true,
         },
         {
             name: 'editor_light',
             artifact: '285741f8-c342-4856-8f55-fd4213ab2ae0.html',
-            appUrl: '/editor?project=1',
+            appUrl: '/editor?project=27',
             theme: 'light',
             fullPage: false,
+            selectCue: true,
         },
     ];
 
@@ -123,7 +134,7 @@ async function main() {
         const sidePng = path.join(OUT, `${pair.name}_sidebyside.png`);
         const fullPage = pair.fullPage ?? true;
         await screenshotArtifact(browser, pair.artifact, artifactPng, { fullPage });
-        await screenshotApp(browser, pair.appUrl, pair.theme, appPng, { fullPage, click: pair.click });
+        await screenshotApp(browser, pair.appUrl, pair.theme, appPng, { fullPage, click: pair.click, selectCue: pair.selectCue });
         await composeSideBySide(browser, artifactPng, appPng, sidePng, pair.name);
         console.log('captured', pair.name);
     }
