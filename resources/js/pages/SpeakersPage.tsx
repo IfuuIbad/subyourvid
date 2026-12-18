@@ -10,6 +10,7 @@ import {
     deleteLibrarySpeaker,
     loadSpeakerLibrary,
     speakerLibraryAvatarUrl,
+    updateLibrarySpeaker,
     uploadLibrarySpeakerAvatar,
     type LibrarySpeaker,
 } from '../lib/speakerLibraryApi';
@@ -33,6 +34,9 @@ export default function SpeakersPage() {
     const [color, setColor] = useState(DEFAULT_COLOR);
     const [error, setError] = useState<string | null>(null);
     const [busyId, setBusyId] = useState<number | null>(null);
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [editName, setEditName] = useState('');
+    const [editColor, setEditColor] = useState(DEFAULT_COLOR);
     const fileInputs = useRef<Record<number, HTMLInputElement | null>>({});
 
     useEffect(() => {
@@ -63,6 +67,28 @@ export default function SpeakersPage() {
             await refresh();
         } catch {
             setError(t('dashboard.speakersPage.addError'));
+        }
+    };
+
+    const startRename = (speaker: LibrarySpeaker) => {
+        setEditingId(speaker.id);
+        setEditName(speaker.name);
+        setEditColor(speaker.color);
+    };
+
+    const saveRename = async (speaker: LibrarySpeaker) => {
+        const trimmed = editName.trim();
+        if (!trimmed) return;
+        setBusyId(speaker.id);
+        setError(null);
+        try {
+            await updateLibrarySpeaker(speaker.id, trimmed, editColor);
+            setEditingId(null);
+            await refresh();
+        } catch {
+            setError(t('dashboard.speakersPage.renameError'));
+        } finally {
+            setBusyId(null);
         }
     };
 
@@ -151,28 +177,74 @@ export default function SpeakersPage() {
                                         />
                                     )}
                                 </span>
-                                <span className="min-w-0 flex-1 truncate text-sm">{speaker.name}</span>
-                                <input
-                                    ref={(el) => {
-                                        fileInputs.current[speaker.id] = el;
-                                    }}
-                                    type="file"
-                                    accept="image/png,image/webp"
-                                    className="hidden"
-                                    onChange={(event) => {
-                                        const file = event.target.files?.[0];
-                                        event.target.value = '';
-                                        if (file) void uploadAvatar(speaker, file);
-                                    }}
-                                />
-                                <button
-                                    type="button"
-                                    disabled={busyId === speaker.id}
-                                    onClick={() => fileInputs.current[speaker.id]?.click()}
-                                    className={btnGhost}
-                                >
-                                    {t('dashboard.speakersPage.avatarUpload')}
-                                </button>
+                                {editingId === speaker.id ? (
+                                    <>
+                                        <input
+                                            type="color"
+                                            aria-label={t('speakers.color')}
+                                            value={editColor}
+                                            onChange={(event) => setEditColor(event.target.value)}
+                                            className="h-7 w-8 shrink-0 cursor-pointer rounded-sm border border-line bg-surface"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={editName}
+                                            onChange={(event) => setEditName(event.target.value)}
+                                            aria-label={t('dashboard.speakersPage.addName')}
+                                            className="min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 py-1 text-sm"
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={busyId === speaker.id || !editName.trim()}
+                                            onClick={() => void saveRename(speaker)}
+                                            className={btnPrimary}
+                                        >
+                                            {t('dashboard.speakersPage.save')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={busyId === speaker.id}
+                                            onClick={() => setEditingId(null)}
+                                            className={btnGhost}
+                                        >
+                                            {t('dashboard.speakersPage.cancel')}
+                                        </button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <span className="min-w-0 flex-1 truncate text-sm">{speaker.name}</span>
+                                        <input
+                                            ref={(el) => {
+                                                fileInputs.current[speaker.id] = el;
+                                            }}
+                                            type="file"
+                                            accept="image/png,image/webp"
+                                            className="hidden"
+                                            onChange={(event) => {
+                                                const file = event.target.files?.[0];
+                                                event.target.value = '';
+                                                if (file) void uploadAvatar(speaker, file);
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={busyId === speaker.id}
+                                            onClick={() => fileInputs.current[speaker.id]?.click()}
+                                            className={btnGhost}
+                                        >
+                                            {t('dashboard.speakersPage.avatarUpload')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-library-speaker-rename={speaker.id}
+                                            disabled={busyId === speaker.id}
+                                            onClick={() => startRename(speaker)}
+                                            className={btnGhost}
+                                        >
+                                            {t('dashboard.speakersPage.rename')}
+                                        </button>
+                                    </>
+                                )}
                                 <button
                                     type="button"
                                     data-library-speaker-delete={speaker.id}

@@ -33,6 +33,16 @@ export async function createLibrarySpeaker(name: string, color: string): Promise
     return (await response.json()) as LibrarySpeaker;
 }
 
+export async function updateLibrarySpeaker(id: number, name: string, color: string): Promise<LibrarySpeaker> {
+    const response = await fetch(`/api/speaker-library/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, color }),
+    });
+    if (!response.ok) throw new Error(`speaker library update failed: ${response.status}`);
+    return (await response.json()) as LibrarySpeaker;
+}
+
 export async function deleteLibrarySpeaker(id: number): Promise<void> {
     const response = await fetch(`/api/speaker-library/${id}`, { method: 'DELETE' });
     if (!response.ok) throw new Error(`speaker library delete failed: ${response.status}`);
