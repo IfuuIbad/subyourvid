@@ -134,7 +134,11 @@ async function main() {
         const sidePng = path.join(OUT, `${pair.name}_sidebyside.png`);
         const fullPage = pair.fullPage ?? true;
         await screenshotArtifact(browser, pair.artifact, artifactPng, { fullPage });
-        await screenshotApp(browser, pair.appUrl, pair.theme, appPng, { fullPage, click: pair.click, selectCue: pair.selectCue });
+        await screenshotApp(browser, pair.appUrl, pair.theme, appPng, {
+            fullPage,
+            click: pair.click,
+            selectCue: pair.selectCue,
+        });
         await composeSideBySide(browser, artifactPng, appPng, sidePng, pair.name);
         console.log('captured', pair.name);
     }
