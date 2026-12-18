@@ -286,9 +286,11 @@ interface Props {
     onApply: (bundle: TextStyle) => void;
     /** Replaces the document cues with an imported .srt/.ass/.prproj track. */
     onImportCues: (cues: ImportedCue[]) => void;
+    /** False outside a project (dashboard library page): there is no cue document to import into. */
+    allowSubtitleImport?: boolean;
 }
 
-export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Props) {
+export function TemplatesSection({ scope, resolved, onApply, onImportCues, allowSubtitleImport = true }: Props) {
     const t = useT();
     const inputRef = useRef<HTMLInputElement>(null);
     const [userPacks, setUserPacks] = useState<TemplatePack[]>(() => readUserPacks());
@@ -303,7 +305,7 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
         const file = event.target.files?.[0];
         event.target.value = '';
         if (!file) return;
-        const kind = classifySubtitleImport(file.name);
+        const kind = allowSubtitleImport ? classifySubtitleImport(file.name) : null;
         if (kind) {
             const result = await importSubtitles(kind, new Uint8Array(await file.arrayBuffer()));
             if (result.ok) {
@@ -373,7 +375,7 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
                 <input
                     ref={inputRef}
                     type="file"
-                    accept=".syvt.json,.prfpset,.srt,.ass,.ssa,.prproj"
+                    accept={allowSubtitleImport ? '.syvt.json,.prfpset,.srt,.ass,.ssa,.prproj' : '.syvt.json,.prfpset'}
                     data-template-import
                     aria-label={t('template.import')}
                     onChange={(event) => void onFile(event)}
