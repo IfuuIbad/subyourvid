@@ -44,6 +44,18 @@ pub async fn create(name: String, color: String) -> laravel::Result<LibrarySpeak
     Ok(speaker)
 }
 
+pub async fn update(id: u64, name: String, color: String) -> laravel::Result<Option<LibrarySpeaker>> {
+    let mut speakers = list().await?;
+    let Some(speaker) = speakers.iter_mut().find(|speaker| speaker.id == id) else {
+        return Ok(None);
+    };
+    speaker.name = name;
+    speaker.color = color;
+    let updated = speaker.clone();
+    save(&speakers).await?;
+    Ok(Some(updated))
+}
+
 pub async fn delete(id: u64) -> laravel::Result<bool> {
     let mut speakers = list().await?;
     let before = speakers.len();

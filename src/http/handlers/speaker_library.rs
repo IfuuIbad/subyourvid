@@ -39,6 +39,16 @@ pub async fn store(Valid(input): Valid<StoreSpeaker>) -> laravel::Result<(Status
     Ok((StatusCode::CREATED, Json(body(&speaker))))
 }
 
+pub async fn update(
+    Params(params): Params<SpeakerParam>,
+    Valid(input): Valid<StoreSpeaker>,
+) -> laravel::Result<Json<Value>> {
+    let speaker = speaker_library::update(params.speaker, input.name, input.color)
+        .await?
+        .or_abort(404)?;
+    Ok(Json(body(&speaker)))
+}
+
 pub async fn destroy(Params(params): Params<SpeakerParam>) -> laravel::Result<StatusCode> {
     speaker_library::delete(params.speaker)
         .await?

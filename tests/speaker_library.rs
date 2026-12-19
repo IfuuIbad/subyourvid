@@ -99,6 +99,68 @@ async fn deleting_a_speaker_removes_it(app: Application) -> laravel::Result<()> 
 }
 
 #[laravel::test]
+async fn renaming_a_speaker_persists_the_new_name_and_color(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    let created = app
+        .post("/api/speaker-library")
+        .json(json!({ "name": "Old Name", "color": "#60a5fa" }))
+        .await
+        .assert_status(201)
+        .json();
+    let id = created["id"].as_u64().unwrap();
+
+    let body = app
+        .put(format!("/api/speaker-library/{id}"))
+        .json(json!({ "name": "New Name", "color": "#f472b6" }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(body["name"], json!("New Name"));
+    assert_eq!(body["color"], json!("#f472b6"));
+
+    let list = app.get("/api/speaker-library").await.assert_ok().json();
+    let names: Vec<&str> = list["speakers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|speaker| speaker["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["New Name"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn renaming_an_unknown_speaker_404s(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    app.put("/api/speaker-library/999999")
+        .json(json!({ "name": "New Name", "color": "#60a5fa" }))
+        .await
+        .assert_status(404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn renaming_with_a_missing_name_is_rejected_with_422(app: Application) -> laravel::Result<()> {
+    let _guard = STORAGE_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    let created = app
+        .post("/api/speaker-library")
+        .json(json!({ "name": "Stays Put", "color": "#60a5fa" }))
+        .await
+        .assert_status(201)
+        .json();
+    let id = created["id"].as_u64().unwrap();
+
+    app.put(format!("/api/speaker-library/{id}"))
+        .json(json!({ "color": "#60a5fa" }))
+        .await
+        .assert_status(422);
+    Ok(())
+}
+
+#[laravel::test]
 async fn deleting_an_unknown_speaker_404s(app: Application) -> laravel::Result<()> {
     let _guard = STORAGE_GUARD.lock().await;
     let _disk = storage::fake("app")?;

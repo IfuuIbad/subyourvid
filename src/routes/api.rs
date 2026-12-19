@@ -66,6 +66,7 @@ pub fn routes(route: &mut Router) {
     route.delete("/projects/{project}/diarize", project_diarizations::destroy);
     route.get("/speaker-library", speaker_library::index);
     route.post("/speaker-library", speaker_library::store);
+    route.put("/speaker-library/{speaker}", speaker_library::update);
     route.delete("/speaker-library/{speaker}", speaker_library::destroy);
     route
         .post("/speaker-library/{speaker}/avatar", speaker_library::store_avatar)
