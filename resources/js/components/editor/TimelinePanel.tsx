@@ -7,7 +7,7 @@ import { formatTime, formatTimeShort } from '../../lib/format';
 import type { Tool } from '../../lib/editorKeys';
 import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
 import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
-import { cueTiers, speakerRows } from '../../../../lib/speakers';
+import { speakerRows } from '../../../../lib/speakers';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { Edge, Segment } from '../../../../lib/timeline';
 import type { Cue, Selection } from '../../types/editor';
@@ -873,16 +873,29 @@ const LANE_GAP = 2; // px between stacked lanes
  * Lane per cue within a row: overlapping cues stack vertically instead of
  * sharing the same rect, so every bar keeps an independently clickable area
  * (fixes F-2 — the old 1-lane layout let the topmost DOM bar swallow clicks
- * meant for the one underneath). Reuses `cueTiers`' overlap math (same rule
- * the burned ASS stacks text with) as the lane index.
+ * meant for the one underneath). Greedy interval partitioning: each cue takes
+ * the first lane whose last cue already ended, else opens a new one. This is
+ * stricter than `cueTiers`' overlap-count heuristic (`lib/speakers.ts`, mirrored
+ * by `cue_tiers` in `src/support/subtitle/ass.rs` for the burned ASS) — that
+ * count can land two cues that overlap *each other* on the same tier once a
+ * chain is three deep, which is the lane-collision bug this fixes for the
+ * timeline. Export tiering is unchanged.
  */
 export function laneLayout(
     cues: Array<{ id: number; startFrame: number; endFrame: number }>,
 ): Record<number, { lane: number; laneCount: number }> {
-    const tiers = cueTiers(cues);
-    const laneCount = cues.length ? Math.max(...Object.values(tiers)) + 1 : 1;
+    const sorted = [...cues].sort((a, b) => a.startFrame - b.startFrame || a.id - b.id);
+    const laneEndFrames: number[] = [];
+    const lanes: Record<number, number> = {};
+    for (const cue of sorted) {
+        let lane = laneEndFrames.findIndex((endFrame) => endFrame <= cue.startFrame);
+        if (lane === -1) lane = laneEndFrames.length;
+        laneEndFrames[lane] = cue.endFrame;
+        lanes[cue.id] = lane;
+    }
+    const laneCount = cues.length ? laneEndFrames.length : 1;
     const layout: Record<number, { lane: number; laneCount: number }> = {};
-    for (const cue of cues) layout[cue.id] = { lane: tiers[cue.id], laneCount };
+    for (const cue of cues) layout[cue.id] = { lane: lanes[cue.id], laneCount };
     return layout;
 }
 
