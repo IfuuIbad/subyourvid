@@ -217,7 +217,7 @@ function SortMenu({ sort, onChange }: { sort: SortKey; onChange: (sort: SortKey)
                 type="button"
                 aria-haspopup="listbox"
                 onClick={() => setOpen((current) => !current)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2 text-sm"
+                className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-line bg-surface-2 pr-1.5 pl-2 text-sm"
             >
                 <span className="text-muted">{t('dashboard.sort.label')}</span>
                 {label}
