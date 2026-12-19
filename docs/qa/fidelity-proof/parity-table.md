@@ -443,17 +443,68 @@ dead `SubYourVid Design System.html` board-index, whose iframes are empty
   vs. 32px for the Components-board/dialog default. Forcing one fixed
   height app-wide would have changed editor toolbar density, which
   wasn't asked for and wasn't screenshotted; heights stay padding-derived.
-- Button-height and bulk-action-bar pixel-diff capture
-  (`scripts/fidelity-capture.mjs` + `_diff.py`) was not run this round: the
-  script's `appUrl` targets require a live app server, and the task's own
-  instructions say never to touch `:8000` (the shared dev server). Running
-  it against a different port (as Round 3 above did, on `:8010`) is
-  possible but wasn't done here — flagging rather than guessing at the
-  intended boundary.
+- Pixel-diff capture was deferred past the first commit of this round
+  pending the manager's call on which port to use instead of the
+  off-limits `:8000` — see Round 6 below, where it was run.
 
 Gates this round: `cargo fmt --check` (clean), `cargo clippy --all-targets
 -- -D warnings` (clean, no Rust source touched), `npm run types:check`
 (clean), `npm run check` (177 files formatted, 158 clean), `npm run build`
-(clean), `npm run test` (47 files / 451 tests passed). `npm run
-test:regression` not run this round — see note above on the `:8000`
-boundary question.
+(clean), `npm run test` (47 files / 451 tests passed), `npm run
+test:regression` (12/12 PASS, run against a fresh `npm run make:portable`
+rebuild so the packaged binary reflected this round's frontend changes).
+
+## Round 6 — pixel-proof capture (`feat/total-correction`, manager-approved `:8013`)
+
+Manager-approved port for the proof this round's instructions deferred:
+`http://127.0.0.1:8013`, this branch's own `target/debug/subyourvid.exe`
+(`SERVER_PORT=8013`, cwd = repo root so it reads the same shared dev
+database Round 3's `:8010` capture used — same precedent, different port),
+no queue worker started (nothing captured here triggers an actual export
+job, only the static dialog/dashboard states `fidelity-capture.mjs`
+screenshots). Server confirmed responding (`/dashboard`, `/editor?project=27`
+both 200) before capture, stopped immediately after; `:8000` and the kanban
+were never touched.
+
+**Numbers** (`python docs/qa/fidelity-proof/_diff.py`, beda jelas = `max(Δr,Δg,Δb) > 24`):
+
+| Pair | FULL-FRAME beda jelas | STYLING-ONLY beda jelas | mean (styling-only) | vs. last recorded round |
+|---|---|---|---|---|
+| dashboard_dark | 30.72% | **1.89%** | 0.92/255 | was 5.77% (round 2) — improved |
+| dashboard_light | 51.81% | **1.53%** | 1.02/255 | was 5.67% (round 2) — improved |
+| editor_dark | 33.15% | 18.01% | 15.96/255 | was 18.48% (round 3/4) — within noise, unchanged (not this round's scope) |
+| editor_light | 34.64% | 18.04% | 24.59/255 | was 18.57% (round 3/4) — within noise, unchanged |
+| export_dark | 12.46% | 23.00% | 17.85/255 | first reading of the merged state (see note) — not directly comparable to round 3's or round 4's own figures |
+| export_light | 18.67% | 18.30% | 18.11/255 | same — first reading of the merged state |
+
+**Reading the dashboard improvement.** The ~1.9%/1.5% styling-only residual
+(down from round 2's 5.77%/5.67%, which that round's own text already
+called "as close to 0% as two independent renders of the same CSS get")
+tracks directly to this round's fixes: button/menu text at the artifact's
+13px instead of 12px, status-badge typography, dialog titles at 16px,
+corrected hover/secondary-button colors, and the sort-control padding — the
+exact set of changes "Literal-port fixes applied" above documents. Confirms
+those fixes landed as intended, not just that they compiled.
+
+**Editor did not move this round, correctly.** Nothing in
+`PropertiesPanel.tsx` or the editor toolbar was touched this round (see
+"Scoped out" above) — the numbers sitting within rendering-noise distance
+of Round 3/4's own recorded figures (18.48%/18.57%) is the expected,
+correct result, not a regression.
+
+**Export numbers aren't comparable to either prior reading, and that's
+expected.** Round 4 (10.99%/18.39% FULL, 20.35%/27.72% STYLING-ONLY) measured
+a branch with the width fix (`max-w-[40rem]`) but, by that round's own text,
+no deep controls yet ("no square/resolution/encoder/quality/estimate
+controls — no backend support for any of those exists"). Round 3/export-deep
+(11.60%/74.84% FULL, 20.88%/34.21% STYLING-ONLY) measured a branch with the
+deep controls but still the narrower `max-w-lg` shell, by that round's own
+"the app's max-w-lg dialog (narrower, see gap above)". Neither prior
+reading reflects both fixes present at once — this round's merge-conflict
+resolution is what first put them both in the same tree, so this is the
+first capture of that actual combined state, not a before/after of the
+same thing. Read as its own baseline rather than compared against either.
+
+Side-by-side proof images regenerated for all six pairs this round:
+`docs/qa/fidelity-proof/{dashboard,export,editor}_{dark,light}_sidebyside.png`
+— committed.
