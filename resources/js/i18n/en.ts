@@ -202,11 +202,9 @@ export const en = {
     'status.exported': 'exported',
 
     // Theme
-    'theme.label': 'Theme',
-    'theme.system': 'System',
     'theme.light': 'Light',
     'theme.dark': 'Dark',
-    'theme.tooltip': 'Theme: {mode} (click to change)',
+    'theme.switchTo': 'Switch to {mode}',
 
     // Language switcher
     'language.label': 'Language',
@@ -494,7 +492,7 @@ export const en = {
     // Shortcut descriptions
     'shortcut.help.toggle-cheatsheet': 'Show or hide this shortcut list',
     'shortcut.help.command-palette': 'Open the command palette',
-    'shortcut.theme.cycle': 'Cycle theme (system / light / dark)',
+    'shortcut.theme.toggle': 'Toggle light / dark theme',
     'shortcut.project.save': 'Save project',
     'shortcut.project.export': 'Export subtitles or video',
     'shortcut.edit.undo': 'Undo',

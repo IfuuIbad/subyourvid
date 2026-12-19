@@ -207,11 +207,9 @@ export const id: typeof en = {
     'status.exported': 'diekspor',
 
     // Theme
-    'theme.label': 'Tema',
-    'theme.system': 'Sistem',
     'theme.light': 'Terang',
     'theme.dark': 'Gelap',
-    'theme.tooltip': 'Tema: {mode} (klik untuk ganti)',
+    'theme.switchTo': 'Ganti ke mode {mode}',
 
     // Language switcher
     'language.label': 'Bahasa',
@@ -499,7 +497,7 @@ export const id: typeof en = {
     // Shortcut descriptions
     'shortcut.help.toggle-cheatsheet': 'Tampilkan atau sembunyikan daftar pintasan ini',
     'shortcut.help.command-palette': 'Buka palet perintah',
-    'shortcut.theme.cycle': 'Ganti tema (sistem / terang / gelap)',
+    'shortcut.theme.toggle': 'Ganti tema terang / gelap',
     'shortcut.project.save': 'Simpan proyek',
     'shortcut.project.export': 'Ekspor takarir atau video',
     'shortcut.edit.undo': 'Urungkan',
