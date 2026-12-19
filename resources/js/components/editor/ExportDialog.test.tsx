@@ -17,9 +17,16 @@ function job(patch: Partial<ExportJob> = {}): ExportJob {
 }
 
 describe('<ExportDialog>', () => {
-    it('defaults to the MP4 format with both layout cards and their sizes', () => {
+    it('offers both format tabs and all three layout cards with their sizes', () => {
         const html = renderToString(
-            <ExportDialog projectId={5} sourceWidth={1920} sourceHeight={1080} onClose={() => {}} />,
+            <ExportDialog
+                projectId={5}
+                sourceWidth={1920}
+                sourceHeight={1080}
+                durationSeconds={120}
+                sourceFps={30}
+                onClose={() => {}}
+            />,
         );
 
         expect(html).toContain('>MP4<');
@@ -29,6 +36,34 @@ describe('<ExportDialog>', () => {
         expect(html).toContain('Landscape 16:9');
         expect(html).toContain('Shorts 9:16');
         expect(html).toContain('Start export');
+        expect(html).toContain('1080×1920');
+        expect(html).toContain('Square 1:1');
+    });
+
+    it('wires the resolution, fps, encoder, quality, and burn-flag controls', () => {
+        const html = renderToString(
+            <ExportDialog
+                projectId={5}
+                sourceWidth={1920}
+                sourceHeight={1080}
+                durationSeconds={120}
+                sourceFps={30}
+                onClose={() => {}}
+            />,
+        );
+
+        expect(html).toContain('Resolution');
+        expect(html).toContain('Frame rate');
+        expect(html).toContain('Encoder');
+        expect(html).toContain('H.264 (CPU)');
+        expect(html).toContain('NVENC H.264');
+        expect(html).toContain('Quality');
+        expect(html).toContain('High');
+        expect(html).toContain('CQ 20');
+        expect(html).toContain('Burn subtitles into the video');
+        expect(html).toContain('Include speaker avatars');
+        expect(html).toContain('Also save a separate .srt file');
+        expect(html).toContain('Estimate');
     });
 
     it('shows the project meta line when the caller provides it', () => {
@@ -40,6 +75,8 @@ describe('<ExportDialog>', () => {
                 cueCount={48}
                 sourceWidth={1920}
                 sourceHeight={1080}
+                durationSeconds={120}
+                sourceFps={30}
                 onClose={() => {}}
             />,
         );
@@ -49,12 +86,36 @@ describe('<ExportDialog>', () => {
 
     it('shows the export folder setting with its label and an editable path', () => {
         const html = renderToString(
-            <ExportDialog projectId={5} sourceWidth={1920} sourceHeight={1080} onClose={() => {}} />,
+            <ExportDialog
+                projectId={5}
+                sourceWidth={1920}
+                sourceHeight={1080}
+                durationSeconds={120}
+                sourceFps={30}
+                onClose={() => {}}
+            />,
         );
 
         expect(html).toContain('Export folder');
         expect(html).toContain('id="export-folder"');
         expect(html).toContain('no download needed');
+    });
+
+    it('shows a one-line hint for each subtitle format', () => {
+        const html = renderToString(
+            <ExportDialog
+                projectId={5}
+                sourceWidth={1920}
+                sourceHeight={1080}
+                durationSeconds={120}
+                sourceFps={30}
+                onClose={() => {}}
+            />,
+        );
+
+        expect(html).toContain('SRT — plain text, works everywhere.');
+        expect(html).toContain('VTT — plain text, built for the web.');
+        expect(html).toContain('ASS — styled, for video editors.');
     });
 });
 

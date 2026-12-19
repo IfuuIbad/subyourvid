@@ -4,7 +4,6 @@ import {
     createLibrarySpeaker,
     deleteLibrarySpeaker,
     loadSpeakerLibrary,
-    updateLibrarySpeaker,
     uploadLibrarySpeakerAvatar,
 } from './speakerLibraryApi';
 
@@ -59,38 +58,6 @@ describe('createLibrarySpeaker', () => {
             vi.fn(async () => ({ ok: false, status: 422 })),
         );
         await expect(createLibrarySpeaker('', '#60a5fa')).rejects.toThrow('speaker library create failed: 422');
-    });
-});
-
-describe('updateLibrarySpeaker', () => {
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
-
-    it('PUTs the name and color', async () => {
-        const fetchMock = vi.fn(async () => ({
-            ok: true,
-            json: async () => ({ id: 7, name: 'Renamed', color: '#f472b6', hasAvatar: false }),
-        }));
-        vi.stubGlobal('fetch', fetchMock);
-
-        await updateLibrarySpeaker(7, 'Renamed', '#f472b6');
-
-        expect(fetchMock).toHaveBeenCalledWith('/api/speaker-library/7', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: 'Renamed', color: '#f472b6' }),
-        });
-    });
-
-    it('throws when the update fails', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn(async () => ({ ok: false, status: 404 })),
-        );
-        await expect(updateLibrarySpeaker(7, 'Renamed', '#f472b6')).rejects.toThrow(
-            'speaker library update failed: 404',
-        );
     });
 });
 

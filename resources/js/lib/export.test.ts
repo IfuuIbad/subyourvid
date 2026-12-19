@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    DEFAULT_EXPORT_OPTIONS,
     LAYOUTS,
+    buildExportOptionsBody,
     buildVideoExportBody,
     defaultLayoutsFor,
+    estimateExport,
     hasActiveJobs,
+    isVideoKind,
     jobView,
     kindLabelKey,
+    qualityLabelKey,
+    resolvedDimensions,
     subtitleDownloadUrl,
     type ExportJob,
     type ExportKind,
     type ExportJobStatus,
+    type ExportOptions,
 } from './export';
 
 function job(status: ExportJobStatus, progress: number, patch: Partial<ExportJob> = {}): ExportJob {
@@ -48,16 +55,73 @@ describe('video export payload builder', () => {
 });
 
 describe('layout cards', () => {
-    it('offers Landscape 16:9 and Shorts 9:16 with their output sizes', () => {
+    it('offers Landscape 16:9, Shorts 9:16, and Square 1:1 with their output sizes', () => {
         expect(LAYOUTS.map((layout) => [layout.kind, layout.width, layout.height])).toEqual([
             ['mp4_landscape', 1920, 1080],
             ['mp4_shorts', 1080, 1920],
+            ['mp4_square', 1080, 1080],
         ]);
     });
 
     it('maps every layout and subtitle kind to a label key', () => {
-        const kinds: ExportKind[] = ['mp4_landscape', 'mp4_shorts', 'srt', 'vtt', 'ass'];
+        const kinds: ExportKind[] = ['mp4_landscape', 'mp4_shorts', 'mp4_square', 'srt', 'vtt', 'ass'];
         for (const kind of kinds) expect(kindLabelKey(kind)).toBe(`export.kind.${kind}`);
+    });
+
+    it('treats mp4_square as a video kind', () => {
+        expect(isVideoKind('mp4_square')).toBe(true);
+    });
+});
+
+describe('export options', () => {
+    it('sends every option field under its camelCase name', () => {
+        expect(buildExportOptionsBody(DEFAULT_EXPORT_OPTIONS)).toEqual({
+            resolutionHeight: null,
+            fps: null,
+            encoder: 'libx264',
+            crf: 20,
+            burnSubtitles: true,
+            burnAvatars: true,
+            separateSrt: false,
+        });
+    });
+
+    it('buckets the quality slider into the same labels as the mockup', () => {
+        expect(qualityLabelKey(18)).toBe('export.quality.veryHigh');
+        expect(qualityLabelKey(20)).toBe('export.quality.high');
+        expect(qualityLabelKey(26)).toBe('export.quality.medium');
+        expect(qualityLabelKey(35)).toBe('export.quality.low');
+    });
+
+    it('keeps the native size with no override, and the aspect ratio with one', () => {
+        expect(resolvedDimensions('mp4_landscape', null)).toEqual({ width: 1920, height: 1080 });
+        expect(resolvedDimensions('mp4_landscape', 720)).toEqual({ width: 1280, height: 720 });
+        expect(resolvedDimensions('mp4_shorts', 720)).toEqual({ width: 404, height: 720 });
+        expect(resolvedDimensions('mp4_square', 720)).toEqual({ width: 720, height: 720 });
+    });
+
+    it('estimates a bigger file for a higher resolution, lower crf, or longer duration', () => {
+        const options: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS };
+        const base = estimateExport(['mp4_landscape'], options, 30, 60);
+
+        const biggerRes = estimateExport(['mp4_landscape'], { ...options, resolutionHeight: 2160 }, 30, 60);
+        expect(biggerRes.bytes).toBeGreaterThan(base.bytes);
+
+        const higherQuality = estimateExport(['mp4_landscape'], { ...options, crf: 10 }, 30, 60);
+        expect(higherQuality.bytes).toBeGreaterThan(base.bytes);
+
+        const longer = estimateExport(['mp4_landscape'], options, 30, 120);
+        expect(longer.bytes).toBeGreaterThan(base.bytes);
+
+        const gpu = estimateExport(['mp4_landscape'], { ...options, encoder: 'h264_nvenc' }, 30, 60);
+        expect(gpu.seconds).toBeLessThan(base.seconds);
+    });
+
+    it('sums the estimate across every selected layout', () => {
+        const options: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS };
+        const one = estimateExport(['mp4_landscape'], options, 30, 60);
+        const two = estimateExport(['mp4_landscape', 'mp4_shorts'], options, 30, 60);
+        expect(two.bytes).toBeGreaterThan(one.bytes);
     });
 });
 

@@ -45,6 +45,8 @@ Butuh Windows 10 atau lebih baru, RAM ~2 GB. GPU opsional — driver GPU biasa u
 
 > whisper-cli (transkripsi, dengan akselerasi GPU/Vulkan) sudah ada di dalam paket. Pertama kali jalan, SubYourVid mengunduh ffmpeg (~150 MB, sekali saja, butuh internet). Setelah itu, jalan tanpa koneksi internet.
 
+**Cara uninstall?** Jalankan `Uninstall SubYourVid.bat` di folder instalasi — ini menghentikan SubYourVid yang sedang berjalan dan menawarkan untuk menghapus folder data di `%LOCALAPPDATA%\SubYourVid` (ada opsi cadangkan video proyek ke Desktop dulu). Setelah itu, hapus saja folder instalasinya — tidak ada entri di "Apps & Features" karena ini aplikasi portable tanpa installer.
+
 Ingin berkontribusi? Lihat [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Perbandingan
@@ -119,6 +121,7 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
 - **Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and [docs/development.md](docs/development.md) for developer setup ([architecture.md](docs/architecture.md) / [structure.md](docs/structure.md) / [api.md](docs/api.md) for deeper reference).
 - **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. If a machine has no Vulkan-capable driver at all, SubYourVid falls back to CPU on its own and shows a notice in the transcribe dialog instead of failing. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
 - **Exports land directly in `Videos\SubYourVid`** (editable in the Export dialog) — no download step; "Open folder" jumps straight to the file in Explorer.
+- **Uninstalling:** run `Uninstall SubYourVid.bat` in the install folder — it stops any running SubYourVid and offers to delete the data folder at `%LOCALAPPDATA%\SubYourVid` (with an option to back up your project videos to the Desktop first), then just delete the install folder yourself. No "Apps & Features" entry — it's a portable app with no installer.
 
   | Model | RAM/VRAM while transcribing | Notes |
   | --- | --- | --- |

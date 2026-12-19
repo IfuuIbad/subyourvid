@@ -13,6 +13,7 @@ pub enum ExportKind {
     Ass,
     Mp4Shorts,
     Mp4Landscape,
+    Mp4Square,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -24,6 +25,16 @@ pub enum ExportStatus {
     Failed,
 }
 
+/// ffmpeg video codec a burn job renders with. `H264Nvenc` only actually runs
+/// on a machine with the Vulkan loader present (see `services::whisper::gpu_hint`
+/// and `services::export_video`'s own fallback to `Libx264` on an encode failure).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Encoder {
+    Libx264,
+    H264Nvenc,
+}
+
 #[model]
 pub struct ExportJob {
     pub id: u64,
@@ -33,6 +44,21 @@ pub struct ExportJob {
     pub status: ExportStatus,
     #[default]
     pub progress: i32,
+    /// Output height override; `None` keeps the layout's native height. Width
+    /// is derived from the layout's aspect ratio, so this can never distort it.
+    pub resolution_height: Option<i32>,
+    /// Output frame rate override; `None` keeps the source's frame rate.
+    pub fps: Option<i32>,
+    #[default]
+    pub encoder: Encoder,
+    #[default]
+    pub crf: i32,
+    #[default]
+    pub burn_subtitles: bool,
+    #[default]
+    pub burn_avatars: bool,
+    #[default]
+    pub separate_srt: bool,
     pub output_path: Option<String>,
     pub error: Option<String>,
     pub created_at: Timestamp,

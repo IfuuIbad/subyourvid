@@ -78,6 +78,40 @@ async fn queueing_video_exports_creates_one_job_per_layout(app: Application) -> 
 }
 
 #[laravel::test]
+async fn queueing_a_square_export_accepts_and_echoes_its_options(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let project = Project::factory().create().await?;
+
+    let response = app
+        .post(format!("/api/projects/{}/export-jobs", project.id))
+        .json(json!({
+            "kinds": ["mp4_square"],
+            "resolutionHeight": 720,
+            "fps": 24,
+            "encoder": "h264_nvenc",
+            "crf": 28,
+            "burnSubtitles": false,
+            "burnAvatars": false,
+            "separateSrt": true,
+        }))
+        .await;
+    response.assert_status(202);
+    queue.assert_pushed_times::<ExportVideo>(1);
+    response.assert_json(json!({ "jobs": [{
+        "kind": "mp4_square",
+        "resolutionHeight": 720,
+        "fps": 24,
+        "encoder": "h264_nvenc",
+        "crf": 28,
+        "burnSubtitles": false,
+        "burnAvatars": false,
+        "separateSrt": true,
+    }] }));
+    Ok(())
+}
+
+#[laravel::test]
 async fn queued_exports_report_progress_and_produce_both_layouts(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("app")?;
     let _queue = queue::fake();
@@ -254,6 +288,18 @@ async fn export_jobs_reject_bad_kinds_and_foreign_jobs(app: Application) -> lara
     app.post(&url).json(json!({ "kinds": [] })).await.assert_status(422);
     app.post(&url)
         .json(json!({ "kinds": ["srt"] }))
+        .await
+        .assert_status(422);
+    app.post(&url)
+        .json(json!({ "kinds": ["mp4_landscape"], "crf": 99 }))
+        .await
+        .assert_status(422);
+    app.post(&url)
+        .json(json!({ "kinds": ["mp4_landscape"], "fps": 0 }))
+        .await
+        .assert_status(422);
+    app.post(&url)
+        .json(json!({ "kinds": ["mp4_landscape"], "encoder": "av1_svt" }))
         .await
         .assert_status(422);
     queue.assert_nothing_pushed();

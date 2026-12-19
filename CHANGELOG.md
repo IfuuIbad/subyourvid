@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `make:portable` can bundle `vulkan-1.dll` (the Vulkan loader) next to `whisper-cli.exe` via `VULKAN_LOADER_DLL`, covering machines with a GPU driver that's missing the loader; `vulkan_loader_available` now checks the bundled copy in addition to `%SystemRoot%\System32`. Sourcing a pinned, hash-verified copy of the official LunarG/Khronos redistributable automatically is not wired up yet — this bundles a locally supplied copy and records its sha256.
+
 ## [0.1.0-beta.2] - 2026-12-14
 
 ### Added
