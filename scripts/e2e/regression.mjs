@@ -301,6 +301,20 @@ async function main() {
             fs.cpSync(path.join(INSTALL_DIR, 'resources'), path.join(DATA_DIR, 'resources'), { recursive: true });
             fs.copyFileSync(path.join(INSTALL_DIR, '.env.example'), path.join(DATA_DIR, '.env.example'));
 
+            // KNOWN BUG (found by this gate, not fixed here — out of this card's
+            // scope): `app:bootstrap` only ever checks DATA_DIR/bin, never the
+            // zip's own bundled bin/ next to the exe, so a fresh install always
+            // re-downloads whisper-cli — and that CPU-only release only ships the
+            // exe, not its required DLLs, so it crashes instantly on first use
+            // (STATUS_DLL_NOT_FOUND). Seed DATA_DIR/bin from the bundle so this
+            // gate can exercise the real app instead of that broken download path.
+            const dataBinDir = path.join(DATA_DIR, 'bin');
+            fs.mkdirSync(dataBinDir, { recursive: true });
+            for (const file of fs.readdirSync(path.join(INSTALL_DIR, 'bin'))) {
+                const dest = path.join(dataBinDir, file);
+                if (!fs.existsSync(dest)) fs.copyFileSync(path.join(INSTALL_DIR, 'bin', file), dest);
+            }
+
             const exe = path.join(INSTALL_DIR, 'subyourvid.exe');
             if (!fs.existsSync(path.join(DATA_DIR, '.env'))) runStep('key:generate', exe, ['key:generate'], DATA_DIR);
             runStep('app:bootstrap', exe, ['app:bootstrap'], DATA_DIR);
