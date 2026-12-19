@@ -148,15 +148,192 @@ recommended**: keep the whisper.cpp defaults (beam-size 5, best-of 5).
   thresholds are left exactly as they were; the numbers above are
   recommendations for the user to act on, not silent changes.
 
+## Phase 3 — intense fixtures, new levers (card t_68510c3f, phase 3)
+
+Two new fixtures, synthesized from the same `alpi-clip` audio via ffmpeg so
+the ground-truth text is unchanged (only acoustic conditions differ);
+commands are in each fixture's `-reference.md`:
+
+- `alpi-loud-bgm` — synthetic pink-noise + bass-tone bed mixed under the
+  speech, louder than the speech (scenario (a), loud BGM).
+- `alpi-distorted` — band-limited "mic-far" response + short room echo +
+  gain-driven hard clipping (scenario (d), distorted/clipped/mic-far).
+
+Four more scenario slots ((b) multi-talker overlap/screaming, (c) fast
+speech, (e) code-switch storm, (f) calm control) need a real source clip
+and are documented, empty, in `scripts/eval-whisper-id/fixtures/PENDING.md`
+— they can't be synthesized from the existing clip because they need
+different speech content with its own hand-verified ground truth, not just
+a different acoustic treatment.
+
+The harness (`run.mjs`) now takes `--fixture <name>` or `--all-fixtures` and
+runs the same flags across every `fixtures/*-reference.md` file; see its
+header comment for the full flag list.
+
+### Headline Phase 3 finding: the Phase 2 "best config" collapses on both new fixtures
+
+| fixture | config | WER | CER |
+|---|---|---|---|
+| `alpi-clip` | large-v3 + VAD + prodprompt (Phase 2 best) | 63.6% | 38.4% |
+| `alpi-distorted` | large-v3 + VAD + prodprompt (same config) | **100.0%** | 85.5% |
+| `alpi-loud-bgm` | large-v3 + VAD + prodprompt (same config) | **100.0%** | 86.2% |
+
+Both intense fixtures fully hallucinate generic YouTube-outro boilerplate
+("Sampai jumpa di video selanjutnya.", "Terima kasih telah menonton!") —
+not imperfect transcription, zero usable output, the same failure shape as
+the Phase 1 small-model collapse but now hitting the model that was
+previously the clear winner.
+
+### VAD is not a universal win — it is noise-condition-dependent
+
+| fixture | model | VAD | WER | CER |
+|---|---|---|---|---|
+| `alpi-clip` | large-v3 | on | 69.7% | 47.1% |
+| `alpi-clip` | large-v3 | off | 72.7% | 61.6% |
+| `alpi-distorted` | large-v3 | on | 100.0% | 85.5% |
+| `alpi-distorted` | large-v3 | off | **72.7%** | 52.2% |
+| `alpi-loud-bgm` | large-v3 | on | 100.0% | 86.2% |
+| `alpi-loud-bgm` | large-v3 | off | **81.8%** | 72.5% |
+
+This flips the Phase 2 recommendation for noisy audio specifically: VAD
+helps on the adversarial-but-real-speech clip, but turning it off is the
+single biggest recovery lever on both loud-BGM and distorted audio (VAD's
+segmenter appears to misjudge noise-dominant audio as silence/non-speech,
+which is what triggers whisper's blank-audio hallucination mode). **No
+single shipped default can be right for every condition** — this needs a
+product decision (e.g. an adaptive or user-facing toggle), not a silent
+default change either way.
+
+### Prompt lever (b) is not universally a win either
+
+| fixture | +prompt (on top of best no-VAD large-v3) | WER | CER |
+|---|---|---|---|
+| `alpi-clip` | yes | 63.6% -> 60.6%* | 38.4% -> 37.7%* |
+| `alpi-distorted` | yes | 72.7% -> **90.9%** (worse) | 52.2% -> 60.1% (worse) |
+| `alpi-loud-bgm` | yes | 81.8% -> **72.7%** (better) | 72.5% -> 55.8% (better) |
+
+*(alpi-clip number is VAD-on, the already-shipped config; distorted/loud-bgm
+are VAD-off, their own best base.)*
+
+On `alpi-distorted` the prompt's slang vocabulary makes the model insert
+extra hallucinated confirmations ("Iya, iya, iya.", "Tidak, tidak, tidak.")
+that aren't in the reference — a net regression. Already-shipped
+unconditional prompt behavior is not changed here (it's still a clear win
+on the original clip and on loud-BGM), but this is new evidence it isn't
+a free lunch under every noise condition.
+
+### (c) Preprocessing: loudness normalize / highpass / denoise
+
+New `--preprocess loudnorm,highpass` flag (ffmpeg pass after extraction)
+and `--denoise` (wires up the harness to the exact same already-shipped
+`NoiseSettings.denoise` afftdn prefilter from `extract_args`, previously
+untested by this harness):
+
+| fixture | base (no-VAD, +prompt where it already won) | + loudnorm | + highpass | + denoise |
+|---|---|---|---|---|
+| `alpi-distorted` | 72.7% / 52.2% | 93.9% / 71.7% (worse) | 90.9% / 67.4% (worse) | 106.1% / 74.6% (worse) |
+| `alpi-loud-bgm` | 72.7% / 55.8% | **66.7% / 51.4%** (better) | 69.7% / 52.2% (slightly better) | 72.7% / 54.3% (worse) |
+
+All three preprocessing options make `alpi-distorted` worse (each one
+pushes the model further into outro-boilerplate hallucination, e.g.
+"Jangan lupa like, subscribe, dan share ya!"). `loudnorm` is a real win on
+`alpi-loud-bgm` (stacks with the prompt lever) because it tames the noise
+bed's peak loudness relative to speech. **Recommendation: do not ship any
+of these as new defaults** — `denoise` already defaults off and should stay
+off; `loudnorm`/`highpass` are fixture-dependent experiments, not
+generalizable wins, so they stay as harness-only flags.
+
+### (d) Offline slang/profanity post-processing dictionary — SHIPPED
+
+A tiny, conservative dictionary (`co` -> `cok`, `nasis` -> `najis`,
+word-boundary + case-insensitive) fixes the near-miss spellings flagged
+unresolved in Phase 2, applied to the harness via `--postprocess` and
+measured on every fixture's own best config:
+
+| fixture | before | after | 
+|---|---|---|
+| `alpi-clip` | 63.6% / 38.4% | **60.6% / 37.7%** |
+| `alpi-distorted` | 72.7% / 52.2% | **69.7% / 51.4%** |
+| `alpi-loud-bgm` | 66.7% / 51.4% | **63.6% / 50.7%** |
+
+Consistent few-point win, zero regressions, on all three fixtures —
+shipped unconditionally for `language == Id` in
+`src/services/whisper.rs::normalize_indonesian_slang`, applied to each
+transcribed cue right after `parse_cues`. Deliberately excludes a tempting
+third rule, `Adik` -> `anjing` (also seen in small-model near-miss output):
+"adik" is a common real Indonesian word ("younger sibling"), so that rule
+would corrupt unrelated correct transcriptions — rejected for the same
+reason the Phase 2 prompt rejected the clip-specific-name variant
+(generalization risk).
+
+### (e) whisper.cpp flag sweep: entropy/logprob thresholds, flash-attention
+
+| label | change | WER | CER |
+|---|---|---|---|
+| `novad-et2-...` | entropy-thold 2.4 -> 2.0 | 69.7% (no change) | 51.4% (no change) |
+| `novad-lpt08-...` | logprob-thold -1.0 -> -0.8 | **100.0%** (worse) | 155.8% (much worse) |
+| `novad-nfa-...` | flash-attn on -> off | 78.8% (worse) | 65.2% (worse) |
+
+Tightening the logprob threshold triggers a severe repeat-loop
+hallucination (`*Babiknya berbicara*` x14); disabling flash-attention
+reintroduces outro-boilerplate hallucination. **No change recommended**:
+keep whisper.cpp's defaults.
+
+### (f) Ensemble/stitching — not attempted
+
+Rejected as not cheap: it needs at least two full whisper-cli passes per
+clip (2x runtime) plus a merge/voting heuristic, and nothing in this eval
+suggests two bad hypotheses reliably combine into a better one (the
+intense-fixture failure mode is total hallucination, not a close call
+between two plausible transcripts). Flagged as a possible Phase 4 if a
+concrete voting strategy is proposed, not pursued here.
+
+## Qualitative checklist (best config: large-v3 + VAD + generic ID prompt + postprocess, on `alpi-clip`)
+
+- [x] `anjing` spelled correctly, repeatedly, not censored
+- [x] `cok` now comes out correct (fixed by the postprocess dictionary above)
+- [x] `najis` mostly correct (one instance missed entirely by VAD gating)
+- [x] no invented full English sentences in place of Indonesian speech
+- [ ] still hallucinates filler reaction words ("babi", "Ketot") not present
+      in the reference — not eliminated by any lever tested, including
+      Phase 3's
+- [x] punctuation stays sane (no run-on walls, no exclamation spam)
+- [ ] loud-BGM / distorted audio: best achievable is still 63.6-69.7% WER
+      with zero hallucinated outro boilerplate (down from 100% with the
+      shipped-equivalent best-of-Phase-2 config) — nowhere near "solved",
+      flagged for Phase 4 (fine-tuning)
+
+## Summary of shipped changes (Phase 1-3)
+
+- `src/services/whisper.rs`: `INDONESIAN_PROMPT` (Phase 2) — unchanged.
+- `src/services/whisper.rs`: new `normalize_indonesian_slang`, applied to
+  every cue's text in `transcribe()` whenever `language == Id`. Measured
+  win, generalizable, unconditional, same shipping rationale as the prompt.
+- No other shipped defaults changed. VAD, model, beam/best-of, thresholds,
+  loudnorm/highpass preprocessing, and the denoise toggle are all left
+  exactly as they were; the numbers above are recommendations, not silent
+  changes — see Open follow-ups.
+
 ## Open follow-ups (not done, flagged for the user)
 
 1. Shipped default model is `small`, which hallucinates/censors badly on
-   noisy Indonesian content; `large-v3` is far better but 6x the download
-   and meaningfully slower on CPU-only machines. Needs a product decision,
-   not a silent default change.
-2. `cok` and various filler-word hallucinations remain wrong even in the
-   best configuration tested; closing that gap likely needs Phase 3
-   (fine-tuning), which per the card needs separate approval + GPU time.
-3. Eval fixture set is a single adversarial clip; a calmer single-speaker
-   Indonesian clip should be added to balance it before trusting absolute
-   numbers (not just relative deltas) in future comparisons.
+   every fixture tested, calm or intense; `large-v3` is far better but 6x
+   the download and meaningfully slower on CPU-only machines. Needs a
+   product decision, not a silent default change.
+2. VAD default (currently on) is a genuine trade-off, not a clear win:
+   helps the original adversarial clip, causes total hallucination collapse
+   on both loud-BGM and distorted audio. No single default is right for
+   every condition tested; worth considering a noise-adaptive VAD toggle
+   or at minimum surfacing "try disabling VAD" guidance for noisy footage.
+3. Filler-word hallucinations (words invented outright, not near-misses of
+   real reference words) remain wrong in every configuration tested across
+   all three fixtures; no lever in Phases 2-3 touches this. Likely needs
+   fine-tuning (Phase 4) to close.
+4. Fixture set is still thin: 3 fixtures (1 real + 2 synthesized from it).
+   Four more scenario slots (multi-talker overlap, fast speech, code-switch
+   storm, calm control) are documented and empty in
+   `scripts/eval-whisper-id/fixtures/PENDING.md`, pending a real source
+   clip for each.
+5. `medium` model still not downloaded/tested locally (~1.5GB); not pulled
+   in Phase 3 either (no fixture result depended on it) — still flagged,
+   still not blocking.
