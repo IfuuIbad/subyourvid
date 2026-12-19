@@ -1184,6 +1184,8 @@ function EditorShell({ project }: { project: Project }) {
                     projectId={project.id}
                     sourceWidth={project.width}
                     sourceHeight={project.height}
+                    durationSeconds={toSeconds(fps, project.durationFrames)}
+                    sourceFps={fps.numerator / fps.denominator}
                     onClose={() => setShowExport(false)}
                 />
             )}

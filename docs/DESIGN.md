@@ -1048,6 +1048,25 @@ const v = (n) => `var(--sy-${n})`;\n\nmodule.exports = {\n  content: ["./index.h
 | `docs/qa/design/artifact/tokens.html` | Halaman token (deklarasi + contoh) |
 | Artifact asli (di luar repo) | Components · Dashboard · Export dialog · Editor (timeline+preview) — masing-masing dark & light |
 
+### Export dialog — video controls (2026-12-18)
+
+Resolution/fps/encoder dropdowns, CRF slider, burn-flag toggles, and the
+estimate line (`ExportDialog.tsx`) reuse existing tokens/utilities only — no
+new `--sy-*` token was added:
+
+- Dropdowns: `border-strong`, `bg-panel`, `text-xs` (same as other selects in
+  the dialog).
+- CRF slider and burn-flag toggles: native `<input type="range">` /
+  `<input type="checkbox" role="switch">`, colored via Tailwind's `accent-accent`
+  utility (`accent-color: var(--sy-accent)`) — same token-backed utility, no
+  bespoke slider/switch component.
+- Estimate line: `text-muted` (`--sy-text-muted`), same as other secondary
+  copy in the dialog.
+- The dialog shell itself (`max-w-lg`) is unchanged from before this round —
+  it is narrower than the artifact mockup's export dialog, which is now more
+  visible with the extra control rows. Documented as an open gap in
+  `docs/qa/fidelity-proof/parity-table.md`.
+
 ## Aturan do/don't (ringkas)
 
 - **DO** pakai `var(--sy-*)` untuk semua nilai visual.
