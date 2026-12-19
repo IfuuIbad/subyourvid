@@ -22,6 +22,10 @@ impl AssLayout {
         width: 1080,
         height: 1920,
     };
+    pub const SQUARE_1080X1080: AssLayout = AssLayout {
+        width: 1080,
+        height: 1080,
+    };
 
     pub fn shorts(vertical: bool) -> AssLayout {
         if vertical {

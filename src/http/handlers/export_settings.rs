@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::services::whisper;
 use crate::support::settings::{self, AppSettings};
 
 #[laravel::input]
@@ -38,5 +39,6 @@ fn body(settings: &AppSettings) -> Value {
         "path": settings::export_dir(settings).to_string_lossy(),
         "isDefault": settings.export_dir.is_none(),
         "defaultPath": settings::default_export_dir().to_string_lossy(),
+        "gpuAvailable": whisper::gpu_hint(),
     })
 }

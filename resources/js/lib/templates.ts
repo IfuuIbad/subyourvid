@@ -430,6 +430,25 @@ export function saveUserPack(pack: TemplatePack): TemplatePack[] {
     return next;
 }
 
+// --- default starting style (dashboard Templates page) ----------------------
+
+const DEFAULT_STYLE_KEY = 'subyourvid.defaultStartingStyle';
+
+/** Style applied to new uploads when the dropzone's own picker is left on "default". */
+export function getDefaultStartingStyle(): TextStyle | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(DEFAULT_STYLE_KEY);
+        return raw ? (JSON.parse(raw) as TextStyle) : null;
+    } catch {
+        return null;
+    }
+}
+
+export function setDefaultStartingStyle(style: TextStyle): void {
+    if (typeof window !== 'undefined') window.localStorage.setItem(DEFAULT_STYLE_KEY, JSON.stringify(style));
+}
+
 // --- export current setup ---------------------------------------------------
 
 /** Snapshot the resolved style as a shareable pack (preset = the same look). */

@@ -25,6 +25,26 @@ export function formatDate(iso: string, locale: string): string {
     );
 }
 
+export function formatDateTime(iso: string, locale: string): string {
+    return new Intl.DateTimeFormat(locale, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+    }).format(new Date(iso));
+}
+
 export function formatNumber(value: number, locale: string): string {
     return new Intl.NumberFormat(locale).format(value);
+}
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+export function formatBytes(bytes: number, locale: string): string {
+    if (bytes <= 0) return `0 ${BYTE_UNITS[0]}`;
+    const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), BYTE_UNITS.length - 1);
+    const value = bytes / 1024 ** exponent;
+    const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: exponent === 0 ? 0 : 1 }).format(value);
+    return `${formatted} ${BYTE_UNITS[exponent]}`;
 }

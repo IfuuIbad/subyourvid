@@ -3,9 +3,9 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::{
-    export_settings, model_downloads, models, project_avatars, project_diarizations, project_export_job_folders,
-    project_export_jobs, project_exports, project_subtitles, project_thumbnails, project_timelines,
-    project_transcriptions, project_videos, projects,
+    export_jobs, export_settings, model_downloads, models, project_avatars, project_diarizations, project_duplicates,
+    project_export_job_folders, project_export_jobs, project_exports, project_subtitles, project_thumbnails,
+    project_timelines, project_transcriptions, project_videos, projects, speaker_library, storage,
 };
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -19,7 +19,12 @@ pub fn routes(route: &mut Router) {
         .middleware((LimitUploads::megabytes(2048), Timeout::after(10.minutes())));
     route.get("/projects", projects::index);
     route.get("/projects/{project}", projects::show);
+    route.delete("/projects/{project}", projects::destroy);
+    route.post("/projects/{project}/duplicate", project_duplicates::store);
     route.get("/projects/{project}/video", project_videos::show);
+    route.delete("/projects/{project}/video", project_videos::destroy);
+    route.get("/storage/usage", storage::usage);
+    route.get("/export-jobs", export_jobs::index);
     route.get("/projects/{project}/thumbnail", project_thumbnails::show);
     route.get("/projects/{project}/timeline", project_timelines::show);
     route.put("/projects/{project}/timeline", project_timelines::update);
@@ -59,4 +64,12 @@ pub fn routes(route: &mut Router) {
     route.post("/projects/{project}/diarize", project_diarizations::store);
     route.get("/projects/{project}/diarize", project_diarizations::show);
     route.delete("/projects/{project}/diarize", project_diarizations::destroy);
+    route.get("/speaker-library", speaker_library::index);
+    route.post("/speaker-library", speaker_library::store);
+    route.put("/speaker-library/{speaker}", speaker_library::update);
+    route.delete("/speaker-library/{speaker}", speaker_library::destroy);
+    route
+        .post("/speaker-library/{speaker}/avatar", speaker_library::store_avatar)
+        .middleware(LimitUploads::megabytes(8));
+    route.get("/speaker-library/{speaker}/avatar", speaker_library::show_avatar);
 }

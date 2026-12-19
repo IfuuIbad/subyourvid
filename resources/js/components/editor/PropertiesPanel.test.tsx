@@ -143,10 +143,12 @@ describe('<PropertiesPanel> alignment picker', () => {
 });
 
 describe('<PropertiesPanel> cue speaker and placement', () => {
-    it('renders the speaker dropdown and the five placement buttons for a selected cue', () => {
-        const html = panelHtml('cue', undefined, { speakerId: 2 });
-        expect(html).toContain('data-speaker-select');
-        for (const speaker of defaultSpeakers()) {
+    it('renders a speaker chip per speaker, pressed for the assigned one, plus the five placement buttons', () => {
+        const speakers = defaultSpeakers();
+        const html = panelHtml('cue', undefined, { speakerId: speakers[1].id });
+        for (const speaker of speakers) {
+            const pressed = speaker.id === speakers[1].id;
+            expect(html, speaker.name).toContain(`data-speaker-chip="${speaker.id}" aria-pressed="${pressed}"`);
             expect(html, speaker.name).toContain(speaker.name);
         }
         expect(html).toContain('data-placement-picker');
@@ -156,8 +158,25 @@ describe('<PropertiesPanel> cue speaker and placement', () => {
     });
 
     it('hides the cue section without a selection', () => {
-        expect(panelHtml('cue')).not.toContain('data-speaker-select');
+        expect(panelHtml('cue')).not.toContain('data-speaker-chip');
         expect(panelHtml('cue')).not.toContain('data-placement-picker');
+    });
+});
+
+describe('<PropertiesPanel> tabs', () => {
+    it('renders a Gaya/Efek/Transform tablist with Gaya active by default, all three panels present', () => {
+        const html = panelHtml();
+        expect(html).toContain('role="tablist"');
+        expect(html).toContain('id="properties-tab-style" aria-selected="true"');
+        expect(html).toContain('id="properties-tab-effects" aria-selected="false"');
+        expect(html).toContain('id="properties-tab-transform" aria-selected="false"');
+        expect(html).toContain('id="properties-tabpanel-style"');
+        expect(html).toContain('id="properties-tabpanel-effects"');
+        expect(html).toContain('id="properties-tabpanel-transform"');
+        // Only the inactive panels carry `hidden`; the active (style) panel does not.
+        expect(html.match(/id="properties-tabpanel-style"[^>]*>/)?.[0]).not.toContain('hidden');
+        expect(html.match(/id="properties-tabpanel-effects"[^>]*>/)?.[0]).toContain('hidden');
+        expect(html.match(/id="properties-tabpanel-transform"[^>]*>/)?.[0]).toContain('hidden');
     });
 });
 

@@ -112,3 +112,22 @@ describe('<SpeakersDialog> avatar', () => {
         expect(renderDialog(defaultSpeakers())).not.toContain('data-speaker-avatar-remove="1"');
     });
 });
+
+describe('<SpeakersDialog> cross-project speaker library', () => {
+    it('renders a "save to library" button per speaker row', () => {
+        const speakers = defaultSpeakers();
+        const html = renderDialog(speakers);
+        for (const speaker of speakers) {
+            expect(html, `save-to-library button for speaker ${speaker.id}`).toContain(
+                `data-speaker-save-to-library="${speaker.id}"`,
+            );
+        }
+        expect(html).toContain(en['speakers.library.save']);
+    });
+
+    it('does not render the "choose from library" picker before the library has loaded (SSR never runs effects)', () => {
+        const html = renderDialog(defaultSpeakers());
+        expect(html).not.toContain('data-speaker-library-picker');
+        expect(html).not.toContain('data-speaker-library-select');
+    });
+});

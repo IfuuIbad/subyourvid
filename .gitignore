@@ -22,7 +22,9 @@
 /storage/app/models/
 /storage/app/projects/
 /storage/app/videos/
+/storage/testing/app/
 /storage/framework/sessions/
+/storage/testing/
 /target
 Thumbs.db
 /probe_*
@@ -35,3 +37,6 @@ syv-noise-run.exe
 
 # QA evidence (probes/screenshots/audits) - local only, not shipped
 docs/qa/
+
+# knowledge-graph output (skill-graphify)
+graphify-out/
