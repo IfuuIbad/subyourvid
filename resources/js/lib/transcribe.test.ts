@@ -6,6 +6,7 @@ import {
     DEVICE_CHOICES,
     FROZEN_MS,
     LANGUAGE_CHOICES,
+    STUCK_MS,
     WHISPER_CHOICES,
     shouldAutoChain,
     audioDurationLabel,
@@ -26,6 +27,7 @@ import {
     isCustomNoise,
     isFrozen,
     isMissingModelError,
+    isStuck,
     languageLabelKey,
     openPhase,
     phaseLabelKey,
@@ -322,6 +324,20 @@ describe('live progress display', () => {
         it('shows nothing once the run is no longer queued or running', () => {
             expect(progressDisplay(status('done', 100), [], 0, 0)).toBeNull();
             expect(progressDisplay(null, [], 0, 0)).toBeNull();
+        });
+
+        it('never fakes a climbing estimate while still queued, however long the wait', () => {
+            // A dead worker can leave a job queued for hours; the real bug
+            // this guards was reported as "status says queued, UI says 99%".
+            const display = progressDisplay(withTiming(status('queued', 0), 0, 60), [], 0, 7 * 60 * 60 * 1000);
+            expect(display).toEqual({ percent: 0, estimated: false, etaSeconds: null });
+        });
+    });
+
+    describe('isStuck', () => {
+        it('flags no progress at all for 2 minutes', () => {
+            expect(isStuck(1_000, 1_000 + STUCK_MS - 1)).toBe(false);
+            expect(isStuck(1_000, 1_000 + STUCK_MS)).toBe(true);
         });
     });
 

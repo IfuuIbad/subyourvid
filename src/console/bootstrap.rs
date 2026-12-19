@@ -41,9 +41,11 @@ pub async fn bootstrap(config: Section<RuntimeDeps>, console: &mut Console) -> l
     Ok(())
 }
 
-/// Downloads `binary_name` if `installed_path` is missing, reporting progress either as a
-/// console bar or, for `subyourvid-launcher` (`SUBYOURVID_MACHINE_PROGRESS=1`), as
-/// `STEP`/`PROGRESS` lines on stdout the launcher parses into its own progress bar.
+/// Installs `binary_name` if `installed_path` is missing: first from the packaged
+/// install's own bundled `bin/` (no internet needed, see `runtime_deps::bundled_bin_dir`),
+/// falling back to downloading only when nothing is bundled. Reports download progress
+/// either as a console bar or, for `subyourvid-launcher` (`SUBYOURVID_MACHINE_PROGRESS=1`),
+/// as `STEP`/`PROGRESS` lines on stdout the launcher parses into its own progress bar.
 async fn ensure_dependency(
     url: &str,
     binary_name: &'static str,
@@ -58,6 +60,17 @@ async fn ensure_dependency(
             println!("STEP {display_name} skip");
         } else {
             console.info(format!("{display_name} already installed."));
+        }
+        return Ok(());
+    }
+
+    if let Some(bundled_dir) = runtime_deps::bundled_bin_dir()
+        && runtime_deps::install_from_bundle(&bundled_dir, binary_name)?
+    {
+        if machine_progress {
+            println!("STEP {display_name} bundled");
+        } else {
+            console.info(format!("{display_name} installed from the bundled copy."));
         }
         return Ok(());
     }

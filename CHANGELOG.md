@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to SubYourVid are documented here.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.1.0-beta.2] - 2026-12-14
+
+### Added
+- **GUI Launcher** (`SubYourVid Launcher.exe`): first-run progress bar, hidden server, auto-open browser, Stop/Reopen, tray with distinct Stop vs Quit — no terminal window (`start.bat` kept for power users; WebView2 fallback dialog included).
+- **Drag-to-position subtitles on the preview**: pointer drag with hit-testing, snap guides, safe-area clamp, live X/Y% readout, scoped Position section (cue/speaker/base) with reset, per-cue persistence, corner-handle resize (Skala/Rotasi/Opasitas fields composed into every effect).
+- **Speaker avatar / name display in video**: three modes (subtitle-only default / name-tag / avatar with name fallback), per-speaker upload + tabs, drag placement, size slider, aspect-aware defaults, entrance/exit motion, export via second-input `overlay` (byte-identical output when no avatars configured).
+- **Word-level subtitle effects**: `WordBounce` (per-word scale pop) and `WordGlow` (per-word blur pulse) with char-weighted boundaries; builtin presets MrBeast, Karaoke Pop, Neon Glow; render budget as absolute ceiling (100 cues <16 ms measured).
+- **Design system v1.0**: canonical `--sy-*` tokens in `docs/DESIGN.md` (dark-first + light parity, WCAG AA checked), azure accent, layered surfaces, Inter/JetBrains Mono; Dashboard, Export dialog, and editor chrome modernized to the artifact mockups.
+- **Regression gate**: `npm run test:regression` —12 checks of core flows against the packaged build (fresh install → transcribe → diarize → drag → avatar → export pixel-proof); mandatory before any push/release (CONTRIBUTING).
+- Interactive tour (8 steps) + welcome splash; command palette; SaveStatus/toast; properties section collapse; grid align + checkerboard alpha (beta.1 leftovers merged earlier).
+
+### Fixed
+- **Install failed when the Windows username/path contains a space or `$`**: `DATABASE_URL`/`WHISPER_CPP_BIN` are now single-quote-wrapped (dotenv-safe); proven with a real `/up`200 from a spaced path; regression test uses real dotenvy + sqlx.
+- **Diarization always failed** (`onnxruntime: only one environment is allowed per process`): single process-wide ONNX environment (`src/services/onnx.rs`), all env/session sites audited; "Jalankan ulang" works repeatedly in one worker process.
+- **Fresh packaged installs crashed on transcription** (`STATUS_DLL_NOT_FOUND`): `app:bootstrap` now uses the bundled `whisper-cli` next to the exe (no re-download), and both bundle-copy and zip-extract paths carry sibling `*.dll`s; regression gate runs without any seeding workaround.
+- **Transcribe progress showed99% while queued forever**: progress is truthful (queued =0%), stuck detection (2 min no progress) stops polling and shows a bilingual retry, `Transcribe` job gets `tries=2` +30s backoff, stale failed_jobs pruned after30 days.
+- **Blank page after `vite dev` died**: stale `public/hot` marker is TCP-probed at boot and removed when the dev origin is unreachable (served HTML asserted to reference `/build/assets`, never `localhost:5173`).
+- Install hardening: zip magic-byte validation +3-attempt retry with backoff, nonzero-size install check, port-8000 preflight in `start.bat` (bilingual), best-effort `Unblock-File`, `SERVER_PORT` override, SmartScreen guidance in README-USER.
+- CI/local parity: `clippy --all-targets -- -D warnings` as the standard, Dockerfile `COPY` for new root asset dirs, CORS default mirrors `app.url`, Docker base `debian:trixie` (glibc for ort).
+
+## [0.1.0-beta.1] - 2026-12-13
+
+First public beta.
+
+### Added
+- Auto-subtitles with local whisper.cpp (GPU when available), speaker diarization, per-frame cue editing, style/effects/presets with live preview, burn-in export (Shorts9:16 + landscape16:9), SRT/VTT/ASS import/export, dark/light theme, ID/EN, Docker + portable Windows zip.
+
+### Known issues (fixed in beta.2)
+- Install fails with `the environment is invalid: .env line ... (DATABASE_URL)` on Windows usernames/paths containing spaces.
+- Diarization fails with `only one environment is allowed per process`.
+- Transcribe can stay queued forever after a worker interruption (no progress truth/stuck UI).
+
+[Unreleased]: https://github.com/IfuuIbad/subyourvid/compare/v0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/IfuuIbad/subyourvid/compare/v0.1.0-beta.1...v0.1.0-beta.2
+[0.1.0-beta.1]: https://github.com/IfuuIbad/subyourvid/releases/tag/v0.1.0-beta.1

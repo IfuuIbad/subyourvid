@@ -34,13 +34,50 @@ npm run check                               # lint/format frontend
 npm run types:check                         # typecheck frontend
 npm run build                               # pastikan build frontend sukses
 npm run e2e                                 # end-to-end, kalau menyentuh UI/flow utama
+npm run make:portable && npm run test:regression   # WAJIB sebelum push/release (lihat di bawah)
 ```
+
+### Regression gate — WAJIB sebelum push/release
+
+`npm run test:regression` (`scripts/e2e/regression.mjs`) menjalankan fitur-fitur lama lewat
+**packaged build** (`npm run make:portable` dulu), di install dir + data dir yang fresh, di port
+terisolasi (`:8012`) — tidak mengganggu `npm run dev` yang sedang jalan di `:8000`. Ini ada karena
+beta.2 berulang kali merilis regresi di fitur lama (halaman blank dari build dev yang basi,
+diarization macet di 99%, posisi subtitle/avatar yang salah terbakar di export) yang lolos karena
+tidak ada yang memverifikasinya ulang sebelum rilis.
+
+Cakupan saat ini (Phase 1 — core flow, wajib hijau sebelum rilis): upload → auto-transcribe →
+auto-diarize (VAD+diarize dalam satu job, dengan batas waktu — ini kelas bug yang sama dengan
+macet-di-99%) → drag posisi subtitle → avatar mode (name + avatar) → reload tetap tersimpan →
+export LANDSCAPE + SHORTS → bukti piksel bahwa subtitle dan avatar benar-benar terbakar di posisi
+yang di-drag. Manager menjalankan gate ini; rilis diblokir tanpanya. Hasil: `docs/qa/regression-report.md`.
+Pasangan fitur berisiko yang sudah diketahui (dan tes mana yang mengecek tiap pasangan) ada di
+`docs/pairwise-interactions.md` — tambahkan baris baru di sana setiap kali menemukan pasangan baru.
 
 Standar verifikasi — poin yang sudah pernah menjebak kita:
 
 - **CI menjalankan clippy dengan `-D warnings`: SEMUA warning = gagal.** `cargo clippy` yang lolos lokal **bukan** bukti hijau — jalankan versi `-D warnings`-nya. (Nyata: warning "by-design" di test di-approve lokal, CI merah.)
 - **Folder aset baru di root wajib masuk `COPY` di `Dockerfile`** (contoh nyata: `templates/` — build frontend lokal sukses, Docker gagal "module not found"). Local `npm run build` hijau **bukan** bukti Docker job hijau.
 - **Branch protection menolak merge selama CI belum hijau** — jalankan gate yang sama secara lokal supaya PR langsung lolos.
+
+---
+
+## Dampak (checklist PR)
+
+Template PR punya bagian **Dampak** — centang kalau PR menyentuh:
+
+- Migration (`database/`)
+- Config/.env (`src/config`, `.env.example`)
+- Schema/serde payload (enum `CueStyle`/`TextStyle`/`Effect`)
+
+Kalau ada yang dicentang, isi **Fitur terpengaruh** dan **Test yang dijalankan** sebelum merge —
+sebutkan fitur konkret yang bisa kena dampak, dan tes yang benar-benar sudah dijalankan untuk
+memverifikasinya (bukan "sudah dites", tapi nama tes/perintahnya). Migration yang menambah/ubah
+kolom tambahan wajib lolos regression/upgrade gate (`feat/upgrade-gate`) sebelum rilis, bukan cuma
+sebelum merge — lihat [regression gate](#regression-gate--wajib-sebelum-pushrelease) di atas.
+
+PR yang tidak menyentuh area ini biarkan bagian ini kosong/dihapus — jangan jadi beban tambahan
+untuk PR fitur biasa.
 
 ---
 
@@ -54,3 +91,4 @@ This project follows [GitHub Flow](https://docs.github.com/en/get-started/using-
 - Branch protection (require PR, require CI to pass before merge) is configured by the manager on GitHub — this doc describes the intended rule, it doesn't set it.
 - Before opening a PR, run the CI-equivalent gates: `cargo test`, **`cargo clippy --all-targets -- -D warnings`** (CI denies ALL warnings — a clean plain `clippy` is NOT proof), `npm run test`, `npm run check`, `npm run types:check`, `npm run build`, and `npm run e2e` if your change touches the UI.
 - New top-level asset directories (like `templates/`) must be added to the Dockerfile `COPY` list — a local green build does not prove the Docker job green.
+- PR touches `database/`, `src/config`/`.env.example`, or the `CueStyle`/`TextStyle`/`Effect` enums? Check the matching box in the PR template's **Dampak** section and fill in affected features + tests run before merge. Migration changes additionally need the upgrade gate (`feat/upgrade-gate`) green before release.

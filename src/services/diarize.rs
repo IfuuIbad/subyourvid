@@ -440,18 +440,18 @@ fn midpoint_center(a: &(f64, f64), b: &(f64, f64)) -> f64 {
 
 /// CAM++ embedding session. 192-dim L2-normalized output.
 struct Embedder {
-    _env: ort::environment::Environment,
     session: ort::session::Session,
 }
 
 impl Embedder {
     fn new(model: &Path) -> Result<Self, DiarizeError> {
-        let env = ort::init().build().map_err(|e| DiarizeError::Ort(e.to_string()))?;
-        env.set_log_level(ort::logging::LogLevel::Warning);
-        let session = ort::session::Session::builder(&env)
-            .and_then(|mut b| b.commit_from_file(model))
-            .map_err(|e| DiarizeError::Ort(e.to_string()))?;
-        Ok(Self { _env: env, session })
+        // One environment per process, shared with every other onnx user
+        // (services::onnx): a second `ort::init()` would be rejected outright.
+        let environment = crate::services::onnx::environment().map_err(|error| DiarizeError::Ort(error.to_string()))?;
+        let session = ort::session::Session::builder(&environment)
+            .and_then(|mut builder| builder.commit_from_file(model))
+            .map_err(|error| DiarizeError::Ort(error.to_string()))?;
+        Ok(Self { session })
     }
 
     fn embed(&mut self, frames: &[Vec<f32>]) -> Result<Vec<f32>, DiarizeError> {
