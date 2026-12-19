@@ -1,6 +1,13 @@
+<<<<<<< HEAD
 # Artifact fidelity — functional & visual parity table
 
 Branch `feat/artifact-fidelity`. Method: literal DOM/class port from
+=======
+﻿# Artifact fidelity — functional & visual parity table
+
+Originated on `feat/artifact-fidelity` (rounds 1–2); round 3 (export-deep)
+continues it on `feat/export-deep`. Method: literal DOM/class port from
+>>>>>>> origin/main
 `docs/design/artifact/*.html` (bundler exports), pixel-proof via
 `scripts/fidelity-capture.mjs` → `docs/qa/fidelity-proof/*_sidebyside.png`.
 
@@ -74,6 +81,7 @@ style-preset grid ("Putih Bersih"… "Neon Glow") is also visually identical in 
 just vertically offset by the differing panel content above it, which is why it isn't included
 in the scored rectangle (a raster diff would misreport the offset as a style mismatch).
 
+<<<<<<< HEAD
 ## Round 3 — `feat/editor-percue`: literal-port the Properties panel
 
 Decision B (user-approved): close the round-1/round-2 "different interaction model" gap on the
@@ -209,6 +217,8 @@ suites, 0 failed), `npm run types:check` (clean), `npm run check` (173 files for
 clean), `npm run test -- --run` (47 files / 442 tests), `npm run build` (clean), `npm run
 test:regression`. No Rust source touched — `PropertiesPanel.tsx` and `ExportDialog.tsx` only.
 
+=======
+>>>>>>> origin/main
 ## Dashboard (`66a1bbf7…` dark / `5f1e7960…` light)
 
 | Artifact element | Where it lives in app | Status |
@@ -236,11 +246,28 @@ Same caveat as above. Does not reuse `SpeakersDialog` (needs a live project) —
 
 Same caveat. Lists all models from existing `GET /api/models` (tiny/base/small/medium/large-v3), install/download/cancel via existing `/api/models/{model}/download` endpoints, detected device/backend line. No new backend added.
 
+<<<<<<< HEAD
 ## Export dialog (`8468db6c…` dark / `f3162bc2…` light)
+=======
+## Export dialog (`8468db6c…` dark / `5f1e7960…` light)
+
+### Round 3 — export-deep (2026-12-18): previously-missing controls built
+
+All rows below marked "not built" in round 2 are now backed end to end
+(`src/services/export_video.rs`, `src/models/export_job.rs`,
+`src/http/handlers/project_export_jobs.rs`, `ExportDialog.tsx`,
+`resources/js/lib/export.ts`). Verified via a real ffmpeg+ffprobe
+integration test (`tests/export_video.rs`,
+`square_layout_with_custom_fps_resolution_and_quality_produces_the_requested_output`)
+that exports a square 720×720 @24fps CRF-30 libx264 video and checks the
+output's actual resolution/fps/codec/bitrate — not just that the request was
+accepted.
+>>>>>>> origin/main
 
 | Artifact element | Where it lives in app | Status |
 |---|---|---|
 | Format segmented control | `ExportDialog.tsx` | done — app additionally has VTT (real capability beyond the mockup, not a bug) |
+<<<<<<< HEAD
 | Layout cards: 16:9 Lanskap, 9:16 Vertikal | `ExportDialog.tsx` | done (2 of 3) |
 | **1:1 Persegi layout card** | — | **not built** — no backend support exists at all (`ExportKind`/`VideoKind` only has `Mp4Shorts`/`Mp4Landscape`, `src/services/export_video.rs` has no square mapping). Out of scope this round: would require a new export-pipeline layout, not a UI change. |
 | Resolution dropdown | — | **not built** — no override exists; resolution is always source-derived |
@@ -253,6 +280,57 @@ Same caveat. Lists all models from existing `GET /api/models` (tiny/base/small/m
 | Dialog width (`max-w-lg` 512px vs. mockup's 640px) | `ExportDialog.tsx` | **fixed in Round 4** — `max-w-[40rem]` (640px), literal match |
 
 This surface has the largest honest gap: the artifact's Export mockup depicts a much deeper export pipeline (encoder/quality/resolution control, size estimation, square aspect) than the app's backend currently implements. Per the manager's own stated fallback rule ("if a destination would require substantial new backend work, build the page shell + whatever existing data renders, and mark the gap explicitly"), none of these were faked with non-functional controls — doing so would ship dishonest, broken UI.
+=======
+| Layout cards: 16:9 Lanskap, 9:16 Vertikal, **1:1 Persegi** | `ExportDialog.tsx`, `ExportKind::Mp4Square` | **done, all 3** — square added this round: center-crop to 1:1 (same `scale+crop` pattern already used for the other two aspects, not pad — matches the mockup's cropped preview thumbnail, and avoids introducing letterbox bars nothing else in the app does) |
+| Resolution dropdown | `ExportDialog.tsx` (480/720/1080/1440/2160), `ExportJob.resolution_height` | **done** — height override, width derived to keep source aspect ratio, both dims forced even (`& !1`) for yuv420p |
+| Frame rate dropdown | `ExportDialog.tsx` (24/25/30/50/60), `ExportJob.fps` → `-r` | **done** |
+| Encoder dropdown + GPU badge | `ExportDialog.tsx`, `Encoder::{Libx264,H264Nvenc}`, `whisper::gpu_hint()` via `/api/export-settings` | **done** — GPU badge is a best-effort hint (Vulkan loader presence), not NVENC-specific proof; the real safety net is runtime fallback to libx264 if the hardware encoder actually fails. **No AV1/SVT-AV1 encoder was added** — the artifact mockup only ever shows "NVENC H.264", so SVT-AV1 was out of scope by design, not an oversight (manager-confirmed correct scope call) |
+| Quality/CRF slider | `ExportDialog.tsx`, `ExportJob.crf` → `-crf`/`-cq` | **done** |
+| Burn-subtitle / avatar / separate-.srt toggles | `ExportDialog.tsx`, `ExportJob.{burn_subtitles,burn_avatars,separate_srt}` | **done** — turning off `burn_subtitles` skips the ASS burn stage entirely (no `.ass` file written); `separate_srt` writes a `.srt` alongside the video independent of the burn toggles |
+| Size/time estimate line | `ExportDialog.tsx` (`estimateExport()` in `lib/export.ts`) | **done** — labeled "Perkiraan" (estimate); a bitrate-heuristic (CRF/resolution) × duration calculation, not a measured value, same honesty framing as the mockup itself (mockup also just says "Perkiraan") |
+| Destination path + Save/Telusuri | `ExportDialog.tsx` folder field + Save | done, different control (text field vs. native browse dialog) — accepted as an equivalent, already-real mechanism, **pre-existing, not part of this round** |
+
+**Remaining honest gaps, not fixed this round (out of scope per the manager's ask):**
+
+- The dialog shell is `max-w-lg` (512px), unchanged since before this round.
+  The artifact's export dialog is noticeably wider (~642px). This was always
+  true, but is more visible now that the dialog has six more control rows —
+  nothing is clipped or broken, but side by side the app dialog reads
+  noticeably narrower/denser than the mockup. Noted, not changed (would be a
+  dialog-shell-wide change, out of the "wire the controls" scope).
+- The outer dialog splits subtitle-file export ("Berkas takarir") and video
+  export ("Video (MP4)") into two tabs; the mockup shows one dialog with an
+  inline `Format: MP4 / SRT / ASS` segmented control instead. This tab split
+  pre-dates this round (introduced in `545d730`, restyled in `79b0778`) — not
+  introduced or changed here.
+- The "Folder hasil export" direct-to-folder block (save-on-export to a
+  configured folder) has no mockup equivalent at all — also pre-existing
+  (`545d730`), not part of this round.
+
+**Numbers** (`python docs/qa/fidelity-proof/_diff.py`, beda jelas = `max(Δr,Δg,Δb) > 24`):
+
+| Pair | FULL-FRAME beda jelas | STYLING-ONLY beda jelas | mean (styling-only) |
+|---|---|---|---|
+| export_dark | 11.60% | 20.88% | 16.92/255 |
+| export_light | 74.84% | 34.21% | 38.52/255 |
+
+Unlike the dashboard/editor masks (page chrome at fixed coordinates), the
+export dialog is a centered flex modal whose box size tracks its own content
+— the app's `max-w-lg` dialog (narrower, see gap above) and the artifact's
+wider dialog don't share the same left/top edge, so a same-coordinate pixel
+diff can't do row-for-row alignment here the way it can for the dashboard/
+editor page chrome. `EXPORT_MASK` only drops page content outside the union
+of both dialogs' boxes; it does not and can't claim internal row alignment.
+The much higher FULL-FRAME number for `export_light` (74.84% vs 11.60% dark)
+is a measurement artifact of comparing two near-black dark-theme regions
+(small raw diff magnitude even when misaligned) against two light/white
+regions (any misalignment reads as a much bigger numeric diff) — not a real
+regression in light-theme fidelity; the STYLING-ONLY numbers (20.88% /
+34.21%) and the side-by-side PNGs are the more honest signal here. These
+numbers are not comparable to the dashboard's 5.77%/5.67% for that reason —
+reported as-is rather than tuned down, per the no-faking-it-honest standard
+this whole table holds everything else to.
+>>>>>>> origin/main
 
 ## Editor (`62683541…` dark / `285741f8…` light)
 
@@ -261,7 +339,11 @@ This surface has the largest honest gap: the artifact's Export mockup depicts a 
 | Top bar: breadcrumb, Pembicara/Transkripsi-ulang/Ekspor buttons | `EditorPage.tsx` toolbar | done, app toolbar additionally has undo/redo, auto-subtitle, keyboard-shortcut hint, language and theme switches — real shipped features beyond the static mockup, kept (not a bug) |
 | Cue list (left panel) with per-speaker filter chips | left panel | present; literal filter-chip row not independently re-verified against a populated project (test project used for capture had no cues) |
 | Timeline with per-speaker colored cue track | bottom timeline | done, structurally equivalent |
+<<<<<<< HEAD
 | **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel, `PropertiesPanel.tsx` | **structural gap closed in Round 3** (`feat/editor-percue`) — panel now groups as Gaya/Efek/Transform tabs with a Pembicara chip row, matching the mockup's tab/group structure; per-cue direct editing already worked functionally underneath (scope auto-defaults to the selected cue, `CueStyle` composes over base/speaker theme, proven by `ass.rs`'s `per_cue_override_gets_its_own_style` test). The scope strip is intentionally kept (see Round 3 section). **Inner control pixel-density fixed in Round 4** — font/size/outline/margin and position/scale/rotation/opacity now all render as single-line compact rows (matching the mockup's 28px label+input pills), including a real overflow bug fix (see Round 4 section). **Remaining gap:** `ColorField` (hex+alpha text inputs) vs. the mockup's icon-only color swatches, the 9-point alignment grid vs. the mockup's 3-way horizontal toggle, and a numeric opacity input vs. the mockup's slider are unchanged — kept as a deliberate superset (more precision than the mockup offers), a full control-type rebuild rather than a density fix, out of scope. |
+=======
+| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel ("PROPERTI") | **different interaction model** — app uses a preset style-card grid + "Terapkan ke" scope picker, not direct per-cue transform/typography controls shown in the mockup. This is a deep, pre-existing feature-architecture difference (preset-based styling vs. freeform per-cue editing), not a CSS/pixel gap. Reworking it is a substantial redesign of the core editing surface, out of scope for a fidelity pass — documented honestly rather than reinterpreted under deadline. |
+>>>>>>> origin/main
 
 ## Tokens reference (`tokens.html`)
 
@@ -270,11 +352,29 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
 ## Gates
 
 - Side-by-side proof images: `docs/qa/fidelity-proof/{dashboard,export,editor}_{dark,light}_sidebyside.png` — committed.
+<<<<<<< HEAD
 - Both themes covered for every surface above.
 - i18n: all new strings added to both `id.ts` and `en.ts`.
 - `--sy-*` tokens only, no stray hex, in all new/changed components.
+=======
+  Round 3 regenerated only `export_{dark,light}_*` (the surface this round
+  touched); `dashboard_*`/`editor_*` images are carried over from round 2,
+  unchanged, since neither surface was touched this round.
+- Both themes covered for every surface above.
+- i18n: all new strings added to both `id.ts` and `en.ts`.
+- `--sy-*` tokens only, no stray hex, in all new/changed components — see
+  "Export dialog — video controls" note in `docs/DESIGN.md` for exactly which
+  existing tokens the new controls use (no new token was added).
+>>>>>>> origin/main
 - Round 2: `cargo test` (34 passed), `cargo clippy --all-targets -- -D warnings` (clean),
   `npm run test -- --run` (47 files / 441 tests passed), `npm run types:check` (clean),
   `npm run check` (173 files formatted, 154 files lint/type clean), `npm run build` (clean),
   `npm run test:regression` (12/12 PASS against the existing packaged build — no Rust/TS
   source changed this round, only `scripts/fidelity-capture.mjs` and this doc).
+<<<<<<< HEAD
+=======
+- Round 3 (export-deep, 2026-12-18): see gate numbers in the commit this table
+  ships with — full `cargo test`, `cargo clippy --all-targets`,
+  `cargo fmt --check`, `npm run check`, `npm run types:check`,
+  `npx vitest run`, and `npm run test:regression` all green.
+>>>>>>> origin/main

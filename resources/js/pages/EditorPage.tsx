@@ -1192,6 +1192,8 @@ function EditorShell({ project }: { project: Project }) {
                     cueCount={doc.cues.length}
                     sourceWidth={project.width}
                     sourceHeight={project.height}
+                    durationSeconds={toSeconds(fps, project.durationFrames)}
+                    sourceFps={fps.numerator / fps.denominator}
                     onClose={() => setShowExport(false)}
                 />
             )}

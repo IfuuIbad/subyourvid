@@ -1,4 +1,4 @@
-// One-off pixel-fidelity proof capture for feat/artifact-fidelity: screenshots
+﻿// One-off pixel-fidelity proof capture for feat/artifact-fidelity: screenshots
 // the live app next to the literal artifact HTML it was ported from, then
 // composites them side by side under docs/qa/fidelity-proof/. Not part of the
 // product; run manually with `node scripts/fidelity-capture.mjs`.
@@ -25,7 +25,7 @@ async function screenshotArtifact(browser, file, outPath, { fullPage = true } = 
     await page.close();
 }
 
-async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click, selectCue } = {}) {
+async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click, selectCue, clickTab } = {}) {
     const page = await browser.newPage({ viewport: VIEWPORT });
     await page.addInitScript((t) => {
         window.localStorage.setItem('subyourvid.locale', 'id');
@@ -44,6 +44,10 @@ async function screenshotApp(browser, url, theme, outPath, { fullPage = true, cl
         await page.click(click);
         await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
         await page.waitForTimeout(300);
+    }
+    if (clickTab) {
+        await page.click(`[role="dialog"] button:has-text("${clickTab}")`);
+        await page.waitForTimeout(200);
     }
     await page.screenshot({ path: outPath, fullPage });
     await page.close();
@@ -100,6 +104,7 @@ async function main() {
             fullPage: false,
             selectCue: true,
             click: '[data-tour="export"]',
+            clickTab: 'Video (MP4)',
         },
         {
             name: 'export_light',
@@ -109,6 +114,7 @@ async function main() {
             fullPage: false,
             selectCue: true,
             click: '[data-tour="export"]',
+            clickTab: 'Video (MP4)',
         },
         {
             name: 'editor_dark',
@@ -128,7 +134,10 @@ async function main() {
         },
     ];
 
-    for (const pair of pairs) {
+    const only = process.env.FIDELITY_PAIRS?.split(',').map((s) => s.trim());
+    const selected = only ? pairs.filter((pair) => only.includes(pair.name)) : pairs;
+
+    for (const pair of selected) {
         const artifactPng = path.join(OUT, `${pair.name}_artifact.png`);
         const appPng = path.join(OUT, `${pair.name}_app.png`);
         const sidePng = path.join(OUT, `${pair.name}_sidebyside.png`);
@@ -138,6 +147,7 @@ async function main() {
             fullPage,
             click: pair.click,
             selectCue: pair.selectCue,
+            clickTab: pair.clickTab,
         });
         await composeSideBySide(browser, artifactPng, appPng, sidePng, pair.name);
         console.log('captured', pair.name);

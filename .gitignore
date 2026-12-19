@@ -24,6 +24,7 @@
 /storage/app/videos/
 /storage/testing/app/
 /storage/framework/sessions/
+/storage/testing/
 /target
 Thumbs.db
 /probe_*
