@@ -303,7 +303,7 @@ export function ExportDialog({
                 role="dialog"
                 aria-label={t('export.title')}
                 aria-modal="true"
-                className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-md border border-line bg-panel text-ink shadow-e2"
+                className="flex max-h-full w-full max-w-[40rem] flex-col overflow-hidden rounded-md border border-line bg-panel text-ink shadow-e2"
             >
                 <div className="flex items-start justify-between gap-3 border-b border-subtle px-5 py-3.5">
                     <div className="min-w-0">
@@ -433,13 +433,13 @@ export function ExportDialog({
                                                 ? t('export.folder.defaultHint', { path: settings.defaultPath })
                                                 : ''
                                         }
-                                        className="min-w-0 grow rounded-sm border border-line bg-surface-2 px-2 text-xs"
+                                        className="h-8 min-w-0 grow rounded-sm border border-line bg-surface-2 px-2 text-xs"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => void saveFolder()}
                                         disabled={savingFolder}
-                                        className={btnSecondary}
+                                        className={`h-8 ${btnSecondary}`}
                                     >
                                         {t('export.folder.save')}
                                     </button>

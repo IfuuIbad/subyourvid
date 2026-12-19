@@ -108,8 +108,12 @@ const transitionKinds: readonly TransitionKind[] = [
     'typewriter',
 ];
 
-const inputClass = 'mt-1 w-full rounded-sm border border-line bg-surface px-2 py-1 text-sm text-ink';
 const chipInputClass = 'w-16 rounded-sm border border-line bg-surface px-1 py-0.5 text-xs text-ink';
+// Compact inline row (artifact's 28px label+control pill) used by Teks/Posisi fields.
+const fieldRowClass = 'flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2';
+const fieldLabelClass = 'shrink-0 text-xs font-medium text-muted';
+const fieldInputClass = 'w-full min-w-0 border-0 bg-transparent p-0 text-right text-xs text-ink focus:outline-none';
+const fieldUnitClass = 'shrink-0 text-xs text-muted';
 
 function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
@@ -630,12 +634,12 @@ export function PropertiesPanel({
                                     ))}
                                 </div>
                             </div>
-                            <label className="block">
-                                <span className="text-xs text-muted">{t('properties.font')}</span>
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.font')}</span>
                                 <select
                                     value={resolved.fontFamily}
                                     onChange={(event) => patch({ fontFamily: event.target.value })}
-                                    className={inputClass}
+                                    className={`${fieldInputClass} text-left`}
                                 >
                                     {fonts.map((entry) => (
                                         <option key={entry} value={entry}>
@@ -644,9 +648,9 @@ export function PropertiesPanel({
                                     ))}
                                 </select>
                             </label>
-                            <div className="flex gap-2">
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.size')}</span>
+                            <div className="flex flex-col gap-1.5">
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.size')}</span>
                                     <input
                                         type="number"
                                         min={8}
@@ -661,11 +665,11 @@ export function PropertiesPanel({
                                                 ),
                                             })
                                         }
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.outline')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.outline')}</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -681,11 +685,12 @@ export function PropertiesPanel({
                                                 ),
                                             })
                                         }
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
+                                    <span className={fieldUnitClass}>px</span>
                                 </label>
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.margin')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.margin')}</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -700,7 +705,7 @@ export function PropertiesPanel({
                                                 ),
                                             })
                                         }
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
                             </div>
@@ -795,8 +800,8 @@ export function PropertiesPanel({
                     >
                         <div className="space-y-2">
                             <div className="flex gap-2">
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.position.x')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.position.x')}</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -809,11 +814,11 @@ export function PropertiesPanel({
                                             const current = resolved.position ?? { x: 0.5, y: 0.5 };
                                             patch({ position: { ...current, x: percent / 100 } });
                                         }}
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.position.y')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.position.y')}</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -826,13 +831,13 @@ export function PropertiesPanel({
                                             const current = resolved.position ?? { x: 0.5, y: 0.5 };
                                             patch({ position: { ...current, y: percent / 100 } });
                                         }}
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
                             </div>
-                            <div className="flex gap-2">
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.transform.scale')}</span>
+                            <div className="flex flex-col gap-1.5">
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.transform.scale')}</span>
                                     <input
                                         type="number"
                                         min={10}
@@ -851,11 +856,11 @@ export function PropertiesPanel({
                                             const percent = clamp(numberOr(Number(event.target.value), 100), 10, 400);
                                             patch({ scale: percent / 100 });
                                         }}
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.transform.rotation')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.transform.rotation')}</span>
                                     <input
                                         type="number"
                                         min={-180}
@@ -867,11 +872,11 @@ export function PropertiesPanel({
                                             const degrees = clamp(numberOr(Number(event.target.value), 0), -180, 180);
                                             patch({ rotation: degrees });
                                         }}
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
-                                <label className="block flex-1">
-                                    <span className="text-xs text-muted">{t('properties.transform.opacity')}</span>
+                                <label className={fieldRowClass}>
+                                    <span className={fieldLabelClass}>{t('properties.transform.opacity')}</span>
                                     <input
                                         type="number"
                                         min={0}
@@ -883,7 +888,7 @@ export function PropertiesPanel({
                                             const percent = clamp(numberOr(Number(event.target.value), 100), 0, 100);
                                             patch({ opacity: percent / 100 });
                                         }}
-                                        className={inputClass}
+                                        className={fieldInputClass}
                                     />
                                 </label>
                             </div>

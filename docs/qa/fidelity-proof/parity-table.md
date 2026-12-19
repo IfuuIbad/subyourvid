@@ -147,6 +147,68 @@ suites, unchanged, green), `npm run types:check`, `npm run check`, `npm run test
 files / 442 tests, including updated `PropertiesPanel.test.tsx`), `npm run build`,
 `npm run test:regression` (12/12 PASS) — all green.
 
+## Round 4 — inner-control density (`feat/visual-density-sisa`)
+
+Closed the two concrete "sisa gap" (remaining gap) items from Round 3's honest-gap log.
+
+**Properties panel.** Found Round 3's branch had an in-flight, uncommitted conversion of
+`PropertiesPanel.tsx`'s font/size/outline/margin rows to a new `fieldRowClass` compact-inline
+pattern (28px-tall label+input pill, matching the artifact's `Teks` rows) — but it had removed
+the old `inputClass` constant while four other call sites (`position.x`, `position.y`,
+`transform.scale`, `transform.rotation`, `transform.opacity`) still referenced it, which is a
+dangling-reference build break, not a style gap. Finished the port: those five fields now use
+the same compact-row pattern.
+
+While verifying, found and fixed a real overflow bug introduced by the in-flight conversion:
+`Ukuran (px)` / `Lebar garis tepi` / `Margin (v)` were crammed 3-across in one `flex` row, and
+`Skala (%)` / `Rotasi (deg)` / `Opasitas (%)` likewise — none of those label strings fit
+alongside an input in a ~260px-wide sidebar column at 3-up, so the rendered row was visibly
+broken (truncated/overlapping text, e.g. `Lebar garis tep` cut off mid-word, a stray floating
+`p`). Fixed by stacking each group into one field per row (`flex-col`) instead of 3-per-row —
+still a single-line label+input per field (the actual "compact inline" ask), just not forced
+into insufficient width. Also dropped the redundant trailing unit `<span>` (`px`/`%`/`°`) on
+fields whose i18n label already states the unit (`'Ukuran (px)'`, `'Margin (v)'`, `'X (%)'`,
+`'Y (%)'`, `'Skala (%)'`, `'Opasitas (%)'`) — kept it only for `outline`, whose label
+(`'Lebar garis tepi'`) has no unit hint. Verified by opening the `position` `<details>` section
+(collapsed by default, per `propertiesSections.ts`'s `defaultOpen = ['cueProps', 'style']`) in a
+one-off manual capture: rows now render as clean single lines, no truncation/overlap, in both
+themes checked.
+
+**Pixel-proof honesty note.** `editor_dark`/`editor_light` STYLING-ONLY and
+properties-panel-column numbers are **unchanged** from Round 3 (18.48%/18.57%, 20.01%/18.23%) —
+not because nothing changed, but because `scripts/fidelity-capture.mjs`'s default capture state
+(no section expanded beyond `cueProps`/`style`'s own default, no scroll) never reaches the
+`position` section (collapsed) or even the font/size/outline/margin rows (pushed below the
+900px fold by the 14-name preset grid, which the artifact has no equivalent of). This is the
+same "flat percentage, real change" situation Round 3 already logged for the tab regrouping;
+confirmed by `git status` showing `editor_{dark,light}_app.png` byte-identical before/after this
+round's edit. Making the automated capture open/scroll to prove it would require seeding
+`localStorage`'s `subyourvid.propertiesSections` per-pair, which isn't done here (kept the
+capture script's existing, already-paired behavior unchanged) — the fix was instead verified
+manually (see above) rather than via the scored pipeline.
+
+**Export dialog.** Widened the dialog shell from `max-w-lg` (512px) to `max-w-[40rem]` (640px),
+matching both artifact mockups' box width exactly (`style="width: 100%; max-width: 640px"` in
+`5f1e7960…html`). This also resolves `_diff.py`'s `EXPORT_MASK` comment, which already assumed a
+640px-wide app box when it picked its chrome cutoffs (`x=399`/`x=1041`) — the mask was
+pre-calibrated for this fix, not stale. Bumped the folder-path input and its Save button to
+`h-8` (32px), matching the mockup's `height: 32px` destination row. First-ever numeric reading
+for this surface (Round 2/3 only logged it qualitatively): `export_dark`/`export_light` FULL
+10.99%/18.39%, STYLING-ONLY 20.35%/27.72% (62% masked). Does not hit the <5% target. Visually
+confirmed via the sidebyside composite that the width/alignment fix itself is correct (same box
+width, same left edge as the artifact, format-tab and layout-card chrome match); the residual is
+real per-run content inside the scored region (project name/duration, real folder path, job
+history rows — none of which the static mockup has) plus the already-documented intentional
+feature supersets (VTT tab, Save-text-field vs. native browse, no square/resolution/encoder/
+quality/estimate controls — no backend support for any of those exists). Forcing <5% here would
+mean masking away the parts that are real app behavior, the same trade-off Round 2/3 already
+made for the editor rather than fake it.
+
+Gates: `cargo build`, `cargo clippy --all-targets -- -D warnings` (clean), `cargo test` (all
+suites, 0 failed), `npm run types:check` (clean), `npm run check` (173 files formatted, 154
+clean), `npm run test -- --run` (47 files / 442 tests), `npm run build` (clean), `npm run
+test:regression`. No Rust source touched — `PropertiesPanel.tsx` and `ExportDialog.tsx` only.
+
 ## Dashboard (`66a1bbf7…` dark / `5f1e7960…` light)
 
 | Artifact element | Where it lives in app | Status |
@@ -187,7 +249,8 @@ Same caveat. Lists all models from existing `GET /api/models` (tiny/base/small/m
 | Quality/CRF slider | — | **not built** — no quality param exists in the backend |
 | Burn-subtitle / avatar / separate-.srt toggles | — | **not built** — no corresponding backend flags |
 | Size/time estimate line | — | **not built** — no estimator exists |
-| Destination path + Save/Telusuri | `ExportDialog.tsx` folder field + Save | done, different control (text field vs. native browse dialog) — accepted as an equivalent, already-real mechanism |
+| Destination path + Save/Telusuri | `ExportDialog.tsx` folder field + Save | done, different control (text field vs. native browse dialog) — accepted as an equivalent, already-real mechanism; row height now 32px, matching the mockup (Round 4) |
+| Dialog width (`max-w-lg` 512px vs. mockup's 640px) | `ExportDialog.tsx` | **fixed in Round 4** — `max-w-[40rem]` (640px), literal match |
 
 This surface has the largest honest gap: the artifact's Export mockup depicts a much deeper export pipeline (encoder/quality/resolution control, size estimation, square aspect) than the app's backend currently implements. Per the manager's own stated fallback rule ("if a destination would require substantial new backend work, build the page shell + whatever existing data renders, and mark the gap explicitly"), none of these were faked with non-functional controls — doing so would ship dishonest, broken UI.
 
@@ -198,7 +261,7 @@ This surface has the largest honest gap: the artifact's Export mockup depicts a 
 | Top bar: breadcrumb, Pembicara/Transkripsi-ulang/Ekspor buttons | `EditorPage.tsx` toolbar | done, app toolbar additionally has undo/redo, auto-subtitle, keyboard-shortcut hint, language and theme switches — real shipped features beyond the static mockup, kept (not a bug) |
 | Cue list (left panel) with per-speaker filter chips | left panel | present; literal filter-chip row not independently re-verified against a populated project (test project used for capture had no cues) |
 | Timeline with per-speaker colored cue track | bottom timeline | done, structurally equivalent |
-| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel, `PropertiesPanel.tsx` | **structural gap closed in Round 3** (`feat/editor-percue`) — panel now groups as Gaya/Efek/Transform tabs with a Pembicara chip row, matching the mockup's tab/group structure; per-cue direct editing already worked functionally underneath (scope auto-defaults to the selected cue, `CueStyle` composes over base/speaker theme, proven by `ass.rs`'s `per_cue_override_gets_its_own_style` test). The scope strip is intentionally kept (see Round 3 section). **Remaining gap:** inner control pixel-density (compact inline rows + icon color swatches + slider opacity in the mockup vs. the app's existing multi-line Tailwind cards) is unchanged — a full control rebuild, not a grouping change, out of scope for this round. |
+| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel, `PropertiesPanel.tsx` | **structural gap closed in Round 3** (`feat/editor-percue`) — panel now groups as Gaya/Efek/Transform tabs with a Pembicara chip row, matching the mockup's tab/group structure; per-cue direct editing already worked functionally underneath (scope auto-defaults to the selected cue, `CueStyle` composes over base/speaker theme, proven by `ass.rs`'s `per_cue_override_gets_its_own_style` test). The scope strip is intentionally kept (see Round 3 section). **Inner control pixel-density fixed in Round 4** — font/size/outline/margin and position/scale/rotation/opacity now all render as single-line compact rows (matching the mockup's 28px label+input pills), including a real overflow bug fix (see Round 4 section). **Remaining gap:** `ColorField` (hex+alpha text inputs) vs. the mockup's icon-only color swatches, the 9-point alignment grid vs. the mockup's 3-way horizontal toggle, and a numeric opacity input vs. the mockup's slider are unchanged — kept as a deliberate superset (more precision than the mockup offers), a full control-type rebuild rather than a density fix, out of scope. |
 
 ## Tokens reference (`tokens.html`)
 
