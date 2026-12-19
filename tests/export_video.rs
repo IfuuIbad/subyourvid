@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use app::models::{ExportJob, ExportKind, ExportStatus, Project};
+use app::models::{Encoder, ExportJob, ExportKind, ExportStatus, Project};
 use app::services::export_video;
 use app::support::subtitle::document::SubtitleDocument;
 use app::support::subtitle::frame::Fps;
@@ -310,6 +310,106 @@ async fn fade_and_wipe_transitions_burn_in_progressively(_app: Application) -> l
     Ok(())
 }
 
+#[laravel::test]
+async fn square_layout_with_custom_fps_resolution_and_quality_produces_the_requested_output(
+    _app: Application,
+) -> laravel::Result<()> {
+    let source = fixture_mp4("syv_square_export.mp4", "color=c=black:size=640x360:rate=30:duration=2");
+    let project = project_with_source(&source, 60).await?;
+    let timeline = Timeline::default_from(60).unwrap();
+    let document = SubtitleDocument::new(Fps::integer(30).unwrap());
+
+    let mut job = create!(ExportJob::factory() {
+        project: &project,
+        kind: ExportKind::Mp4Square,
+        resolution_height: Some(720),
+        fps: Some(24),
+        encoder: Encoder::Libx264,
+        crf: 30,
+    })
+    .await?;
+    export_video::run(
+        &mut job,
+        &project,
+        &timeline,
+        &document,
+        &TextStyle::default(),
+        &output_dir(),
+    )
+    .await?;
+
+    let job = ExportJob::find_or_fail(job.id).await?;
+    assert_eq!(job.status, ExportStatus::Done);
+    let output = job.output_path.unwrap();
+    assert!(output.ends_with(&format!("{}-square.mp4", project.id)));
+
+    let (duration, width, height) = probe(&output);
+    assert_eq!(
+        (width, height),
+        (720, 720),
+        "square layout must stay 1:1 at the overridden height"
+    );
+    assert!(
+        (duration - 2.0).abs() < 0.25,
+        "output should match the 2s source, got {duration}s"
+    );
+    let (codec, fps, bitrate) = probe_codec_fps_and_bitrate(&output);
+    assert_eq!(codec, "h264");
+    assert!((fps - 24.0).abs() < 0.01, "expected 24fps, got {fps}");
+    // crf 30 is a much lower-quality target than the suite's other crf-20
+    // exports (same 2s black source), so this is a real quality signal, not
+    // an exact bitrate match (CRF doesn't guarantee one).
+    assert!(
+        bitrate < 400_000.0,
+        "crf 30 should produce a noticeably low bitrate, got {bitrate}"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn burn_subtitles_off_skips_the_ass_file_and_separate_srt_writes_one_alongside(
+    _app: Application,
+) -> laravel::Result<()> {
+    let source = fixture_mp4(
+        "syv_burn_flags_export.mp4",
+        "color=c=black:size=640x360:rate=30:duration=1",
+    );
+    let project = project_with_source(&source, 30).await?;
+    let timeline = Timeline::default_from(30).unwrap();
+    let mut document = SubtitleDocument::new(Fps::integer(30).unwrap());
+    document.add_cue(0, 30, "tidak dibakar").unwrap();
+
+    let output_dir = output_dir();
+    let mut job = create!(ExportJob::factory() {
+        project: &project,
+        kind: ExportKind::Mp4Landscape,
+        burn_subtitles: false,
+        burn_avatars: false,
+        separate_srt: true,
+    })
+    .await?;
+    export_video::run(
+        &mut job,
+        &project,
+        &timeline,
+        &document,
+        &TextStyle::default(),
+        &output_dir,
+    )
+    .await?;
+
+    let job = ExportJob::find_or_fail(job.id).await?;
+    assert_eq!(job.status, ExportStatus::Done);
+    assert!(
+        !output_dir.join(format!("{}-landscape.ass", project.id)).exists(),
+        "no .ass should be written when subtitle burning is off"
+    );
+    let srt = std::fs::read_to_string(output_dir.join(format!("{}-landscape.srt", project.id)))
+        .expect("separate_srt must write an .srt file alongside the export");
+    assert!(srt.contains("tidak dibakar"));
+    Ok(())
+}
+
 async fn project_with_source(source: &Path, duration_frames: i64) -> laravel::Result<Project> {
     create!(Project {
         id: unique_id(),
@@ -360,6 +460,27 @@ fn probe(path: &str) -> (f64, u64, u64) {
         stream["width"].as_u64().unwrap(),
         stream["height"].as_u64().unwrap(),
     )
+}
+
+fn probe_codec_fps_and_bitrate(path: &str) -> (String, f64, f64) {
+    let output = Command::new("ffprobe")
+        .args(["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format"])
+        .arg(path)
+        .output()
+        .expect("ffprobe must be installed to probe exports");
+    assert!(output.status.success(), "ffprobe failed for {path}");
+    let data: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let stream = data["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|stream| stream["codec_type"] == "video")
+        .unwrap();
+    let codec = stream["codec_name"].as_str().unwrap().to_string();
+    let (num, den) = stream["r_frame_rate"].as_str().unwrap().split_once('/').unwrap();
+    let fps = num.parse::<f64>().unwrap() / den.parse::<f64>().unwrap();
+    let bitrate = data["format"]["bit_rate"].as_str().unwrap().parse::<f64>().unwrap();
+    (codec, fps, bitrate)
 }
 
 /// Brightest pixel in the lower third of a scaled-down grayscale frame.
