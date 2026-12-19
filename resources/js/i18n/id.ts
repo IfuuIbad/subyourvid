@@ -421,6 +421,7 @@ export const id: typeof en = {
     'transcribe.elapsed': 'berjalan {time}',
     'transcribe.audioDuration': 'dari {duration} audio',
     'transcribe.frozenNotice': 'whisper sedang memproses batch',
+    'transcribe.stuck': 'Terlalu lama, coba lagi.',
     'transcribe.reviewTitle': 'Tinjau transkrip',
     'transcribe.reviewHint': 'Edit teks atau kecualikan cue, lalu terima.',
     'transcribe.include': 'Sertakan cue {index}',

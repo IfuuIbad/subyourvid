@@ -143,6 +143,17 @@ async function main() {
         try {
             await page.goto(`${BASE}/dashboard`, { waitUntil: 'networkidle' });
 
+            // Catches a stale public/hot surviving into the packaged build: the server would
+            // keep pointing the page at Vite's dead dev server instead of the built assets.
+            const html = await page.content();
+            if (html.includes('localhost:5173')) {
+                throw new Error('served HTML references the Vite dev server (localhost:5173); public/hot is stale');
+            }
+            if (!html.includes('/build/assets')) {
+                throw new Error('served HTML does not reference /build/assets; expected the built assets');
+            }
+            log('Served HTML references /build/assets, not the Vite dev server.');
+
             const splash = page.locator('[data-welcome-splash]');
             await splash.waitFor({ state: 'visible', timeout: 15_000 });
             await page.screenshot({ path: path.join(OUT, '01-first-screen-welcome-splash.png') });
