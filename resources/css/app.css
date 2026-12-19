@@ -13,6 +13,9 @@
         'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
         'Noto Color Emoji';
     --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
 }
 
 /* Tailwind-facing aliases. Values always come from the --sy-* tokens below
@@ -33,17 +36,37 @@
     --color-accent-border: var(--accent-border);
     --color-accent-text: var(--accent-text);
     --color-ruler: var(--ruler);
+    --color-surface-3: var(--surface-3);
+    --color-surface-4: var(--surface-4);
+    --color-secondary: var(--secondary);
+    --color-disabled: var(--disabled);
+    --color-success: var(--success);
+    --color-success-subtle: var(--success-subtle);
+    --color-warning: var(--warning);
+    --color-warning-subtle: var(--warning-subtle);
+    --color-danger: var(--danger);
+    --color-danger-solid: var(--danger-solid);
+    --color-danger-hover: var(--danger-hover);
+    --color-danger-subtle: var(--danger-subtle);
+    --color-scrim: var(--scrim);
+    --color-video: var(--video);
+    --shadow-e1: var(--shadow-1);
+    --shadow-e2: var(--shadow-2);
 }
 
 :root {
     --sy-bg: #f3f4f6;
     --sy-surface-1: #ffffff;
     --sy-surface-2: #fafafb;
+    --sy-surface-3: #f0f1f3;
+    --sy-surface-4: #e5e7ea;
     --sy-border: #dcdfe3;
     --sy-border-subtle: #eceef0;
     --sy-border-strong: #c4c9cf;
     --sy-text: #111316;
+    --sy-text-secondary: #4a5059;
     --sy-text-muted: #646b75;
+    --sy-text-disabled: #a3a9b1;
     /* azure accent, white fg 4.6:1 on it (docs/DESIGN.md) */
     --sy-accent: #2f6feb;
     --sy-accent-hover: #2860d6;
@@ -53,15 +76,28 @@
     --sy-accent-text: #1f5fd6;
     --sy-focus: #2f6feb;
     --sy-ruler: #b8bec6;
+    --sy-success: #1a7f4b;
+    --sy-success-subtle: rgba(26, 127, 75, 0.1);
+    --sy-warning: #9a6100;
+    --sy-warning-subtle: rgba(242, 179, 61, 0.18);
+    --sy-danger: #c62828;
+    --sy-danger-solid: #d93636;
+    --sy-danger-hover: #c22b2b;
+    --sy-danger-subtle: rgba(217, 54, 54, 0.08);
+    --sy-video: #000000;
 
     --surface: var(--sy-bg);
     --surface-2: var(--sy-surface-2);
+    --surface-3: var(--sy-surface-3);
+    --surface-4: var(--sy-surface-4);
     --panel: var(--sy-surface-1);
     --line: var(--sy-border);
     --border-subtle: var(--sy-border-subtle);
     --border-strong: var(--sy-border-strong);
     --ink: var(--sy-text);
+    --secondary: var(--sy-text-secondary);
     --muted: var(--sy-text-muted);
+    --disabled: var(--sy-text-disabled);
     --accent: var(--sy-accent);
     --accent-hover: var(--sy-accent-hover);
     --accent-fg: var(--sy-accent-fg);
@@ -70,6 +106,18 @@
     --accent-text: var(--sy-accent-text);
     --focus: var(--sy-focus);
     --ruler: var(--sy-ruler);
+    --success: var(--sy-success);
+    --success-subtle: var(--sy-success-subtle);
+    --warning: var(--sy-warning);
+    --warning-subtle: var(--sy-warning-subtle);
+    --danger: var(--sy-danger);
+    --danger-solid: var(--sy-danger-solid);
+    --danger-hover: var(--sy-danger-hover);
+    --danger-subtle: var(--sy-danger-subtle);
+    --video: var(--sy-video);
+    --scrim: rgba(17, 19, 22, 0.36);
+    --shadow-1: 0 4px 12px rgba(16, 24, 40, 0.08);
+    --shadow-2: 0 16px 48px rgba(16, 24, 40, 0.16);
     color-scheme: light;
 }
 
@@ -77,11 +125,15 @@
     --sy-bg: #0e0f11;
     --sy-surface-1: #15171a;
     --sy-surface-2: #1c1f23;
+    --sy-surface-3: #24282d;
+    --sy-surface-4: #2c3137;
     --sy-border: #2e3338;
     --sy-border-subtle: #202328;
     --sy-border-strong: #40464e;
     --sy-text: #eceef0;
+    --sy-text-secondary: #a9afb7;
     --sy-text-muted: #8a919a;
+    --sy-text-disabled: #5a6068;
     --sy-accent: #2f6feb;
     --sy-accent-hover: #2860d6;
     --sy-accent-fg: #ffffff;
@@ -90,15 +142,28 @@
     --sy-accent-text: #6ea8ff;
     --sy-focus: #6ea8ff;
     --sy-ruler: #4a5058;
+    --sy-success: #4cc38a;
+    --sy-success-subtle: rgba(76, 195, 138, 0.14);
+    --sy-warning: #f2b33d;
+    --sy-warning-subtle: rgba(242, 179, 61, 0.14);
+    --sy-danger: #ff6b6b;
+    --sy-danger-solid: #d93636;
+    --sy-danger-hover: #c22b2b;
+    --sy-danger-subtle: rgba(255, 107, 107, 0.14);
+    --sy-video: #000000;
 
     --surface: var(--sy-bg);
     --surface-2: var(--sy-surface-2);
+    --surface-3: var(--sy-surface-3);
+    --surface-4: var(--sy-surface-4);
     --panel: var(--sy-surface-1);
     --line: var(--sy-border);
     --border-subtle: var(--sy-border-subtle);
     --border-strong: var(--sy-border-strong);
     --ink: var(--sy-text);
+    --secondary: var(--sy-text-secondary);
     --muted: var(--sy-text-muted);
+    --disabled: var(--sy-text-disabled);
     --accent: var(--sy-accent);
     --accent-hover: var(--sy-accent-hover);
     --accent-fg: var(--sy-accent-fg);
@@ -107,6 +172,18 @@
     --accent-text: var(--sy-accent-text);
     --focus: var(--sy-focus);
     --ruler: var(--sy-ruler);
+    --success: var(--sy-success);
+    --success-subtle: var(--sy-success-subtle);
+    --warning: var(--sy-warning);
+    --warning-subtle: var(--sy-warning-subtle);
+    --danger: var(--sy-danger);
+    --danger-solid: var(--sy-danger-solid);
+    --danger-hover: var(--sy-danger-hover);
+    --danger-subtle: var(--sy-danger-subtle);
+    --video: var(--sy-video);
+    --scrim: rgba(5, 6, 8, 0.64);
+    --shadow-1: 0 4px 12px rgba(0, 0, 0, 0.32);
+    --shadow-2: 0 16px 48px rgba(0, 0, 0, 0.5);
     color-scheme: dark;
 }
 

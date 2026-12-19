@@ -26,4 +26,8 @@ export interface Project {
     thumbnailSrc: string | null;
     /** Date-only ISO (YYYY-MM-DD). */
     createdAt: string;
+    status: ProjectStatus;
 }
+
+/** Dashboard status badge, derived server-side from transcription/export job state. */
+export type ProjectStatus = 'draft' | 'transcribing' | 'ready' | 'exported' | 'failed';

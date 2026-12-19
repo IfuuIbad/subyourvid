@@ -286,9 +286,11 @@ interface Props {
     onApply: (bundle: TextStyle) => void;
     /** Replaces the document cues with an imported .srt/.ass/.prproj track. */
     onImportCues: (cues: ImportedCue[]) => void;
+    /** False outside a project (dashboard library page): there is no cue document to import into. */
+    allowSubtitleImport?: boolean;
 }
 
-export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Props) {
+export function TemplatesSection({ scope, resolved, onApply, onImportCues, allowSubtitleImport = true }: Props) {
     const t = useT();
     const inputRef = useRef<HTMLInputElement>(null);
     const [userPacks, setUserPacks] = useState<TemplatePack[]>(() => readUserPacks());
@@ -296,12 +298,14 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
     const [error, setError] = useState<MessageKey | null>(null);
     const [subtitlePreview, setSubtitlePreview] = useState<SubtitlePreview | null>(null);
     const [subtitleError, setSubtitleError] = useState<SubtitleImportError | null>(null);
+    const [showSave, setShowSave] = useState(false);
+    const [saveName, setSaveName] = useState('');
 
     const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         event.target.value = '';
         if (!file) return;
-        const kind = classifySubtitleImport(file.name);
+        const kind = allowSubtitleImport ? classifySubtitleImport(file.name) : null;
         if (kind) {
             const result = await importSubtitles(kind, new Uint8Array(await file.arrayBuffer()));
             if (result.ok) {
@@ -333,6 +337,14 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
         URL.revokeObjectURL(url);
     };
 
+    const saveAsTemplate = () => {
+        const name = saveName.trim();
+        if (!name) return;
+        setUserPacks(saveUserPack(exportCurrentSetup(scope, resolved, name)));
+        setShowSave(false);
+        setSaveName('');
+    };
+
     return (
         <div>
             <div className="flex gap-1">
@@ -352,16 +364,45 @@ export function TemplatesSection({ scope, resolved, onApply, onImportCues }: Pro
                 >
                     {t('template.export')}
                 </button>
+                <button
+                    type="button"
+                    data-template-save-toggle
+                    onClick={() => setShowSave((current) => !current)}
+                    className="flex-1 rounded-sm border border-line px-2 py-1 text-xs text-muted hover:text-ink"
+                >
+                    {t('template.save')}
+                </button>
                 <input
                     ref={inputRef}
                     type="file"
-                    accept=".syvt.json,.prfpset,.srt,.ass,.ssa,.prproj"
+                    accept={allowSubtitleImport ? '.syvt.json,.prfpset,.srt,.ass,.ssa,.prproj' : '.syvt.json,.prfpset'}
                     data-template-import
                     aria-label={t('template.import')}
                     onChange={(event) => void onFile(event)}
                     className="hidden"
                 />
             </div>
+            {showSave && (
+                <div className="mt-1 flex gap-1">
+                    <input
+                        type="text"
+                        value={saveName}
+                        onChange={(event) => setSaveName(event.target.value)}
+                        placeholder={t('template.save.namePlaceholder')}
+                        data-template-save-name
+                        className="min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                    />
+                    <button
+                        type="button"
+                        data-template-save-confirm
+                        disabled={!saveName.trim()}
+                        onClick={saveAsTemplate}
+                        className={btnPrimary}
+                    >
+                        {t('template.save.confirm')}
+                    </button>
+                </div>
+            )}
             <div className="mt-2 grid grid-cols-2 gap-1">
                 {builtinTemplatePacks().map(({ id, pack }) => (
                     <TemplateCard

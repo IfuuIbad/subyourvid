@@ -119,7 +119,7 @@ export function CueListPanel({
                             type="button"
                             onClick={onRetrySave}
                             title={t('error.saveFailed')}
-                            className="text-red-500 hover:underline"
+                            className="text-danger hover:underline"
                         >
                             {t('cues.saveError')} — {t('error.retry')}
                         </button>
@@ -157,7 +157,7 @@ export function CueListPanel({
                                         <span
                                             data-cue-suggested={cue.id}
                                             title={t('speakers.detect.badge')}
-                                            className="rounded-sm border border-sky-500/50 px-1 text-[9px] tracking-wide text-sky-600 uppercase dark:text-sky-400"
+                                            className="rounded-sm border border-accent-border px-1 text-[9px] tracking-wide text-accent-text uppercase"
                                         >
                                             {t('speakers.detect.badge')}
                                         </span>
@@ -165,7 +165,7 @@ export function CueListPanel({
                                     {overlapIds.has(cue.id) && (
                                         <span
                                             title={t('cues.overlapBadge')}
-                                            className="rounded-sm border border-amber-500/50 px-1 text-[9px] tracking-wide text-amber-600 uppercase dark:text-amber-400"
+                                            className="rounded-sm border border-warning/50 px-1 text-[9px] tracking-wide text-warning uppercase"
                                         >
                                             {t('cues.overlapBadge')}
                                         </span>

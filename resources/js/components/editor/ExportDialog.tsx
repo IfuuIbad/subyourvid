@@ -38,8 +38,13 @@ const FRAME_RATES = [24, 25, 30, 50, 60];
 const ENCODERS: Encoder[] = ['libx264', 'h264_nvenc'];
 const selectClass = 'rounded-sm border border-strong bg-panel px-2 py-1 text-xs';
 
+type Format = 'mp4' | SubtitleFormat;
+
 interface ExportDialogProps {
     projectId: number;
+    projectName?: string;
+    durationLabel?: string;
+    cueCount?: number;
     sourceWidth: number;
     sourceHeight: number;
     durationSeconds: number;
@@ -160,6 +165,9 @@ function LayoutIcon({ kind }: { kind: VideoKind }) {
 
 export function ExportDialog({
     projectId,
+    projectName,
+    durationLabel,
+    cueCount,
     sourceWidth,
     sourceHeight,
     durationSeconds,
@@ -168,6 +176,7 @@ export function ExportDialog({
 }: ExportDialogProps) {
     const t = useT();
     const [tab, setTab] = useState<'subtitles' | 'video'>('subtitles');
+    const [format, setFormat] = useState<Format>('mp4');
     const [selected, setSelected] = useState<VideoKind[]>(() => defaultLayoutsFor(sourceWidth, sourceHeight));
     const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
     const [jobs, setJobs] = useState<ExportJob[]>([]);
@@ -327,14 +336,24 @@ export function ExportDialog({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6">
             <div
                 role="dialog"
                 aria-label={t('export.title')}
-                className="flex max-h-full w-full max-w-lg flex-col overflow-y-auto rounded-md border border-line bg-panel p-6 text-ink shadow-lg"
+                aria-modal="true"
+                className="flex max-h-full w-full max-w-[40rem] flex-col overflow-hidden rounded-md border border-line bg-panel text-ink shadow-e2"
             >
                 <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold">{t('export.title')}</h2>
+                    {projectName && (
+                        <p className="mt-0.5 truncate text-xs text-muted">
+                            {t('export.meta', {
+                                name: projectName,
+                                duration: durationLabel ?? '',
+                                count: cueCount ?? 0,
+                            })}
+                        </p>
+                    )}
                     <button type="button" onClick={onClose} className={btnGhost}>
                         {t('cheatsheet.close')}
                     </button>
@@ -575,30 +594,175 @@ export function ExportDialog({
 
                     <button
                         type="button"
-                        onClick={() => void start(selected)}
-                        disabled={selected.length === 0}
-                        className={`mt-3 ${btnPrimary}`}
+                        onClick={onClose}
+                        aria-label={t('export.close')}
+                        className={`${btnGhost} h-7 w-7 flex-none px-0`}
                     >
-                        {t('export.start')}
+                        <svg
+                            viewBox="0 0 16 16"
+                            className="h-4 w-4"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M4 4l8 8M12 4l-8 8" />
+                        </svg>
                     </button>
-                    {selected.length === 0 && <p className="mt-1 text-xs text-muted">{t('export.selectLayout')}</p>}
-                    {startFailStatus !== undefined && (
-                        <div className="mt-1 space-y-1">
-                            <p className="text-xs font-medium text-red-500">{t('export.startError')}</p>
-                            <p className="text-xs text-muted">{t(failureKey(startFailStatus))}</p>
-                        </div>
-                    )}
+                </div>
 
-                    <h3 className="mt-4 text-xs font-medium">{t('export.jobs.title')}</h3>
-                    {jobs.length === 0 ? (
-                        <p className="mt-2 text-xs text-muted">{t('export.jobs.empty')}</p>
+                <div className="flex flex-col gap-5 overflow-y-auto p-5">
+                    <div className="flex flex-col gap-2">
+                        <span className="text-xs font-medium text-secondary">{t('export.format.label')}</span>
+                        <div
+                            role="radiogroup"
+                            aria-label={t('export.format.label')}
+                            className="flex gap-0.5 rounded-sm border border-line bg-surface-2 p-0.5"
+                        >
+                            <button
+                                type="button"
+                                role="radio"
+                                aria-checked={format === 'mp4'}
+                                onClick={() => setFormat('mp4')}
+                                className={`flex h-7 flex-1 items-center justify-center gap-1.5 rounded-xs px-3 text-xs font-medium ${
+                                    format === 'mp4' ? 'bg-surface-4' : 'text-secondary'
+                                }`}
+                            >
+                                {t('export.format.mp4')}{' '}
+                                <span className="font-normal text-secondary">{t('export.format.mp4.sub')}</span>
+                            </button>
+                            {SUBTITLE_FORMATS.map((option) => (
+                                <button
+                                    key={option}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={format === option}
+                                    onClick={() => setFormat(option)}
+                                    className={`h-7 flex-1 rounded-xs px-3 text-xs font-medium ${
+                                        format === option ? 'bg-surface-4' : 'text-secondary'
+                                    }`}
+                                >
+                                    {option.toUpperCase()}
+                                </button>
+                            ))}
+                        </div>
+                        <p className="text-xs text-muted">
+                            {format === 'mp4'
+                                ? t('export.video.hint')
+                                : t(`export.format.${format}.hint` as MessageKey)}
+                        </p>
+                    </div>
+
+                    {format === 'mp4' ? (
+                        <>
+                            <div className="flex flex-col gap-2">
+                                <span className="text-xs font-medium text-secondary">{t('export.layout.label')}</span>
+                                <div className="flex flex-wrap gap-2">
+                                    {LAYOUTS.map((layout) => (
+                                        <label
+                                            key={layout.kind}
+                                            className={`flex min-w-40 flex-1 cursor-pointer items-center gap-2.5 rounded-sm border p-2.5 text-left ${
+                                                selected.includes(layout.kind)
+                                                    ? 'border-accent-border bg-accent-subtle'
+                                                    : 'border-line bg-surface-2 hover:border-accent-border'
+                                            }`}
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={selected.includes(layout.kind)}
+                                                onChange={() => toggleLayout(layout.kind)}
+                                                className="sr-only"
+                                                aria-label={t(layout.labelKey)}
+                                            />
+                                            <span className="flex flex-none items-center justify-center text-muted">
+                                                <LayoutIcon kind={layout.kind} />
+                                            </span>
+                                            <span className="min-w-0">
+                                                <span className="block text-xs font-medium">{t(layout.labelKey)}</span>
+                                                <span className="mt-0.5 block text-xs text-secondary">
+                                                    {t(layout.descKey)}
+                                                </span>
+                                            </span>
+                                        </label>
+                                    ))}
+                                </div>
+                                {selected.length === 0 && (
+                                    <p className="text-xs text-muted">{t('export.selectLayout')}</p>
+                                )}
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label htmlFor="export-folder" className="text-xs font-medium text-secondary">
+                                    {t('export.folder.label')}
+                                </label>
+                                <div className="flex gap-2">
+                                    <input
+                                        id="export-folder"
+                                        type="text"
+                                        value={folderDraft}
+                                        onChange={(event) => setFolderDraft(event.target.value)}
+                                        placeholder={
+                                            settings
+                                                ? t('export.folder.defaultHint', { path: settings.defaultPath })
+                                                : ''
+                                        }
+                                        className="h-8 min-w-0 grow rounded-sm border border-line bg-surface-2 px-2 text-xs"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => void saveFolder()}
+                                        disabled={savingFolder}
+                                        className={`h-8 ${btnSecondary}`}
+                                    >
+                                        {t('export.folder.save')}
+                                    </button>
+                                </div>
+                                <p className="text-xs text-muted">
+                                    {t('export.folder.explain', { path: settings?.path ?? '…' })}
+                                </p>
+                                {folderError && <p className="text-xs font-medium text-danger">{folderError}</p>}
+                            </div>
+
+                            {startFailStatus !== undefined && (
+                                <div className="space-y-1">
+                                    <p className="text-xs font-medium text-danger">{t('export.startError')}</p>
+                                    <p className="text-xs text-muted">{t(failureKey(startFailStatus))}</p>
+                                </div>
+                            )}
+
+                            {jobs.length > 0 && (
+                                <div className="flex flex-col border-t border-subtle pt-3">
+                                    <h3 className="text-xs font-medium">{t('export.jobs.title')}</h3>
+                                    <JobList
+                                        jobs={jobs}
+                                        onRetry={handleRetry}
+                                        onOpenFolder={(job) => void handleOpenFolder(job)}
+                                        openFolderFallback={openFallback}
+                                    />
+                                </div>
+                            )}
+                        </>
+                    ) : null}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t border-subtle px-5 py-3">
+                    <button type="button" onClick={onClose} className={btnSecondary}>
+                        {t('export.close')}
+                    </button>
+                    {format === 'mp4' ? (
+                        <button
+                            type="button"
+                            onClick={() => void start(selected)}
+                            disabled={selected.length === 0}
+                            className={btnPrimary}
+                        >
+                            {t('export.start')}
+                        </button>
                     ) : (
-                        <JobList
-                            jobs={jobs}
-                            onRetry={handleRetry}
-                            onOpenFolder={(job) => void handleOpenFolder(job)}
-                            openFolderFallback={openFallback}
-                        />
+                        <a href={subtitleDownloadUrl(projectId, format)} download className={btnPrimary}>
+                            {t('export.downloadFormat', { format: format.toUpperCase() })}
+                        </a>
                     )}
                 </div>
             </div>

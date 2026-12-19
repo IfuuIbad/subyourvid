@@ -29,11 +29,13 @@ describe('<ExportDialog>', () => {
             />,
         );
 
-        expect(html).toContain('Subtitle files');
-        expect(html).toContain('Video (MP4)');
+        expect(html).toContain('>MP4<');
+        expect(html).toContain('>SRT<');
+        expect(html).toContain('>VTT<');
+        expect(html).toContain('>ASS<');
         expect(html).toContain('Landscape 16:9');
-        expect(html).toContain('1920×1080');
         expect(html).toContain('Shorts 9:16');
+        expect(html).toContain('Start export');
         expect(html).toContain('1080×1920');
         expect(html).toContain('Square 1:1');
     });
@@ -64,10 +66,13 @@ describe('<ExportDialog>', () => {
         expect(html).toContain('Estimate');
     });
 
-    it('links each subtitle format at the export endpoint', () => {
+    it('shows the project meta line when the caller provides it', () => {
         const html = renderToString(
             <ExportDialog
                 projectId={5}
+                projectName="Interview Ep. 12"
+                durationLabel="03:41,200"
+                cueCount={48}
                 sourceWidth={1920}
                 sourceHeight={1080}
                 durationSeconds={120}
@@ -76,9 +81,7 @@ describe('<ExportDialog>', () => {
             />,
         );
 
-        for (const format of ['srt', 'vtt', 'ass']) {
-            expect(html).toContain(`href="/api/projects/5/export?format=${format}"`);
-        }
+        expect(html).toContain('Interview Ep. 12 · 03:41,200 · 48 cue');
     });
 
     it('shows the export folder setting with its label and an editable path', () => {

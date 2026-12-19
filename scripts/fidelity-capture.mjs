@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 const ROOT = path.dirname(fileURLToPath(import.meta.url)) + '/..';
 const OUT = path.join(ROOT, 'docs/qa/fidelity-proof');
 const ARTIFACT_DIR = path.join(ROOT, 'docs/design/artifact');
-const APP_BASE = 'http://localhost:8000';
+const APP_BASE = process.env.FIDELITY_APP_BASE ?? 'http://localhost:8000';
 const VIEWPORT = { width: 1440, height: 900 };
 
 fs.mkdirSync(OUT, { recursive: true });

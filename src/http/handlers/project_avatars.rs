@@ -55,7 +55,7 @@ pub async fn destroy(project: Project, Params(params): Params<SpeakerParam>) -> 
     Ok(Json(json!({ "removed": true })))
 }
 
-fn avatars_dir(project_id: u64) -> String {
+pub(crate) fn avatars_dir(project_id: u64) -> String {
     format!("storage/app/projects/{project_id}/avatars")
 }
 

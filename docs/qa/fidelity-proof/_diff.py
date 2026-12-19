@@ -1,7 +1,8 @@
+import os
 
 from PIL import Image, ImageChops
-import os
-base = "F:/projects/subyourvid/docs/qa/fidelity-proof"
+
+base = os.path.dirname(os.path.abspath(__file__))
 pairs = ["dashboard_dark", "dashboard_light", "editor_dark", "editor_light", "export_dark", "export_light"]
 
 # Rectangles (x0, y0, x1, y1) in the shared 1440x900 crop that hold per-run
@@ -17,11 +18,18 @@ DASHBOARD_MASK = [
     (950, 0, 1440, 56),  # device/GPU pill + everything right of it (shifts with the pill's real, variable-length hardware string)
     (180, 56, 215, 80),  # project-count badge (real count)
 ]
+# feat/editor-percue literal-ported the panel into Gaya/Efek/Transform tabs
+# with inline Teks/Posisi/Pembicara groups (see PropertiesPanel.tsx), closing
+# the structural gap this mask used to paper over. The tab/section chrome is
+# now comparable and stays scored; only the live VALUES inside it (font-size
+# number, selected speaker chip, cue-specific color swatches) are still
+# per-run content like the cue text and timeline are, so that inner strip
+# keeps a (narrower) mask.
 EDITOR_MASK = [
     (0, 0, 430, 50),  # breadcrumb project name (real project)
     (0, 128, 263, 900),  # cue list body (real transcript)
     (263, 140, 1133, 900),  # preview canvas + timeline (real video/cues)
-    (1133, 130, 1440, 900),  # properties panel fields (documented preset-vs-direct-edit gap)
+    (1133, 280, 1440, 900),  # properties panel field VALUES (content, not style) — tab/section chrome above this is now scored
 ]
 # The export dialog is a centered flex modal whose box size tracks its own
 # content, and the app dialog (max-w-lg, pre-existing, not changed this round)
@@ -43,6 +51,13 @@ MASKS = {
     "export_dark": EXPORT_MASK,
     "export_light": EXPORT_MASK,
 }
+# Dedicated, unmasked crop over just the properties-panel column, reported
+# separately for editor_dark/editor_light only — this is the exact region
+# this round changed, so it's the one number that directly proves the panel
+# itself got closer to (or further from) the artifact, independent of the
+# STYLING-ONLY score above (which still excludes live field values).
+PANEL_BOX = (1133, 0, 1440, 900)
+
 
 def in_mask(x, y, rects):
     for (x0, y0, x1, y1) in rects:
@@ -50,16 +65,10 @@ def in_mask(x, y, rects):
             return True
     return False
 
-for name in pairs:
-    pa, pb = f"{base}/{name}_app.png", f"{base}/{name}_artifact.png"
-    if not (os.path.exists(pa) and os.path.exists(pb)):
-        print(f"{name}: MISSING"); continue
-    A = Image.open(pa).convert("RGB"); B = Image.open(pb).convert("RGB")
-    w = min(A.width, B.width); h = min(A.height, B.height)
-    A2 = A.crop((0, 0, w, h)); B2 = B.crop((0, 0, w, h))
+
+def score(A2, B2, w, h, rects):
     diff = ImageChops.difference(A2, B2)
     dpx = diff.load()
-    rects = MASKS.get(name, [])
     n_all = bad_all = mild_all = 0
     sum_all = 0
     n_scored = bad_scored = mild_scored = 0
@@ -70,16 +79,45 @@ for name in pairs:
             m = max(r, g, b)
             n_all += 1
             sum_all += r + g + b
-            if m > 24: bad_all += 1
-            if m > 8: mild_all += 1
+            if m > 24:
+                bad_all += 1
+            if m > 8:
+                mild_all += 1
             if not in_mask(x, y, rects):
                 n_scored += 1
                 sum_scored += r + g + b
-                if m > 24: bad_scored += 1
-                if m > 8: mild_scored += 1
+                if m > 24:
+                    bad_scored += 1
+                if m > 8:
+                    mild_scored += 1
+    return n_all, bad_all, mild_all, sum_all, n_scored, bad_scored, mild_scored, sum_scored
+
+
+for name in pairs:
+    pa, pb = f"{base}/{name}_app.png", f"{base}/{name}_artifact.png"
+    if not (os.path.exists(pa) and os.path.exists(pb)):
+        print(f"{name}: MISSING")
+        continue
+    A = Image.open(pa).convert("RGB")
+    B = Image.open(pb).convert("RGB")
+    w = min(A.width, B.width)
+    h = min(A.height, B.height)
+    A2 = A.crop((0, 0, w, h))
+    B2 = B.crop((0, 0, w, h))
+    rects = MASKS.get(name, [])
+    n_all, bad_all, mild_all, sum_all, n_scored, bad_scored, mild_scored, sum_scored = score(A2, B2, w, h, rects)
     masked_pct = 100 * (1 - n_scored / n_all)
     print(
         f"{name}: crop {w}x{h} | FULL beda jelas(>24): {bad_all/n_all*100:.2f}% mean {sum_all/(n_all*3):.2f}/255 "
         f"|| STYLING-ONLY ({masked_pct:.0f}% masked as content) beda jelas(>24): {bad_scored/n_scored*100:.2f}% | "
         f"beda halus(>8): {mild_scored/n_scored*100:.2f}% | mean: {sum_scored/(n_scored*3):.2f}/255"
     )
+    if name.startswith("editor_"):
+        pw, ph = PANEL_BOX[2] - PANEL_BOX[0], PANEL_BOX[3] - PANEL_BOX[1]
+        Ap = A2.crop(PANEL_BOX)
+        Bp = B2.crop(PANEL_BOX)
+        n2, bad2, mild2, sum2, *_ = score(Ap, Bp, pw, ph, [])
+        print(
+            f"  properties-panel column only ({pw}x{ph}, unmasked): beda jelas(>24): {bad2/n2*100:.2f}% | "
+            f"beda halus(>8): {mild2/n2*100:.2f}% | mean: {sum2/(n2*3):.2f}/255"
+        )

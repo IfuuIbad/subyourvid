@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT, type MessageKey } from '../../i18n';
 import { avatarImageUrl, deleteAvatar, uploadAvatar } from '../../lib/avatarApi';
 import { btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
+import {
+    createLibrarySpeaker,
+    loadSpeakerLibrary,
+    speakerLibraryAvatarUrl,
+    uploadLibrarySpeakerAvatar,
+    type LibrarySpeaker,
+} from '../../lib/speakerLibraryApi';
 import { PresetChip } from './PropertiesPanel';
 import { DEFAULT_AVATAR_SIZE, defaultAvatarPosition, type AvatarDisplayMode } from '../../../../lib/avatar';
 import { addSpeaker, removeSpeaker, updateSpeaker } from '../../../../lib/speakers';
@@ -89,6 +96,58 @@ export function SpeakersDialog({
     const busy = isBusy(step);
     const [avatarUploading, setAvatarUploading] = useState<Set<number>>(new Set());
     const [avatarErrors, setAvatarErrors] = useState<Record<number, string>>({});
+    const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
+    const [libraryPick, setLibraryPick] = useState('');
+    const [libraryBusy, setLibraryBusy] = useState(false);
+    const [libraryError, setLibraryError] = useState<string | null>(null);
+
+    useEffect(() => {
+        loadSpeakerLibrary()
+            .then(setLibrary)
+            .catch(() => {
+                // the library picker stays empty; not critical path for this dialog
+            });
+    }, []);
+
+    const addFromLibrary = async () => {
+        const entry = library.find((candidate) => String(candidate.id) === libraryPick);
+        if (!entry) return;
+        const withNewRow = addSpeaker(speakers);
+        const created = withNewRow[withNewRow.length - 1];
+        const named = updateSpeaker(withNewRow, created.id, { name: entry.name, color: entry.color });
+        onChange(named);
+        setLibraryPick('');
+        if (!entry.hasAvatar) return;
+        setLibraryBusy(true);
+        setLibraryError(null);
+        try {
+            const blob = await fetch(speakerLibraryAvatarUrl(entry.id)).then((response) => response.blob());
+            const avatarPath = await uploadAvatar(
+                projectId,
+                created.id,
+                new File([blob], 'avatar', { type: blob.type }),
+            );
+            onChange(updateSpeaker(named, created.id, { avatarPath }));
+        } catch {
+            setLibraryError(t('speakers.library.avatarCopyFailed'));
+        } finally {
+            setLibraryBusy(false);
+        }
+    };
+
+    const saveToLibrary = async (speaker: Speaker) => {
+        setLibraryError(null);
+        try {
+            const created = await createLibrarySpeaker(speaker.name, speaker.color);
+            if (speaker.avatarPath) {
+                const blob = await fetch(avatarImageUrl(projectId, speaker.id)).then((response) => response.blob());
+                await uploadLibrarySpeakerAvatar(created.id, blob);
+            }
+            setLibrary(await loadSpeakerLibrary());
+        } catch {
+            setLibraryError(t('speakers.library.saveFailed'));
+        }
+    };
 
     const handleAvatarUpload = async (speakerId: number, file: File) => {
         setAvatarUploading((prev) => new Set(prev).add(speakerId));
@@ -391,6 +450,14 @@ export function SpeakersDialog({
                                 </button>
                                 <button
                                     type="button"
+                                    data-speaker-save-to-library={speaker.id}
+                                    onClick={() => void saveToLibrary(speaker)}
+                                    className={btnGhost}
+                                >
+                                    {t('speakers.library.save')}
+                                </button>
+                                <button
+                                    type="button"
                                     data-speaker-remove={speaker.id}
                                     disabled={speakers.length <= 2}
                                     title={speakers.length <= 2 ? t('speakers.limitRemove') : undefined}
@@ -503,6 +570,40 @@ export function SpeakersDialog({
                         </div>
                     )}
                 </div>
+
+                {library.length > 0 && (
+                    <div className="mt-4 flex items-center gap-2" data-speaker-library-picker>
+                        <select
+                            aria-label={t('speakers.library.pick')}
+                            data-speaker-library-select
+                            value={libraryPick}
+                            onChange={(event) => setLibraryPick(event.target.value)}
+                            className="min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                        >
+                            <option value="">{t('speakers.library.pick')}</option>
+                            {library.map((entry) => (
+                                <option key={entry.id} value={entry.id}>
+                                    {entry.name}
+                                </option>
+                            ))}
+                        </select>
+                        <button
+                            type="button"
+                            data-speaker-library-apply
+                            disabled={!libraryPick || speakers.length >= 8 || libraryBusy}
+                            title={speakers.length >= 8 ? t('speakers.limitAdd') : undefined}
+                            onClick={() => void addFromLibrary()}
+                            className={btnSecondary}
+                        >
+                            {t('speakers.library.add')}
+                        </button>
+                    </div>
+                )}
+                {libraryError && (
+                    <p data-speaker-library-error className="mt-1 text-xs text-red-500">
+                        {libraryError}
+                    </p>
+                )}
 
                 <div className="mt-4 flex items-center gap-2">
                     <button

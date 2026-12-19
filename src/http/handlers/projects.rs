@@ -3,14 +3,18 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use laravel::config::Section;
 use laravel::http::{Created, UploadedFile};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
-use crate::models::Project;
+use crate::config::services::Storage;
+use crate::http::handlers::project_subtitles;
+use crate::models::{ExportJob, ExportStatus, Project};
 use crate::support::subtitle::frame::Fps;
+use crate::support::transcription::{self, TranscriptionState};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -21,7 +25,7 @@ pub struct StoreProject {
     name: Option<String>,
 }
 
-pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created<Value>> {
+pub async fn store(storage: Section<Storage>, Valid(input): Valid<StoreProject>) -> laravel::Result<Created<Value>> {
     let probe = probe_video(input.video.path())?;
     let name = input.name.unwrap_or_else(|| {
         Path::new(&input.video.client_name())
@@ -40,14 +44,14 @@ pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created
     })
     .await?;
 
-    let video_path = format!("storage/app/videos/{}/source.mp4", project.id);
+    let video_path = format!("{}/videos/{}/source.mp4", storage.app_root, project.id);
     let destination = Path::new(&video_path);
     fs::create_dir_all(destination.parent().unwrap())?;
     copy_when_unlocked(input.video.path(), destination)?;
     wait_until_readable(destination)?;
 
     let seek_seconds = 1.0_f64.min(probe.fps.to_seconds(probe.duration_frames) / 2.0).max(0.0);
-    let thumbnail_path = grab_thumbnail(destination, project.id, seek_seconds);
+    let thumbnail_path = grab_thumbnail(destination, &storage.app_root, project.id, seek_seconds);
     update!(project {
         video_path,
         thumbnail_path
@@ -64,23 +68,116 @@ pub async fn store(Valid(input): Valid<StoreProject>) -> laravel::Result<Created
     })))
 }
 
-/// Project list for the dashboard, newest first.
-pub async fn index() -> laravel::Result<Json<Value>> {
+#[laravel::query]
+pub struct IndexQuery {
+    pub q: Option<String>,
+}
+
+/// Project list for the dashboard, newest first. `q` matches the project name or, for a
+/// project that has been transcribed, its cue text -- a draft with no subtitle document
+/// yet never triggers `load_document`, which would otherwise create one as a side effect.
+pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Json<Value>> {
     let projects = Project::query()
         .order_by(Project::created_at.desc())
         .order_by(Project::id.desc())
         .get()
         .await?;
-    let projects: Vec<Value> = projects.iter().map(body).collect();
-    Ok(Json(json!({ "projects": projects })))
+    let needle = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(str::to_lowercase);
+    let mut bodies = Vec::with_capacity(projects.len());
+    for project in &projects {
+        if let Some(needle) = &needle
+            && !matches_search(project, needle).await?
+        {
+            continue;
+        }
+        bodies.push(body(project, status(project).await?));
+    }
+    Ok(Json(json!({ "projects": bodies })))
+}
+
+async fn matches_search(project: &Project, needle: &str) -> laravel::Result<bool> {
+    if project.name.to_lowercase().contains(needle) {
+        return Ok(true);
+    }
+    if project.subtitle_doc_path.is_none() {
+        return Ok(false);
+    }
+    let document = project_subtitles::load_document(project).await?;
+    Ok(document.cues.iter().any(|cue| cue.text.to_lowercase().contains(needle)))
 }
 
 /// Probe fields and the video URL the editor player loads.
-pub async fn show(project: Project) -> Json<Value> {
-    Json(body(&project))
+pub async fn show(project: Project) -> laravel::Result<Json<Value>> {
+    let status = status(&project).await?;
+    Ok(Json(body(&project, status)))
 }
 
-fn body(project: &Project) -> Value {
+/// Where a project stands for the dashboard's status badge: queued/running
+/// transcription wins over a past export, a finished export wins over a
+/// finished-but-unexported transcript, and a failed transcription or export
+/// both surface as "failed" so the user knows to retry.
+async fn status(project: &Project) -> laravel::Result<&'static str> {
+    if let Some(run) = transcription::load(project.id).await? {
+        match run.state {
+            TranscriptionState::Queued | TranscriptionState::Running => return Ok("transcribing"),
+            TranscriptionState::Error => return Ok("failed"),
+            TranscriptionState::Done => {}
+        }
+    }
+    let latest_export = ExportJob::query()
+        .filter(ExportJob::project_id.eq(project.id))
+        .order_by(ExportJob::created_at.desc())
+        .first()
+        .await?;
+    Ok(match latest_export {
+        Some(job) if job.status == ExportStatus::Done => "exported",
+        Some(job) if job.status == ExportStatus::Failed => "failed",
+        _ if project.subtitle_doc_path.is_some() => "ready",
+        _ => "draft",
+    })
+}
+
+/// Delete the project: app-owned files on disk (source video, thumbnail,
+/// subtitle doc, transcription/diarization status) plus the row itself, which
+/// cascades to its export job rows. Already-exported files in the user's
+/// configured export folder are left alone -- deleting a project must never
+/// reach into a folder the user picked and remove files they exported there.
+pub async fn destroy(project: Project, storage: Section<Storage>) -> laravel::Result<StatusCode> {
+    let id = project.id;
+    let root = &storage.app_root;
+    for dir in [format!("{root}/videos/{id}"), format!("{root}/projects/{id}")] {
+        remove_dir_when_unlocked(Path::new(&dir))?;
+    }
+    Project::query().filter(Project::id.eq(id)).delete().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Windows can briefly hold a project's video or thumbnail open (antivirus or search
+/// indexing scanning it), the same race `copy_when_unlocked` guards on upload. Retry
+/// past it instead of failing the delete; a directory that never existed (e.g. a
+/// project that was never transcribed) is not an error.
+fn remove_dir_when_unlocked(dir: &Path) -> std::io::Result<()> {
+    let mut last_error = None;
+    for _ in 0..20 {
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if matches!(error.raw_os_error(), Some(5) | Some(32) | Some(33)) => {
+                last_error = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err(last_error.unwrap())
+}
+
+fn body(project: &Project, status: &'static str) -> Value {
     json!({
         "id": project.id,
         "name": project.name,
@@ -94,12 +191,13 @@ fn body(project: &Project) -> Value {
             .as_ref()
             .map(|_| format!("/api/projects/{}/thumbnail", project.id)),
         "createdAt": project.created_at,
+        "status": status,
     })
 }
 
 /// Best-effort first-frame grab for the dashboard card; a failure here must not fail the upload.
-fn grab_thumbnail(video_path: &Path, project_id: u64, seek_seconds: f64) -> Option<String> {
-    let thumbnail_path = format!("storage/app/videos/{project_id}/thumbnail.jpg");
+fn grab_thumbnail(video_path: &Path, app_root: &str, project_id: u64, seek_seconds: f64) -> Option<String> {
+    let thumbnail_path = format!("{app_root}/videos/{project_id}/thumbnail.jpg");
     let status = Command::new("ffmpeg")
         .args(["-y", "-hide_banner", "-loglevel", "error"])
         .args(["-ss", &seek_seconds.to_string()])
