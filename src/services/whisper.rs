@@ -181,13 +181,17 @@ pub async fn device_info(config: &Whisper, probe_model: Option<&Path>) -> Option
 }
 
 /// Whether `vulkan-1.dll` — the Vulkan loader ggml's GPU backend statically
-/// imports — is present on this machine. It ships with the GPU driver
-/// (AMD/NVIDIA/Intel), not with whisper.cpp or this app, and it only lives on
+/// imports — is present on this machine, either system-wide (ships with the
+/// GPU driver: AMD/NVIDIA/Intel) or bundled by `make:portable` next to
+/// `whisper-cli.exe` (see `scripts/make-portable.mjs`'s `bundleVulkanLoader`).
+/// The bundled copy must be checked too: Windows' DLL search order already
+/// resolves it from there, so skipping this check would force CPU even on a
+/// machine where the bundled loader would actually work. Only lives on
 /// Windows, so other platforms report present (nothing to guard there).
 #[cfg(windows)]
 fn vulkan_loader_available() -> bool {
     let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
-    vulkan_loader_present_at(&system_root)
+    vulkan_loader_present_at(&system_root, &crate::services::runtime_deps::whisper_cli_path())
 }
 
 #[cfg(not(windows))]
@@ -198,8 +202,9 @@ fn vulkan_loader_available() -> bool {
 // Only the Windows caller uses this; on other targets it would be dead code,
 // but the unit tests below exercise it everywhere, so silence the lib-target lint.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn vulkan_loader_present_at(system_root: &str) -> bool {
+fn vulkan_loader_present_at(system_root: &str, whisper_cli_path: &Path) -> bool {
     Path::new(system_root).join("System32").join("vulkan-1.dll").exists()
+        || whisper_cli_path.with_file_name("vulkan-1.dll").exists()
 }
 
 /// Forces CPU when the GPU path was requested but the Vulkan loader is
@@ -802,21 +807,46 @@ mod tests {
     }
 
     #[test]
-    fn vulkan_loader_present_at_is_false_without_the_dll() {
+    fn vulkan_loader_present_at_is_false_when_neither_system32_nor_the_bundled_bin_has_it() {
         let root = scratch_dir("vulkan-absent");
         std::fs::create_dir_all(root.join("System32")).unwrap();
+        let bin_dir = root.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
 
-        assert!(!vulkan_loader_present_at(root.to_str().unwrap()));
+        assert!(!vulkan_loader_present_at(
+            root.to_str().unwrap(),
+            &bin_dir.join("whisper-cli.exe")
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn vulkan_loader_present_at_is_true_with_the_dll() {
-        let root = scratch_dir("vulkan-present");
+    fn vulkan_loader_present_at_is_true_with_the_dll_in_system32() {
+        let root = scratch_dir("vulkan-present-system32");
         std::fs::create_dir_all(root.join("System32")).unwrap();
         std::fs::write(root.join("System32").join("vulkan-1.dll"), b"stub").unwrap();
+        let bin_dir = root.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
 
-        assert!(vulkan_loader_present_at(root.to_str().unwrap()));
+        assert!(vulkan_loader_present_at(
+            root.to_str().unwrap(),
+            &bin_dir.join("whisper-cli.exe")
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn vulkan_loader_present_at_is_true_with_the_dll_bundled_next_to_whisper_cli() {
+        let root = scratch_dir("vulkan-present-bundled");
+        std::fs::create_dir_all(root.join("System32")).unwrap();
+        let bin_dir = root.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::write(bin_dir.join("vulkan-1.dll"), b"stub").unwrap();
+
+        assert!(vulkan_loader_present_at(
+            root.to_str().unwrap(),
+            &bin_dir.join("whisper-cli.exe")
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 
