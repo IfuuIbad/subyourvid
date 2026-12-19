@@ -18,4 +18,8 @@ to pick it up automatically.
 | (b) multi-talker overlap | overlapping/screaming multiple talkers (gaming rage) | real clip with 2+ people talking/yelling over each other |
 | (c) fast speech | very fast speech | real clip of rapid Indonesian speech |
 | (e) code-switch storm | heavy code-switch storm (id/en mixed mid-sentence, not just isolated English words) | real clip, more aggressive code-switching than `alpi-clip` already has |
-| (f) calm control | calmer single-speaker clip, to balance the adversarial clips above | real clip of one person speaking normally, low noise |
+
+(f) calm control is done: `vtuber-calm-control-reference.md`, from a
+user-supplied clip. Reference is model-generated (no caption track, no
+audio-listen capability), cross-checked, not hand-verified — see that
+file's confidence note.

@@ -14,9 +14,13 @@ than typical calmer single-speaker Indonesian audio would produce. Extending
 the fixture set with calmer clips is flagged as follow-up, not done here
 (budget).
 
-Reproduce any row: `node scripts/eval-whisper-id/run.mjs --label <x> --model
-<m> --language id [--no-vad] [--prompt "..."] ...` (flags documented in
-`run.mjs`'s header comment). Raw results: `scripts/eval-whisper-id/results.jsonl`.
+Reproduce any row: `node scripts/eval-whisper-id/run.mjs --fixture <name> --label
+<x> --model <m> --language id [--no-vad] [--prompt "..."] ...`, or
+`--all-fixtures` to run the same flags against every fixture (flags
+documented in `run.mjs`'s header comment). Raw results:
+`scripts/eval-whisper-id/results.jsonl`. As of Phase 3 there are four
+fixtures: `alpi-clip` (adversarial), `alpi-loud-bgm` / `alpi-distorted`
+(synthesized-intense), `vtuber-calm-control` (calm control, see Phase 3b).
 
 ## Phase 1 — baseline (shipped flags: small model, VAD on, language forced id)
 
@@ -337,3 +341,39 @@ concrete voting strategy is proposed, not pursued here.
 5. `medium` model still not downloaded/tested locally (~1.5GB); not pulled
    in Phase 3 either (no fixture result depended on it) — still flagged,
    still not blocking.
+
+## Phase 3b — calm control fixture (user-supplied clip)
+
+Added `vtuber-calm-control` (single-speaker VTuber livestream narration,
+41.5s, no caption track) — fills fixture slot (f) from the card, balancing
+the three adversarial/intense fixtures above. Classification and reference
+construction are documented in full in
+`scripts/eval-whisper-id/fixtures/vtuber-calm-control-reference.md`;
+summary:
+
+- **Not hand-verified by ear** — this harness has no audio-listening
+  capability and the clip has no caption track of any kind, unlike
+  `alpi-clip`. The reference was built from the best measured config
+  (large-v3+VAD+prompt) and cross-checked two ways: an independent
+  VAD-off/no-prompt run produced near-identical text, and the clip's
+  on-screen live-chat sidebar independently corroborates the content (chat
+  reacting to "main sama aku kemarin" / "jangan lupa makan" lines up with
+  what the transcript has her saying). This is real evidence the reference
+  is roughly right, not proof of exact wording — flagged honestly rather
+  than claimed as hand-verified.
+
+| config | WER | CER |
+|---|---|---|
+| large-v3 + VAD + prompt (reference config itself) | 1.3% | 0.6% |
+| large-v3 + VAD + prompt + postprocess dict | 1.3% | 0.6% |
+| small (shipped default), VAD on, no prompt | 22.7% | 9.8% |
+
+The postprocess dictionary has no effect here (no `co`/`nasis` near-misses
+in this clip) — expected, it's a targeted fix, not a general accuracy lever.
+The near-zero numbers for the reference config are circular by construction
+(the reference *is* that run's output) and only useful as a harness
+sanity-check. The useful number is `small`: even on calm, clean,
+single-speaker audio with none of the adversarial conditions, the shipped
+default model still lands at 22.7% WER versus large-v3's ~0% — the
+model-size gap found on every other fixture holds here too, so it is not
+an artifact of noisy/intense conditions specifically.
