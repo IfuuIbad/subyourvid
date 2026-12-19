@@ -378,3 +378,117 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
   `cargo fmt --check`, `npm run check`, `npm run types:check`,
   `npx vitest run`, and `npm run test:regression` all green.
 >>>>>>> origin/main
+
+## Round 5 — `feat/total-correction`: type scale, direct theme toggle, token cleanup
+
+**Note found, not caused, by this round:** everything above this section
+(from the opening `<<<<<<< HEAD` down to the `>>>>>>> origin/main` right above
+this heading) is an **unresolved git merge conflict already committed on
+`main`** — this file has literal `<<<<<<<`/`=======`/`>>>>>>>` markers baked
+into tracked content. Left as-is here; arbitrating which of the two divergent
+round-3/4 histories (`feat/editor-percue` vs. `feat/export-deep`) is
+authoritative is outside this round's scope and risks silently discarding one
+side's record. Flagged to the user/manager separately.
+
+**Theme control.** The artifact's Dashboard board (`66a1bbf7…`/`f3162bc2…`)
+header renders only a closed gear icon (`aria-label="Pengaturan"`) — its static
+capture never shows the open menu's contents, so there is no literal artifact
+markup for "what's inside." Per the manager's explicit instruction, the theme
+control is pulled out of that menu entirely and ported as the artifact's own
+documented interaction pattern instead (`docs/DESIGN.md` Motion section:
+"Toggle, checkbox ... thumb translateX ... track color swap") — a single
+sun/moon icon button, same size/position as the gear it now sits beside,
+binary on/off (`lib/theme.ts`'s `ThemeMode` is now `'light' | 'dark'` only;
+the OS preference seeds the very first visit and is never a standing mode).
+
+**"Tampilkan welcome."** Moved out of the (now theme-free) settings menu
+into its own slot: it's the only remaining item in the gear/settings
+dropdown. No artifact source shows a settings-menu's contents to port
+literally (see above), so this is the nearest-available home rather than a
+literal port — documented here per the "if the artifact has no such control"
+fallback instruction.
+
+**Literal-port fixes applied** (sourced from `docs/design/artifact/`'s
+Components board `47cf5bdc-f194-4181-a1af-392c4e226ffb.html` and Dashboard
+board `66a1bbf7-e498-4773-9478-90464706f5ab.html`, read directly — both are
+real, complete HTML with inline literal `var(--sy-*)` styles, unlike the
+dead `SubYourVid Design System.html` board-index, whose iframes are empty
+`about:blank#<uuid>` placeholders with no recoverable content):
+
+- Type scale: `app.css` had no `--text-*` overrides at all, so Tailwind's
+  default sizes applied instead of the artifact's (`text-md` wasn't even a
+  real key — any `text-md` class emitted nothing). Added the full
+  `--text-2xs`…`--text-xl` scale with matching line-heights and the `lg`/`xl`
+  `-0.01em` letter-spacing, verbatim from `tokens.html`'s typography table.
+- `lib/buttons.ts`: Secondary's hover was accent-tinted
+  (`hover:border-accent-border hover:bg-accent-subtle`) — the artifact's
+  Secondary hover is neutral (`border-strong` / `surface-4`), not accent;
+  fixed. Ghost's color was `text-muted` with a `hover:bg-surface` that
+  resolves to the app-canvas token, not a hover token — fixed to
+  `text-secondary` / `hover:bg-surface-3` (`surface-3` is
+  `docs/DESIGN.md`'s documented "hover rows & menu items" token, confirmed
+  against the Components board's own Button/Menu rows). Button/menu text
+  bumped from `text-xs` (12px) to `text-sm` (13px) — the artifact's own
+  spec line for Button is literally "13/500". Press feedback changed from
+  `translate-y-px` to `scale(0.98)`, matching every button state in the
+  Components board capture. Added `btnDangerSolid` (the artifact's actual
+  "Danger" button — solid `danger-solid` fill, white text) and used it for
+  every real destructive-confirm action that was previously a hand-rolled
+  `bg-danger/10`/`border-danger/60` opacity hack (not a `--sy-*` token).
+- Status badges (`Dashboard.tsx`) were uppercase, `tracking-wide`, 10px
+  (`text-[10px]`) — the artifact's badges are normal-case, 12px
+  (`height:20px; font-size:12px`, Components board "Badge · Speaker chip"
+  section); fixed, plus the `draft` badge's color pair
+  (`surface-2`/`text-muted` → `surface-3`/`text-secondary`, matching the
+  artifact's "Draf" badge exactly).
+- Dialog titles (`Dashboard.tsx`'s two confirm dialogs, `DashboardShell.tsx`'s
+  storage/queue dialogs, `ExportDialog.tsx`'s main title) were `text-sm`
+  (now 13px) — the artifact's Dialog shell spec is explicit: "title 16/600"
+  (`text-md font-semibold`); fixed across all five.
+- Progress/slider tracks (`DashboardShell.tsx`'s export-queue bar,
+  `ExportDialog.tsx`'s job progress bar) used `bg-surface` (app-canvas
+  token) — the artifact's Slider section spec is `background:
+  var(--sy-surface-4)` for the track; fixed.
+- `Dashboard.tsx`'s sort-control button padding was symmetric `px-2`; the
+  artifact's is asymmetric (`padding: 0 6px 0 8px`, tighter on the chevron
+  side) — fixed to `pl-2 pr-1.5`.
+- Confirmed already-literal, no change needed: GPU/device pill (height,
+  gap, dot size, border, text size all match the artifact's device-badge
+  markup exactly), ID/EN language segmented control, grid/list view toggle,
+  "+ Proyek baru" icon+label (identical SVG path to the artifact's), sort
+  control's structure (button + listbox, matching the artifact's own
+  `aria-haspopup="listbox"` pattern — unlike theme, the artifact *does* use
+  a dropdown for sort, so that one was correct already).
+
+**Scoped out of this round, not silently dropped:**
+
+- The editor-only `bg-surface` misuse (input/control backgrounds that
+  should be `surface-2` per `docs/DESIGN.md`, e.g. `SpeakersDialog.tsx`,
+  `PropertiesPanel.tsx`, `TranscribeDialog.tsx`, `TimingInspector.tsx`,
+  `TemplatesSection.tsx`, `CommandPalette.tsx`, `SpeakersPage.tsx`,
+  `CueListPanel.tsx`) was found during this audit but not fixed — those
+  files are outside the dashboard-header/bulk-bar scope this round's
+  screenshots and instructions targeted, and each needs its own literal
+  read against the Editor board (`62683541…`/`285741f8…`) rather than a
+  blind find-and-replace. Follow-up round.
+- Explicit button height ladder (28/32/36px per the artifact's `sm`/`md`/
+  `lg`) was not baked in — `lib/buttons.ts`'s shared constants are used by
+  both dense editor toolbars and dashboard/dialog contexts, and the
+  artifact only specifies 28px for the dashboard header's primary button
+  vs. 32px for the Components-board/dialog default. Forcing one fixed
+  height app-wide would have changed editor toolbar density, which
+  wasn't asked for and wasn't screenshotted; heights stay padding-derived.
+- Button-height and bulk-action-bar pixel-diff capture
+  (`scripts/fidelity-capture.mjs` + `_diff.py`) was not run this round: the
+  script's `appUrl` targets require a live app server, and the task's own
+  instructions say never to touch `:8000` (the shared dev server). Running
+  it against a different port (as Round 3 above did, on `:8010`) is
+  possible but wasn't done here — flagging rather than guessing at the
+  intended boundary.
+
+Gates this round: `cargo fmt --check` (clean), `cargo clippy --all-targets
+-- -D warnings` (clean, no Rust source touched), `npm run types:check`
+(clean), `npm run check` (177 files formatted, 158 clean), `npm run build`
+(clean), `npm run test` (47 files / 451 tests passed). `npm run
+test:regression` not run this round — see note above on the `:8000`
+boundary question.
