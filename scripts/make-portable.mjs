@@ -31,6 +31,18 @@ const WHISPER_RUNTIME_FILES = [
     'ggml-vulkan.dll',
 ];
 
+// Optional local copy of the Vulkan loader (`vulkan-1.dll`) to bundle next to
+// whisper-cli.exe. ggml-vulkan.dll statically imports this, and it normally
+// ships with the GPU driver rather than whisper.cpp, so a machine with no
+// Vulkan-capable driver at all would otherwise hard-crash whisper-cli instead
+// of falling back to CPU (see `vulkan_loader_available` in
+// `src/services/whisper.rs`). There is no default path here, unlike
+// WHISPER_CPP_DIR: sourcing a pinned, hash-verified copy of the official
+// LunarG/Khronos redistributable is not wired up yet, so this only bundles a
+// copy you already have and trust, and records its sha256 so it can be
+// checked later.
+const VULKAN_LOADER_DLL = process.env.VULKAN_LOADER_DLL;
+
 function run(command, args) {
     console.log(`\n$ ${command} ${args.join(' ')}`);
     const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', shell: true });
@@ -263,6 +275,26 @@ async function bundleWhisperCli() {
     return true;
 }
 
+// Bundles a locally supplied vulkan-1.dll (see VULKAN_LOADER_DLL above) next to whisper-cli.exe.
+async function bundleVulkanLoader() {
+    if (!VULKAN_LOADER_DLL || !existsSync(VULKAN_LOADER_DLL)) {
+        console.log(
+            '\nSkipping vulkan-1.dll bundling: set VULKAN_LOADER_DLL to a local copy to cover machines ' +
+                'with a GPU driver missing the Vulkan loader. GPU still works via the system-wide copy when present.',
+        );
+        return null;
+    }
+
+    const binDir = path.join(APP_DIR, 'bin');
+    await fs.mkdir(binDir, { recursive: true });
+    const dest = path.join(binDir, 'vulkan-1.dll');
+    await fs.copyFile(VULKAN_LOADER_DLL, dest);
+    const digest = await sha256(dest);
+    await fs.writeFile(path.join(binDir, 'vulkan-1.dll.sha256'), `${digest}  vulkan-1.dll\n`);
+    console.log(`\nBundled vulkan-1.dll from ${VULKAN_LOADER_DLL} (sha256 ${digest})`);
+    return digest;
+}
+
 async function sha256(filePath) {
     const hash = createHash('sha256');
     await new Promise((resolve, reject) => {
@@ -298,6 +330,7 @@ async function main() {
     );
 
     const whisperBundled = await bundleWhisperCli();
+    await bundleVulkanLoader();
 
     await fs.writeFile(path.join(APP_DIR, '.env.example'), ENV_EXAMPLE);
     await fs.writeFile(path.join(APP_DIR, 'start.bat'), START_BAT);
