@@ -377,3 +377,47 @@ single-speaker audio with none of the adversarial conditions, the shipped
 default model still lands at 22.7% WER versus large-v3's ~0% — the
 model-size gap found on every other fixture holds here too, so it is not
 an artifact of noisy/intense conditions specifically.
+
+## Phase 4 — LoRA fine-tune experiment (not shipped)
+
+Card t_68510c3f, phase 4, user-approved. Full environment setup, data
+sourcing, training, and cross-fixture evaluation are documented in
+`F:\ml\subyourvid-whisper-finetune\FINETUNE_NOTES.md` (outside this repo,
+per the card's "keep heavy deps/datasets outside the repo" instruction).
+Summary:
+
+- This machine's GPU is AMD (Vulkan), not CUDA — trained on CPU with
+  `torch==2.16.0+cpu`. Did not attempt `torch-directml`.
+- Neither literal data source in the card worked: VoxPopuli has no
+  Indonesian language at all, and Common Voice id's HF repos use a
+  loading-script format the installed `datasets==5.2.0` no longer
+  supports (not a gating/auth issue). Used
+  `shunyalabs/indonesian-speech-dataset` instead — real, ungated,
+  formal/read-speech register (not the app's casual-slang target domain).
+- 300 train / 50 eval examples (~277 MB raw audio), `openai/whisper-tiny` +
+  `peft` LoRA (`q_proj`/`v_proj`, 0.39% trainable params), 1 epoch, CPU.
+  Training took 243s (4 minutes); saved adapter is 0.6 MB.
+- **In-domain result** (held-out eval split of the *same* formal-speech
+  dataset): WER 63.8% -> **53.8%**. A real, fast, cheap win on paper.
+- **Cross-checked against this project's own 4 fixtures** (casual Jakarta
+  slang, code-switching, synthesized noise — the audio this app actually
+  needs to handle) and it does not transfer:
+
+  | fixture | base whisper-tiny WER | +LoRA WER |
+  |---|---|---|
+  | `alpi-clip` | 97.0% | 93.9% (marginal) |
+  | `alpi-loud-bgm` | 93.9% | 97.0% (worse) |
+  | `alpi-distorted` | 100.0% | **612.1%** (repeat-loop hallucination, much worse) |
+  | `vtuber-calm-control` | 73.3% | 72.0% (marginal) |
+
+  (All `whisper-tiny` numbers here are far worse than `large-v3`'s, with or
+  without the adapter — consistent with every earlier phase's finding that
+  model size is the dominant lever, not fine-tuning a tiny model.)
+
+**Not shipped, no default changed.** The in-domain win is real but
+narrow and doesn't generalize to a mismatched register; worse, it actively
+breaks one fixture. A fine-tune worth shipping would need in-domain
+(casual/slang) data, a larger base model than `tiny`, and a properly
+working Common Voice id pipeline — none of which fit in this phase's
+budget. Full reasoning and a "if this is picked up again" list are in
+`FINETUNE_NOTES.md`.
