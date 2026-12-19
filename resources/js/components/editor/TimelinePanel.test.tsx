@@ -53,6 +53,22 @@ describe('laneLayout', () => {
         }
     });
 
+    it('a freed lane is reused instead of colliding with a still-open one (3-cue chain)', () => {
+        // cue1 ends before cue3 starts, so cue3 should reuse cue1's lane — not
+        // share cue2's, even though cue2 is still open and overlaps cue3.
+        const cues = [
+            { id: 1, startFrame: 0, endFrame: 10 },
+            { id: 2, startFrame: 5, endFrame: 20 },
+            { id: 3, startFrame: 12, endFrame: 15 },
+        ];
+        const lanes = laneLayout(cues);
+        expect(lanes).toEqual({
+            1: { lane: 0, laneCount: 2 },
+            2: { lane: 1, laneCount: 2 },
+            3: { lane: 0, laneCount: 2 },
+        });
+    });
+
     it('click hit-testing: a point in either bar resolves to the right cue, not always the topmost', () => {
         const cues = [
             { id: 1, startFrame: 0, endFrame: 60 },
