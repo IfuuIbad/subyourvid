@@ -175,6 +175,7 @@ export function ExportDialog({
     onClose,
 }: ExportDialogProps) {
     const t = useT();
+    const [tab, setTab] = useState<'subtitles' | 'video'>('subtitles');
     const [format, setFormat] = useState<Format>('mp4');
     const [selected, setSelected] = useState<VideoKind[]>(() => defaultLayoutsFor(sourceWidth, sourceHeight));
     const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
@@ -344,11 +345,15 @@ export function ExportDialog({
             >
                 <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold">{t('export.title')}</h2>
-                        {projectName && (
-                            <p className="mt-0.5 truncate text-xs text-muted">
-                                {t('export.meta', { name: projectName, duration: durationLabel ?? '', count: cueCount ?? 0 })}
-                            </p>
-                        )}
+                    {projectName && (
+                        <p className="mt-0.5 truncate text-xs text-muted">
+                            {t('export.meta', {
+                                name: projectName,
+                                duration: durationLabel ?? '',
+                                count: cueCount ?? 0,
+                            })}
+                        </p>
+                    )}
                     <button type="button" onClick={onClose} className={btnGhost}>
                         {t('cheatsheet.close')}
                     </button>
