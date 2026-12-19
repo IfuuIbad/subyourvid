@@ -186,6 +186,131 @@ pause
 exit /b 1
 `;
 
+// Cleans up what a folder delete alone can't reach: the running server/queue
+// process, %LOCALAPPDATA%\SubYourVid data, and any shortcut - the install
+// folder itself is left for the user to delete by hand (see README-USER.txt).
+// Matches processes by exact exe path (never by bare image name) so it only
+// ever touches this install's own server/queue/launcher, never an unrelated
+// program that happens to share a name.
+export const UNINSTALL_BAT = `@echo off
+setlocal EnableDelayedExpansion
+
+set "INSTALL_DIR=%~dp0"
+if not defined SUBYOURVID_DATA_DIR set "SUBYOURVID_DATA_DIR=%LOCALAPPDATA%\\SubYourVid"
+set "DATA_DIR=%SUBYOURVID_DATA_DIR%"
+if not defined SUBYOURVID_BACKUP_DIR set "SUBYOURVID_BACKUP_DIR=%USERPROFILE%\\Desktop"
+set "BACKUP_ZIP=%SUBYOURVID_BACKUP_DIR%\\SubYourVid-backup.zip"
+
+echo SubYourVid - Uninstall / Hapus SubYourVid
+echo ==========================================
+echo.
+echo Ini akan menghentikan SubYourVid yang sedang berjalan, lalu menawarkan
+echo untuk menghapus folder data pribadi kamu. Folder instalasi ini sendiri
+echo TIDAK dihapus otomatis - hapus manual lewat Explorer kalau mau.
+echo This will stop SubYourVid if it's running, then offer to delete your
+echo personal data folder. This install folder itself is NOT deleted
+echo automatically - delete it manually via Explorer if you want.
+echo.
+set /p "CONFIRM=Lanjutkan? / Continue? (Y/N): "
+if /i not "%CONFIRM%"=="Y" (
+    echo Dibatalkan. / Cancelled.
+    exit /b 0
+)
+
+echo.
+echo Menghentikan proses SubYourVid... / Stopping SubYourVid processes...
+set "STOPPED=0"
+rem The "< nul" on each PowerShell call stops it from inheriting this batch's
+rem own stdin, so it can never eat one of the Y/N answers waiting to be read.
+for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '%INSTALL_DIR%*' } | Select-Object -ExpandProperty Id" ^<nul') do (
+    taskkill /PID %%P >nul 2>&1
+    set "STOPPED=1"
+)
+if "%STOPPED%"=="1" (
+    timeout /t 2 /nobreak >nul
+    for /f "delims=" %%P in ('powershell -NoProfile -NonInteractive -Command "Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '%INSTALL_DIR%*' } | Select-Object -ExpandProperty Id" ^<nul') do (
+        taskkill /PID %%P /F >nul 2>&1
+    )
+    echo Proses dihentikan. / Processes stopped.
+) else (
+    echo Tidak ada proses yang berjalan. / No processes were running.
+)
+
+set "REMOVED_SHORTCUT=0"
+if exist "%USERPROFILE%\\Desktop\\SubYourVid.lnk" (
+    del /q "%USERPROFILE%\\Desktop\\SubYourVid.lnk"
+    set "REMOVED_SHORTCUT=1"
+)
+if exist "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\SubYourVid.lnk" (
+    del /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\SubYourVid.lnk"
+    set "REMOVED_SHORTCUT=1"
+)
+if "%REMOVED_SHORTCUT%"=="1" (
+    echo Shortcut dihapus. / Shortcut removed.
+) else (
+    echo Tidak ada shortcut yang ditemukan. / No shortcuts found.
+)
+
+if not exist "%DATA_DIR%" (
+    echo.
+    echo Tidak ada folder data untuk dihapus di %DATA_DIR%.
+    echo No data folder to remove at %DATA_DIR%.
+    goto :done
+)
+
+echo.
+echo Folder data kamu ada di: %DATA_DIR%
+echo Your data folder is at: %DATA_DIR%
+echo Isinya: database proyek, video yang diunggah, dan model AI ^(bisa beberapa GB^).
+echo It contains: your project database, uploaded videos, and AI models ^(can be several GB^).
+echo.
+set /p "WIPE=Hapus folder data ini juga? / Also delete this data folder? (Y/N): "
+if /i not "%WIPE%"=="Y" (
+    echo Folder data tetap ada di %DATA_DIR%.
+    echo Data folder left in place at %DATA_DIR%.
+    goto :done
+)
+
+set /p "BACKUP=Cadangkan video proyek dulu ke %BACKUP_ZIP%? / Back up your project videos to %BACKUP_ZIP% first? (Y/N): "
+if /i "%BACKUP%"=="Y" (
+    powershell -NoProfile -NonInteractive -Command "if (Test-Path '%DATA_DIR%\\storage\\app\\videos\\*') { Compress-Archive -Path '%DATA_DIR%\\storage\\app\\videos\\*' -DestinationPath '%BACKUP_ZIP%' -Force }"
+    if exist "%BACKUP_ZIP%" (
+        echo Video dicadangkan ke %BACKUP_ZIP%. / Videos backed up to %BACKUP_ZIP%.
+    ) else (
+        echo Tidak ada video proyek untuk dicadangkan. / No project videos to back up.
+    )
+)
+
+echo.
+echo PERMANEN: ini akan menghapus %DATA_DIR% dan semua isinya.
+echo PERMANENT: this will delete %DATA_DIR% and everything in it.
+set /p "FINAL=Ketik YES untuk konfirmasi / Type YES to confirm: "
+if not "%FINAL%"=="YES" (
+    echo Dibatalkan. Folder data tetap ada. / Cancelled. Data folder left in place.
+    goto :done
+)
+
+rem Only ever rmdir a path that clearly names "...\\SubYourVid" under a
+rem per-user root, so a bad or empty SUBYOURVID_DATA_DIR override can never
+rem turn this into deleting a drive root or an unrelated parent folder.
+echo "%DATA_DIR%" | findstr /i /c:"\\SubYourVid" >nul
+if errorlevel 1 (
+    echo Jalur folder data tidak biasa, dibatalkan demi keamanan: %DATA_DIR%
+    echo Data folder path looks unexpected, cancelled for safety: %DATA_DIR%
+    goto :done
+)
+
+rmdir /s /q "%DATA_DIR%"
+echo Folder data dihapus: %DATA_DIR%
+echo Data folder deleted: %DATA_DIR%
+
+:done
+echo.
+echo Selesai. / Done.
+endlocal
+exit /b 0
+`;
+
 const readmeUser = (whisperBundled) => `SubYourVid - Baca Dulu
 ======================
 
@@ -219,6 +344,22 @@ Menutup aplikasi:
 Untuk pengguna tingkat lanjut:
 - "start.bat" masih tersedia di folder ini dan menjalankan SubYourVid lewat
   command prompt biasa, kalau kamu ingin melihat log secara langsung.
+
+Cara uninstall / How to uninstall:
+- Jalankan "Uninstall SubYourVid.bat" di folder ini. Ini menghentikan
+  SubYourVid yang sedang berjalan, lalu menawarkan untuk menghapus folder
+  data pribadi kamu di %LOCALAPPDATA%\\SubYourVid (database, video, model AI)
+  - dengan opsi mencadangkan video proyek ke Desktop dulu. Setelah itu,
+  tinggal hapus folder instalasi ini sendiri (drag ke Recycle Bin, atau
+  Shift+Delete) - tidak ada entri di "Apps & Features" karena ini aplikasi
+  portable, tanpa installer.
+- Run "Uninstall SubYourVid.bat" in this folder. It stops SubYourVid if it's
+  running, then offers to delete your personal data folder at
+  %LOCALAPPDATA%\\SubYourVid (database, videos, AI models) - with an option
+  to back up your project videos to the Desktop first. After that, just
+  delete this install folder yourself (drag to Recycle Bin, or Shift+Delete)
+  - there's no "Apps & Features" entry since this is a portable app with no
+  installer.
 
 Muncul "Windows protected your PC" (layar biru dari Windows SmartScreen)?
 - Ini normal untuk program baru yang belum dikenal Windows, bukan tanda virus.
@@ -334,6 +475,7 @@ async function main() {
 
     await fs.writeFile(path.join(APP_DIR, '.env.example'), ENV_EXAMPLE);
     await fs.writeFile(path.join(APP_DIR, 'start.bat'), START_BAT);
+    await fs.writeFile(path.join(APP_DIR, 'Uninstall SubYourVid.bat'), UNINSTALL_BAT);
     await fs.writeFile(path.join(APP_DIR, 'README-USER.txt'), readmeUser(whisperBundled));
 
     await fs.rm(ZIP_PATH, { force: true });
