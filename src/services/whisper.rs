@@ -427,7 +427,13 @@ pub async fn transcribe(
     if !result.successful() {
         return Err(WhisperError::Process(result.error_output().trim().to_string()));
     }
-    parse_cues(&std::fs::read(out_base.with_extension("json"))?, fps)
+    let mut cues = parse_cues(&std::fs::read(out_base.with_extension("json"))?, fps)?;
+    if language == WhisperLanguage::Id {
+        for cue in &mut cues {
+            cue.text = normalize_indonesian_slang(&cue.text);
+        }
+    }
+    Ok(cues)
 }
 
 /// The silero VAD model sits next to the ggml models; forward slashes keep the
@@ -438,6 +444,38 @@ fn vad_model_arg(config: &Whisper) -> String {
         config.models_dir.trim_end_matches('/'),
         model_download::VAD_MODEL_FILE
     )
+}
+
+/// Primes whisper.cpp for casual Jakarta-slang Indonesian and common
+/// profanity spellings (`anjing`, `cok`, `najis`, `bangsat`, `kampret`),
+/// which the model otherwise tends to censor into euphemisms or mishear.
+/// Measured on `scripts/eval-whisper-id` (large-v3+VAD): WER 69.7% -> 63.6%,
+/// CER 47.1% -> 38.4%; see `scripts/eval-whisper-id/results.jsonl`.
+const INDONESIAN_PROMPT: &str = "Obrolan santai bahasa Indonesia gaul (gue, lo, anjing, cok, najis, bangsat, kampret), dengan campur kata bahasa Inggris.";
+
+/// Fixes whisper.cpp's two most common Indonesian profanity near-misses:
+/// "cok" misheard as "co", and "najis" misheard as "nasis". Word-boundary
+/// and case-insensitive; deliberately excludes "Adik" -> "anjing" (also seen
+/// in near-miss output) because "adik" is a common real word meaning
+/// "younger sibling" and would corrupt unrelated transcriptions. Measured on
+/// `scripts/eval-whisper-id` across all three fixtures (adversarial clip,
+/// loud-BGM, distorted): a consistent few-point WER/CER win with no
+/// regressions; see docs/eval/whisper-id-accuracy.md.
+fn normalize_indonesian_slang(text: &str) -> String {
+    text.split_whitespace()
+        .map(|token| {
+            let prefix_len = token.find(|c: char| c.is_alphanumeric()).unwrap_or(token.len());
+            let (prefix, rest) = token.split_at(prefix_len);
+            let core_len = rest.rfind(|c: char| c.is_alphanumeric()).map_or(0, |i| i + 1);
+            let (core, suffix) = rest.split_at(core_len);
+            match core.to_lowercase().as_str() {
+                "co" => format!("{prefix}cok{suffix}"),
+                "nasis" => format!("{prefix}najis{suffix}"),
+                _ => token.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `Auto` omits `--language` entirely so whisper.cpp runs its own detection.
@@ -474,6 +512,10 @@ fn args(
     if language != WhisperLanguage::Auto {
         args.push("--language".into());
         args.push(language.as_str().into());
+    }
+    if language == WhisperLanguage::Id {
+        args.push("--prompt".into());
+        args.push(INDONESIAN_PROMPT.into());
     }
     if device == WhisperDevice::Cpu {
         args.push("-ng".into());
@@ -883,6 +925,37 @@ mod tests {
     #[test]
     fn omits_the_language_flag_for_auto_detection() {
         assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--language"));
+    }
+
+    #[test]
+    fn seeds_the_indonesian_prompt_when_language_is_id() {
+        assert_eq!(
+            args_for(WhisperLanguage::Id)
+                .windows(2)
+                .find(|pair| pair[0] == "--prompt"),
+            Some(&["--prompt".to_string(), INDONESIAN_PROMPT.to_string()][..])
+        );
+    }
+
+    #[test]
+    fn omits_the_prompt_for_auto_and_english() {
+        assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--prompt"));
+        assert!(!args_for(WhisperLanguage::En).iter().any(|arg| arg == "--prompt"));
+    }
+
+    #[test]
+    fn normalizes_known_profanity_near_misses() {
+        assert_eq!(
+            normalize_indonesian_slang("itu cok si alpi, CO"),
+            "itu cok si alpi, cok"
+        );
+        assert_eq!(normalize_indonesian_slang("Nasis banget"), "najis banget");
+    }
+
+    #[test]
+    fn leaves_unrelated_real_words_alone() {
+        assert_eq!(normalize_indonesian_slang("kamu dulu, adik"), "kamu dulu, adik");
+        assert_eq!(normalize_indonesian_slang("cowok itu"), "cowok itu");
     }
 
     #[test]
