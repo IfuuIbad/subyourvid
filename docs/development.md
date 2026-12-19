@@ -51,12 +51,13 @@ back to CPU from the transcribe dialog's "Lanjutan" (advanced) section at any ti
 whisper-cli's `-ng` flag. See [docs/qa/gpu-benchmark.md](qa/gpu-benchmark.md) for measured
 CPU-vs-GPU numbers.
 
-The Vulkan-enabled build statically links `vulkan-1.dll`, which ships with the GPU driver, not with
-whisper.cpp — on a machine with no Vulkan-capable driver at all, launching it would otherwise be a
-hard process-start failure rather than a graceful CPU fallback. `services::whisper` checks for that
-DLL before ever requesting the GPU device (`effective_device` in `src/services/whisper.rs`) and
-forces CPU instead, surfacing a notice (`gpuFallback` on the transcription status, i18n in
-`transcribe.device.gpuFallbackNotice`) rather than crashing.
+The Vulkan-enabled build statically links `vulkan-1.dll`, which normally ships with the GPU driver,
+not with whisper.cpp — on a machine with no Vulkan-capable driver at all, launching it would
+otherwise be a hard process-start failure rather than a graceful CPU fallback. `services::whisper`
+checks for that DLL (system-wide, or bundled next to `whisper-cli.exe` — see `VULKAN_LOADER_DLL` in
+`scripts/make-portable.mjs`) before ever requesting the GPU device (`effective_device` in
+`src/services/whisper.rs`) and forces CPU instead, surfacing a notice (`gpuFallback` on the
+transcription status, i18n in `transcribe.device.gpuFallbackNotice`) rather than crashing.
 
 ## Quickstart (Docker — one command)
 
