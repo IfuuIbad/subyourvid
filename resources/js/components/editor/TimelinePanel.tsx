@@ -12,6 +12,7 @@ import type { Speaker } from '../../../../lib/subtitle';
 import type { Edge, Segment } from '../../../../lib/timeline';
 import type { Cue, Selection } from '../../types/editor';
 import { ContextMenu } from './CueContextMenu';
+import { TimelineModeToggle, type TimelineMode } from './TimelineModeToggle';
 
 interface Props {
     segments: Segment[];
@@ -21,6 +22,8 @@ interface Props {
     durationFrames: number;
     currentTime: number;
     selection: Selection;
+    mode: TimelineMode;
+    onModeChange: (mode: TimelineMode) => void;
     /** Pixels per second; 0 means "fit to width" on mount. */
     zoom: number;
     onZoom: (zoom: number) => void;
@@ -50,11 +53,11 @@ interface Props {
     style?: CSSProperties;
 }
 
-const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; // candidate seconds between ruler labels
-const SNAP_PX = 8; // snapping radius in pixels
-const MIN_ZOOM = 2;
-const MAX_ZOOM = 400;
-const ZOOM_STEP = 1.5;
+export const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; // candidate seconds between ruler labels
+export const SNAP_PX = 8; // snapping radius in pixels
+export const MIN_ZOOM = 2;
+export const MAX_ZOOM = 400;
+export const ZOOM_STEP = 1.5;
 
 type DragState =
     | { mode: 'seek' }
@@ -109,6 +112,8 @@ export function TimelinePanel(props: Props) {
         durationFrames,
         currentTime,
         selection,
+        mode,
+        onModeChange,
         zoom,
         onZoom,
         tool,
@@ -483,7 +488,10 @@ export function TimelinePanel(props: Props) {
         >
             <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('timeline.title')}</h2>
-                <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
+                <div className="flex items-center gap-3">
+                    <TimelineModeToggle mode={mode} onChange={onModeChange} />
+                    <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
+                </div>
             </header>
 
             <div className="flex min-h-0 flex-1 overflow-hidden">

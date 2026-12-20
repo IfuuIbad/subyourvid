@@ -3,7 +3,16 @@ import os
 from PIL import Image, ImageChops
 
 base = os.path.dirname(os.path.abspath(__file__))
-pairs = ["dashboard_dark", "dashboard_light", "editor_dark", "editor_light", "export_dark", "export_light"]
+pairs = [
+    "dashboard_dark",
+    "dashboard_light",
+    "editor_dark",
+    "editor_light",
+    "editor_lanes_dark",
+    "editor_lanes_light",
+    "export_dark",
+    "export_light",
+]
 
 # Rectangles (x0, y0, x1, y1) in the shared 1440x900 crop that hold per-run
 # CONTENT (project names/thumbnails/cue text/timeline/preset-panel state) that
@@ -48,6 +57,8 @@ MASKS = {
     "dashboard_light": DASHBOARD_MASK,
     "editor_dark": EDITOR_MASK,
     "editor_light": EDITOR_MASK,
+    "editor_lanes_dark": EDITOR_MASK,
+    "editor_lanes_light": EDITOR_MASK,
     "export_dark": EXPORT_MASK,
     "export_light": EXPORT_MASK,
 }
@@ -57,6 +68,10 @@ MASKS = {
 # itself got closer to (or further from) the artifact, independent of the
 # STYLING-ONLY score above (which still excludes live field values).
 PANEL_BOX = (1133, 0, 1440, 900)
+# Mode B (lanes) timeline strip only, for the editor_lanes_* pairs — below the
+# preview (previewHeight default 320px + the 4px ResizeHandle, starting at the
+# editor content area's y=140 top per EDITOR_MASK) to the bottom of the viewport.
+TIMELINE_BOX = (263, 464, 1133, 900)
 
 
 def in_mask(x, y, rects):
@@ -112,7 +127,16 @@ for name in pairs:
         f"|| STYLING-ONLY ({masked_pct:.0f}% masked as content) beda jelas(>24): {bad_scored/n_scored*100:.2f}% | "
         f"beda halus(>8): {mild_scored/n_scored*100:.2f}% | mean: {sum_scored/(n_scored*3):.2f}/255"
     )
-    if name.startswith("editor_"):
+    if name.startswith("editor_lanes"):
+        tw, th = TIMELINE_BOX[2] - TIMELINE_BOX[0], TIMELINE_BOX[3] - TIMELINE_BOX[1]
+        At = A2.crop(TIMELINE_BOX)
+        Bt = B2.crop(TIMELINE_BOX)
+        n3, bad3, mild3, sum3, *_ = score(At, Bt, tw, th, [])
+        print(
+            f"  timeline region only ({tw}x{th}, unmasked): beda jelas(>24): {bad3/n3*100:.2f}% | "
+            f"beda halus(>8): {mild3/n3*100:.2f}% | mean: {sum3/(n3*3):.2f}/255"
+        )
+    elif name.startswith("editor_"):
         pw, ph = PANEL_BOX[2] - PANEL_BOX[0], PANEL_BOX[3] - PANEL_BOX[1]
         Ap = A2.crop(PANEL_BOX)
         Bp = B2.crop(PANEL_BOX)

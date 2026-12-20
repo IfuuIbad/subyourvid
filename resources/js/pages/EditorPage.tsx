@@ -13,7 +13,9 @@ import { PreviewPanel, type PlayerHandle } from '../components/editor/PreviewPan
 import { PropertiesPanel } from '../components/editor/PropertiesPanel';
 import { SaveStatus } from '../components/editor/SaveStatus';
 import { SpeakersDialog } from '../components/editor/SpeakersDialog';
+import { TimelineLanes } from '../components/editor/TimelineLanes';
 import { TimelinePanel } from '../components/editor/TimelinePanel';
+import type { TimelineMode } from '../components/editor/TimelineModeToggle';
 import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
 import { TourOverlay } from '../components/TourOverlay';
@@ -93,6 +95,7 @@ function EditorShell({ project }: { project: Project }) {
     const [showSpeakers, setShowSpeakers] = useState(false);
     const [flash, setFlash] = useState<string | null>(null);
     const [zoom, setZoom] = useState(0); // 0 = fit timeline to width on mount
+    const [timelineMode, setTimelineMode] = useState<TimelineMode>('rows');
     const [tool, setTool] = useState<Tool>('select');
     const [snap, setSnap] = useState(true);
     const [frameGrid, setFrameGrid] = useState(false);
@@ -1103,35 +1106,72 @@ function EditorShell({ project }: { project: Project }) {
                                 }))
                             }
                         />
-                        <TimelinePanel
-                            segments={doc.timeline.segments}
-                            cues={displayCues}
-                            speakers={doc.speakers ?? []}
-                            fps={fps}
-                            durationFrames={totalFrames(doc.timeline)}
-                            currentTime={currentTime}
-                            selection={selection}
-                            zoom={zoom}
-                            onZoom={setZoom}
-                            tool={tool}
-                            snap={snap}
-                            onSnap={setSnap}
-                            frameGrid={frameGrid}
-                            onFrameGrid={setFrameGrid}
-                            onSelect={setSelection}
-                            onSeek={handleSeek}
-                            onTrim={handleTrim}
-                            onReorder={handleReorder}
-                            onDragEnd={handleDragEnd}
-                            onCueTimes={handleSetTiming}
-                            onCueMove={handleCueRowMove}
-                            onInsertCue={handleInsertCue}
-                            onAddCue={handleAddCue}
-                            onDuplicate={handleDuplicateCue}
-                            onDelete={handleDeleteCue}
-                            cueStyles={cueStyles}
-                            className="min-h-0 flex-1"
-                        />
+                        {timelineMode === 'lanes' ? (
+                            <TimelineLanes
+                                projectId={project.id}
+                                segments={doc.timeline.segments}
+                                cues={displayCues}
+                                speakers={doc.speakers ?? []}
+                                fps={fps}
+                                durationFrames={totalFrames(doc.timeline)}
+                                currentTime={currentTime}
+                                selection={selection}
+                                mode={timelineMode}
+                                onModeChange={setTimelineMode}
+                                zoom={zoom}
+                                onZoom={setZoom}
+                                tool={tool}
+                                snap={snap}
+                                onSnap={setSnap}
+                                frameGrid={frameGrid}
+                                onFrameGrid={setFrameGrid}
+                                onSelect={setSelection}
+                                onSeek={handleSeek}
+                                onTrim={handleTrim}
+                                onReorder={handleReorder}
+                                onDragEnd={handleDragEnd}
+                                onCueTimes={handleSetTiming}
+                                onCueMove={handleCueRowMove}
+                                onInsertCue={handleInsertCue}
+                                onAddCue={handleAddCue}
+                                onDuplicate={handleDuplicateCue}
+                                onDelete={handleDeleteCue}
+                                cueStyles={cueStyles}
+                                className="min-h-0 flex-1"
+                            />
+                        ) : (
+                            <TimelinePanel
+                                segments={doc.timeline.segments}
+                                cues={displayCues}
+                                speakers={doc.speakers ?? []}
+                                fps={fps}
+                                durationFrames={totalFrames(doc.timeline)}
+                                currentTime={currentTime}
+                                selection={selection}
+                                mode={timelineMode}
+                                onModeChange={setTimelineMode}
+                                zoom={zoom}
+                                onZoom={setZoom}
+                                tool={tool}
+                                snap={snap}
+                                onSnap={setSnap}
+                                frameGrid={frameGrid}
+                                onFrameGrid={setFrameGrid}
+                                onSelect={setSelection}
+                                onSeek={handleSeek}
+                                onTrim={handleTrim}
+                                onReorder={handleReorder}
+                                onDragEnd={handleDragEnd}
+                                onCueTimes={handleSetTiming}
+                                onCueMove={handleCueRowMove}
+                                onInsertCue={handleInsertCue}
+                                onAddCue={handleAddCue}
+                                onDuplicate={handleDuplicateCue}
+                                onDelete={handleDeleteCue}
+                                cueStyles={cueStyles}
+                                className="min-h-0 flex-1"
+                            />
+                        )}
                     </div>
 
                     <ResizeHandle

@@ -378,3 +378,73 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
   `cargo fmt --check`, `npm run check`, `npm run types:check`,
   `npx vitest run`, and `npm run test:regression` all green.
 >>>>>>> origin/main
+
+## Round 5 — `feat/timeline-lanes-v2` (2026-12-20): dual-mode timeline + video/audio lanes
+
+Added Mode B (`TimelineLanes.tsx`): the artifact's fixed Subtitle/Pembicara/Video/Audio
+4-lane layout, next to the unchanged Mode A (`TimelinePanel.tsx`, per-speaker rows), behind
+a new `TimelineModeToggle` in the timeline header. Backend additions: `project_filmstrip.rs`
+(cached, capped frame thumbnails for the Video lane) and `project_waveform.rs` (cached,
+capped min/max peaks decoded from ffmpeg's PCM stdout for the Audio lane).
+
+**No toggle, and no lanes layout, exist in the design artifact at all.** Checked directly:
+grepping the artifact's bundler parts (`parts/*.html`, the same files vendored into
+`docs/qa/design/artifact-parts/`) for `Pembicara`, `VIDEO`, `AUDIO`, `waveform`, `filmstrip`,
+or `lane` turns up nothing but the shared tokens.css comment `/* editor-specific */`
+matching "editor" case-insensitively — the artifact only ever had a tokens page and the one
+single-row Editor timeline mockup already ported for Mode A in `feat/editor-literal`. Per the
+task's own fallback instruction ("if artifact has no toggle, add a compact segmented control
+... and document in parity note"), the toggle is new: two `btnToggle`-styled buttons (same
+style already used by Snap/Frame grid), and the whole 4-lane structure is new layout work
+built strictly from the existing `--sy-*` token set — not a port of anything.
+
+**Pixel-proof, honestly reported.** `editor_lanes_dark`/`editor_lanes_light` reuse the only
+Editor artifact mockup that exists (the same single-row one `editor_dark`/`editor_light`
+diff against), captured with Mode B toggled on instead of Mode A:
+
+| Pair | FULL beda jelas | STYLING-ONLY beda jelas | timeline region only (870×436, unmasked) |
+|---|---|---|---|
+| editor_lanes_dark | 31.95% | 18.48%¹ | **32.66%** |
+| editor_lanes_light | 36.23% | 18.57%¹ | **38.93%** |
+
+¹ Identical to `editor_dark`/`editor_light`'s STYLING-ONLY number — expected, since
+`EDITOR_MASK` already excludes the whole preview+timeline content block from that score, so
+toggling the timeline's internal layout doesn't move it.
+
+**Does not hit the <5% target for the timeline region**, and it cannot by construction: the
+artifact mockup shows one timeline row with cue bars; Mode B replaces that with four stacked
+bands of different heights (Subtitle 80px, Pembicara 28px, Video 64px, Audio 48px) plus real
+filmstrip thumbnails and a real decoded waveform — content and geometry the static mockup has
+no equivalent of at all. A coordinate-aligned diff of "one row" against "four rows" is a
+structural mismatch, not a color/spacing/token regression; forcing it under 5% would mean
+masking away the entire timeline, which would prove nothing. This is the same honest-gap
+standard this table has held every other surface to (dashboard's demo-content masking,
+editor's Properties-panel interaction-model gap, export's missing-backend-controls list) —
+reported as measured, not tuned down.
+
+What *is* verifiable instead, and was checked by code review rather than pixel diff (listed
+in `docs/qa/timeline-lanes-checklist.md`): every lane uses `--sy-*`-backed Tailwind utilities
+only (`border-subtle`, `bg-surface-2`, `bg-video`, `text-ruler`, the newly-wired
+`--waveform`/`--waveform-active`), ruler ticks reuse the same `mono`/`text-[10px]` treatment
+as Mode A, and ptr/drag affordances (cursor classes, hover states, focus rings) are the exact
+classes Mode A already uses — i.e. token/style consistency with the rest of the app, which is
+the part of "fidelity" actually achievable here, not a literal mockup match.
+
+**Capture setup:** one-off dev server on `:8013` (`SERVER_PORT=8013 cargo run`), same shared
+dev sqlite DB as previous rounds' `:8010`/`:8012` one-offs, stopped again after capture;
+`:8000` (the main dev stack) and the Kanban/orchestration server were never touched.
+`scripts/fidelity-capture.mjs` gained a `waitForDialog` option (default `true`, unchanged for
+every existing pair) so the two new `editor_lanes_*` pairs can click the Lanes toggle
+(`[data-timeline-mode="lanes"]`) without the existing dialog-wait logic blocking on a dialog
+that never opens. `docs/qa/fidelity-proof/_diff.py` gained the `editor_lanes_*` pairs (reusing
+`EDITOR_MASK`) and a dedicated `TIMELINE_BOX` unmasked crop, the same pattern Round 3 used for
+`PANEL_BOX`.
+
+**Gates:** `cargo fmt`, `cargo clippy --all-targets -- -D warnings` (clean), `cargo test`
+(all passing), `npm run types:check` (clean), `npm run check` (clean, auto-fixed one
+formatting issue), `npm run test -- --run` (47 files / 451 tests, all passing — Mode A's
+`TimelinePanel.test.tsx` untouched and still green), `npm run build` (clean), `npm run
+make:portable` (rebuilt `dist/SubYourVid-win64`, needed since it predated this round's
+backend routes), `npm run test:regression` (12/12 PASS against the rebuilt packaged build).
+i18n: `timeline.mode.*`/`timeline.lane.*` added to both `en.ts` and `id.ts`, covered by
+`i18n.test.ts`'s key-parity/placeholder-parity checks.
