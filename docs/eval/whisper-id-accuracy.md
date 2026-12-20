@@ -18,9 +18,11 @@ Reproduce any row: `node scripts/eval-whisper-id/run.mjs --fixture <name> --labe
 <x> --model <m> --language id [--no-vad] [--prompt "..."] ...`, or
 `--all-fixtures` to run the same flags against every fixture (flags
 documented in `run.mjs`'s header comment). Raw results:
-`scripts/eval-whisper-id/results.jsonl`. As of Phase 3 there are four
+`scripts/eval-whisper-id/results.jsonl`. As of Phase 5 there are eight
 fixtures: `alpi-clip` (adversarial), `alpi-loud-bgm` / `alpi-distorted`
-(synthesized-intense), `vtuber-calm-control` (calm control, see Phase 3b).
+(synthesized-intense), `vtuber-calm-control` (calm control, see Phase 3b),
+`flow-overlap-rage` / `flow-fast-speech` / `flow-codeswitch` /
+`flow-narrator-loud-bgm` (real Google-Flow-delivered clips, see Phase 5).
 
 ## Phase 1 — baseline (shipped flags: small model, VAD on, language forced id)
 
@@ -421,3 +423,94 @@ breaks one fixture. A fine-tune worth shipping would need in-domain
 working Common Voice id pipeline — none of which fit in this phase's
 budget. Full reasoning and a "if this is picked up again" list are in
 `FINETUNE_NOTES.md`.
+
+## Phase 5 — real Google-Flow-delivered fixtures (slots b/c/e closed)
+
+Four scenario slots from `fixtures/PENDING.md` needed a real source clip
+instead of a synthesized one. The user generated and delivered four Google
+Flow videos matching the exact prompts in `scripts/eval-whisper-id/flow-prompts.md`:
+
+- `flow-overlap-rage` — slot (b), two friends rage-playing a horror co-op
+  game, overlapping/screaming dialogue.
+- `flow-fast-speech` — slot (c), a single speaker reading a script at very
+  fast pace.
+- `flow-codeswitch` — slot (e), a vlogger code-switching id/en mid-sentence.
+- `flow-narrator-loud-bgm` — bonus (d-variant), a gaming-montage narrator
+  over loud electronic music; additional to, not a replacement for, the
+  synthesized `alpi-loud-bgm` fixture.
+
+**Honest deviation check, done before building any fixture:** each clip's
+burned-in captions were read off 2fps-extracted frames (same no-audio-listen
+method as `alpi-clip-reference.md`), not assumed from the prompt. All four
+clips' captioned dialogue matched their prompt's naskah **word-for-word**
+(Flow only re-punctuated/re-chunked the run-on prompt text into shorter
+caption lines — content identical, which the WER/CER normalizer treats as a
+no-op anyway), so every fixture's scored reference is the naskah text
+directly. The one universal, worth-flagging deviation: Flow trimmed all four
+deliveries to **15.04s**, shorter than the ~25-30s each prompt asked for.
+Fixture-specific notes are in each `flow-*-reference.md`.
+
+Each fixture was run with the harness's best config (`large-v3` + VAD +
+generic ID prompt + postprocess dict) and the shipped-default config
+(`small` + VAD + the same prompt/postprocess, since both are unconditional
+in shipped code for `language=id` regardless of model) via `--all-fixtures`:
+
+| fixture | shipped (`small`) WER / CER | best (`large-v3`) WER / CER |
+|---|---|---|
+| `flow-overlap-rage` | 37.9% / 24.6% | 37.9% / 22.8% |
+| `flow-fast-speech` | 13.6% / 5.6% | **9.1% / 4.7%** |
+| `flow-codeswitch` | 63.1% / 47.4% | **29.2% / 27.7%** |
+| `flow-narrator-loud-bgm` | 7.9% / 5.1% | **5.3% / 1.7%** |
+
+### `large-v3` wins on every new fixture, confirming Phase 2's finding generalizes
+
+Unlike the two synthesized-intense fixtures (Phase 3), none of these four
+real clips make `large-v3` collapse into hallucinated boilerplate — the
+model-size win from the original adversarial clip holds on naturally
+delivered conversational audio too, not just on `alpi-clip` specifically.
+
+### Multi-talker overlap is a structural wall, not a threshold/prompt problem
+
+`flow-overlap-rage` is the one fixture where `large-v3` does **not** clearly
+beat `small` (WER identical at 37.9%, CER only marginally better). Both
+models transcribe the two simultaneous speakers as a single serial stream in
+roughly the right order (whisper.cpp has no diarization or multi-speaker
+channel separation), so overlap recovers nothing from model size, VAD
+tuning, or the prompt — it would need actual diarization or a
+multi-channel/multi-mic input to fix, out of scope for this harness's
+single-mono-stream pipeline. Flagged as a follow-up, not attempted here.
+
+### Code-switch: `large-v3` drops the clip's final clause entirely
+
+On `flow-codeswitch`, the `large-v3` transcript ends at `"...dan harganya
+juga"` — the reference's closing `"affordable sih menurut gue"` is missing
+outright, not mistranscribed. The `small`-model run instead hallucinates a
+generic `"bagus"` in that slot rather than dropping it. Both are wrong, but
+in different failure modes (truncation vs. hallucinated filler) — worth a
+closer look (likely the VAD segmenter cutting the last ~2.5s as
+non-speech) if this fixture gets revisited, not root-caused here.
+
+### Natural "hard" scenarios score far better than synthesized-intense ones
+
+`flow-fast-speech` and `flow-narrator-loud-bgm` both land under 10% WER on
+the best config — much closer to the calm-control fixture than to the
+synthesized `alpi-distorted`/`alpi-loud-bgm` fixtures (which still sit at
+100% WER on the same config, see Phase 3). Fast pacing and a real loud-music
+bed under real speech are, on this evidence, meaningfully easier for
+whisper.cpp than the synthetic noise/clipping stacked onto `alpi-clip`'s
+audio — the synthesized fixtures may be harsher than realistic audio the app
+actually needs to handle, or real loud-BGM narration (compressed/mastered
+together at generation time) is simply more decodable than an
+after-the-fact noise bed mixed over clean speech. Not disentangled further
+here.
+
+## Open follow-ups (Phase 5 additions)
+
+6. Multi-talker overlap (`flow-overlap-rage`) is not solved by any lever in
+   this harness — whisper.cpp has no diarization, so two simultaneous
+   speakers always collapse to one serial guess. Would need a different
+   pipeline (diarization pass, or multi-channel input) to improve, not a
+   flag/config change.
+7. `large-v3` drops the final clause of `flow-codeswitch` outright (see
+   above) — not root-caused; worth checking whether VAD is misjudging the
+   clip's tail as non-speech.
