@@ -205,11 +205,9 @@ export const en = {
     'status.exported': 'exported',
 
     // Theme
-    'theme.label': 'Theme',
-    'theme.system': 'System',
     'theme.light': 'Light',
     'theme.dark': 'Dark',
-    'theme.tooltip': 'Theme: {mode} (click to change)',
+    'theme.switchTo': 'Switch to {mode}',
 
     // Language switcher
     'language.label': 'Language',
@@ -517,7 +515,7 @@ export const en = {
     // Shortcut descriptions
     'shortcut.help.toggle-cheatsheet': 'Show or hide this shortcut list',
     'shortcut.help.command-palette': 'Open the command palette',
-    'shortcut.theme.cycle': 'Cycle theme (system / light / dark)',
+    'shortcut.theme.toggle': 'Toggle light / dark theme',
     'shortcut.project.save': 'Save project',
     'shortcut.project.export': 'Export subtitles or video',
     'shortcut.edit.undo': 'Undo',
@@ -557,9 +555,9 @@ export const en = {
     'transcribe.language.auto': 'Auto',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'English',
-    'transcribe.model.small.hint': '~470 MB · recommended default',
+    'transcribe.model.small.hint': '~470 MB · faster, less accurate',
     'transcribe.model.base.hint': '~140 MB · quick drafts',
-    'transcribe.model.large-v3.hint': '~3 GB · best accuracy, slowest',
+    'transcribe.model.large-v3.hint': '~3 GB · recommended default, best accuracy',
     'transcribe.start': 'Start transcription',
     'transcribe.stage.queued': 'Queued…',
     'transcribe.stage.running': 'Transcribing…',

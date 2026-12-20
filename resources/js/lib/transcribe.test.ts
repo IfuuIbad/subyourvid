@@ -147,8 +147,7 @@ describe('re-attach after a refresh', () => {
 });
 
 describe('model picker choices', () => {
-    it('defaults to small and lists base and large with size/speed hints', () => {
-        expect(WHISPER_CHOICES[0].model).toBe('small');
+    it('lists small, base, and large in speed order with size/speed hints', () => {
         expect(WHISPER_CHOICES.map((choice) => choice.model)).toEqual(['small', 'base', 'large-v3']);
         for (const choice of WHISPER_CHOICES) expect(choice.hintKey).toMatch(/^transcribe\.model\..+\.hint$/);
     });

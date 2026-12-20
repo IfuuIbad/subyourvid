@@ -514,3 +514,127 @@ here.
 7. `large-v3` drops the final clause of `flow-codeswitch` outright (see
    above) — not root-caused; worth checking whether VAD is misjudging the
    clip's tail as non-speech.
+
+## Phase 6 — default model swap, hotwords, post-map expansion (card feat/accuracy-v2)
+
+Branch `feat/accuracy-v2`, branched from `feat/flow-fixtures` (not `main`)
+because the Phase 5 fixture files this phase's matrix depends on aren't
+merged yet. There are **8 fixtures today, not 9** — `alpi-clip`,
+`alpi-loud-bgm`, `alpi-distorted`, `vtuber-calm-control`, and the four
+`flow-*` clips; no ninth fixture exists in `fixtures/`.
+
+### (a) Default model `small` -> `large-v3` — SHIPPED
+
+Re-ran the full fixture set with every other shipped behavior held
+constant (VAD on, the existing `INDONESIAN_PROMPT`, the postprocess
+dictionary — all already unconditional for `language=id`), varying only
+the model, to isolate exactly this lever's effect:
+
+| fixture | before (`small`) WER / CER | after (`large-v3`) WER / CER |
+|---|---|---|
+| `alpi-clip` | 87.9% / 64.5% | **60.6% / 37.7%** |
+| `alpi-distorted` | 100.0% / 86.2% | 100.0% / 85.5% (unchanged — see note) |
+| `alpi-loud-bgm` | 100.0% / 95.7% | 100.0% / 86.2% (unchanged — see note) |
+| `flow-codeswitch` | 63.1% / 47.4% | **29.2% / 27.7%** |
+| `flow-fast-speech` | 13.6% / 5.6% | **9.1% / 4.7%** |
+| `flow-narrator-loud-bgm` | 7.9% / 5.1% | **5.3% / 1.7%** |
+| `flow-overlap-rage` | 37.9% / 24.6% | 37.9% / 22.8% (WER unchanged, CER better) |
+| `vtuber-calm-control` | 9.3% / 5.4% | **1.3% / 0.6%** |
+
+`large-v3` wins outright on 5 of 8 fixtures, ties on `flow-overlap-rage`
+(the known structural multi-talker-overlap wall, follow-up 6 above), and
+the two synthesized-intense fixtures stay at the Phase 3 hallucination
+ceiling regardless of model — VAD's noise-triggered collapse (follow-up 2)
+is the actual blocker there, not model size. Shipped: new forward
+migration `database/migrations/2026_12_20_000001_change_whisper_model_default_to_large_v3.rs`
+(`projects.whisper_model` default `small` -> `large-v3`), `TranscribeDialog`'s
+initial picker state, and the honest size note in both i18n locales,
+`README.md`, and `docs/development.md` (small: "~470MB · faster, less
+accurate"; large-v3: "~3GB · recommended default, best accuracy"). The
+`GET /api/models` lazy-download flow (`ModelsPage.tsx`) already lists every
+`WhisperModel::ALL` entry generically, so no backend change was needed to
+support downloading `large-v3` on demand.
+
+### (b) `--hotwords` bias — NOT APPLICABLE, pivoted to `--prompt` expansion, NOT SHIPPED
+
+`whisper-cli --help` on this build confirms there is no `--hotwords` flag
+at all (only `--prompt`, `--grammar`/`--grammar-rule`/`--grammar-penalty`,
+and `--suppress-regex`) — the same kind of "not a real flag on this
+whisper.cpp build" finding as Phase 2's `--compression-ratio-threshold`
+check. The only available bias mechanism is the already-shipped
+`--prompt`, so the lever became: does *expanding* `INDONESIAN_PROMPT`'s
+vocabulary (adding `lu`/`bgt`/`dong`/`sih`, `asu`/`goblok`/`tai`/`sialan`/
+`fuck`/`shit`, and the product nouns `Wawancara`, `Wawancara Ep`,
+`SubYourVid`) win over the current shipped prompt? Measured on `large-v3`
++ VAD + postprocess (every other shipped behavior unchanged), varying only
+the prompt text:
+
+| fixture | shipped prompt WER / CER | expanded prompt WER / CER |
+|---|---|---|
+| `alpi-clip` | 60.6% / 37.7% | **100.0% / 75.4%** (total collapse) |
+| `alpi-distorted` | 100.0% / 85.5% | 100.0% / 85.5% (no change) |
+| `alpi-loud-bgm` | 100.0% / 86.2% | **60.6% / 42.8%** (big win) |
+| `flow-codeswitch` | 29.2% / 27.7% | 29.2% / 28.1% (flat) |
+| `flow-fast-speech` | 9.1% / 4.7% | 9.1% / 4.7% (no change) |
+| `flow-narrator-loud-bgm` | 5.3% / 1.7% | 7.9% / 4.0% (worse) |
+| `flow-overlap-rage` | 37.9% / 22.8% | 37.9% / 23.7% (flat) |
+| `vtuber-calm-control` | 1.3% / 0.6% | 2.7% / 1.0% (worse) |
+
+The expanded prompt triggers exactly the Phase 3 outro-boilerplate
+hallucination mode on `alpi-clip` — the primary adversarial fixture
+degrades to zero usable output ("Jangan lupa untuk berlangganan, like,
+share, dan subscribe channel ini..."), the same failure shape Phase 3
+already flagged for `alpi-distorted`/`alpi-loud-bgm`. One real win
+(`alpi-loud-bgm`) does not outweigh one total collapse on the adversarial
+clip plus several flat-to-worse results elsewhere. **Not shipped** — this
+reconfirms Phase 3's "prompt lever is not a free lunch" finding rather
+than overturning it; a longer, denser prompt is a net regression here, not
+an improvement.
+
+### (c) Post-map expansion: `majis` -> `najis` — SHIPPED
+
+Inspecting the Phase 6(a) `large-v3` transcripts for new near-misses
+(the same method that found `co`->`cok`/`nasis`->`najis` in Phase 3) turned
+up one: `flow-overlap-rage`'s reference `NAJIS BANGET INI GAME!` came back
+as `"Majis banget ini game."` — an `m`/`n` mishearing of the same shape as
+the already-shipped `nasis` rule. "Majis" has no legitimate standalone
+meaning in Indonesian (same false-positive guard rationale as the existing
+rules), so it's safe to add unconditionally:
+
+| fixture | before | after |
+|---|---|---|
+| `flow-overlap-rage` | 37.9% / 22.8% | **34.5% / 22.8%** |
+
+No other fixture contains a `majis` token, so this is a clean win with no
+measured regression. Shipped in `src/services/whisper.rs::normalize_indonesian_slang`
+and the harness's `postprocess.mjs`.
+
+### (d) Fine-tune v2 — PREP ONLY, not executed
+
+Dataset pipeline and a training script are prepared outside the repo at
+`F:\ml\subyourvid-whisper-finetune\v2\` (`prepare_data_v2.py`,
+`train_v2.py`, `NOTES_V2.md`), per the card's "prep only, no training
+without a separate go" instruction. Headline finding: no open,
+correctly-licensed, loadable casual/slang Indonesian ASR dataset exists
+today (`SEACrowd/asr_indocsc` is non-commercial/no-derivatives and
+gated behind a MagicHub login besides; `maleo-ai/maleo-short` is tiny and
+built for diarization, not verified ASR transcripts) — full research notes
+in `NOTES_V2.md`. The prepared pipeline instead targets self-generated,
+in-domain clips made the same way the Phase 5 fixtures were (a naskah
+script fed to Google Flow, the naskah itself serving as verified ground
+truth), with a hard guard refusing to train on any of this card's own 8
+held-out eval fixtures. `train_v2.py` raises the base model to
+`openai/whisper-medium` per the card's "base >= medium" floor; not run, and
+flagged as likely far slower than Phase 4's 243s tiny-model run on this
+machine's CPU-only setup.
+
+### Summary of shipped changes (Phase 6)
+
+- `database/migrations/2026_12_20_000001_change_whisper_model_default_to_large_v3.rs`,
+  `resources/js/components/editor/TranscribeDialog.tsx`, both i18n
+  locales, `README.md`, `docs/development.md`: default model `small` ->
+  `large-v3` (a).
+- `src/services/whisper.rs::normalize_indonesian_slang`,
+  `scripts/eval-whisper-id/postprocess.mjs`: added `majis` -> `najis` (c).
+- Hotwords/expanded-prompt (b) and fine-tune training (d) are explicitly
+  **not** shipped — see above for why.

@@ -210,11 +210,9 @@ export const id: typeof en = {
     'status.exported': 'diekspor',
 
     // Theme
-    'theme.label': 'Tema',
-    'theme.system': 'Sistem',
     'theme.light': 'Terang',
     'theme.dark': 'Gelap',
-    'theme.tooltip': 'Tema: {mode} (klik untuk ganti)',
+    'theme.switchTo': 'Ganti ke mode {mode}',
 
     // Language switcher
     'language.label': 'Bahasa',
@@ -522,7 +520,7 @@ export const id: typeof en = {
     // Shortcut descriptions
     'shortcut.help.toggle-cheatsheet': 'Tampilkan atau sembunyikan daftar pintasan ini',
     'shortcut.help.command-palette': 'Buka palet perintah',
-    'shortcut.theme.cycle': 'Ganti tema (sistem / terang / gelap)',
+    'shortcut.theme.toggle': 'Ganti tema terang / gelap',
     'shortcut.project.save': 'Simpan proyek',
     'shortcut.project.export': 'Ekspor takarir atau video',
     'shortcut.edit.undo': 'Urungkan',
@@ -562,9 +560,9 @@ export const id: typeof en = {
     'transcribe.language.auto': 'Otomatis',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'Inggris',
-    'transcribe.model.small.hint': '~470 MB · default yang disarankan',
+    'transcribe.model.small.hint': '~470 MB · lebih cepat, akurasi lebih rendah',
     'transcribe.model.base.hint': '~140 MB · draf cepat',
-    'transcribe.model.large-v3.hint': '~3 GB · akurasi terbaik, paling lambat',
+    'transcribe.model.large-v3.hint': '~3 GB · default yang disarankan, akurasi terbaik',
     'transcribe.start': 'Mulai transkripsi',
     'transcribe.stage.queued': 'Dalam antrean…',
     'transcribe.stage.running': 'Mentranskripsi…',
