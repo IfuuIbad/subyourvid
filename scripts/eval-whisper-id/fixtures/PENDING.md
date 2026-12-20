@@ -13,13 +13,26 @@ hand-read `## Scored reference` block + `Source:` line), then run
 `node scripts/eval-whisper-id/run.mjs --all-fixtures --label <x> --model <m> --language id`
 to pick it up automatically.
 
-| slot | scenario | needs |
-|---|---|---|
-| (b) multi-talker overlap | overlapping/screaming multiple talkers (gaming rage) | real clip with 2+ people talking/yelling over each other |
-| (c) fast speech | very fast speech | real clip of rapid Indonesian speech |
-| (e) code-switch storm | heavy code-switch storm (id/en mixed mid-sentence, not just isolated English words) | real clip, more aggressive code-switching than `alpi-clip` already has |
+All four scenario slots from this card are now done:
 
-(f) calm control is done: `vtuber-calm-control-reference.md`, from a
-user-supplied clip. Reference is model-generated (no caption track, no
-audio-listen capability), cross-checked, not hand-verified — see that
-file's confidence note.
+- (b) multi-talker overlap: `flow-overlap-rage-reference.md`, from a
+  user-supplied Google Flow clip. Reference hand-read off the clip's
+  burned-in captions (2fps-extracted frames), same method as
+  `alpi-clip-reference.md` — not a model guess.
+- (c) fast speech: `flow-fast-speech-reference.md`, same method, same
+  caption-track confidence tier.
+- (e) code-switch storm: `flow-codeswitch-reference.md`, same method, same
+  caption-track confidence tier.
+- (f) calm control: `vtuber-calm-control-reference.md`, from a user-supplied
+  clip. Reference is model-generated (no caption track, no audio-listen
+  capability), cross-checked, not hand-verified — see that file's confidence
+  note.
+
+Bonus, not a PENDING slot: `flow-narrator-loud-bgm-reference.md` (d-variant,
+real loud-BGM-over-voice clip), additional to the synthesized `alpi-loud-bgm`
+fixture from Phase 3.
+
+Batch2 prompts ((g)-(o) in `scripts/eval-whisper-id/flow-prompts.md`) are
+queued for the user's next Flow generation round; (o) was declined (Flow
+content-blocked the profanity prompt) — profanity coverage stays on
+`alpi-clip` and the accuracy-v2 hotwords card.
