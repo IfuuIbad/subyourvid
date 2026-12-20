@@ -1067,6 +1067,28 @@ new `--sy-*` token was added:
   visible with the extra control rows. Documented as an open gap in
   `docs/qa/fidelity-proof/parity-table.md`.
 
+### Timeline — dual mode + lanes (2026-12-20)
+
+`TimelinePanel.tsx` (Mode A, per-speaker rows) is unchanged behavior; `TimelineLanes.tsx`
+(Mode B) adds the artifact's fixed 4-lane layout (Subtitle / Pembicara / Video / Audio).
+Both share a toolbar `TimelineModeToggle` — the design artifact has **no Editor-lanes
+mockup section at all** (confirmed: no `Pembicara`/`VIDEO`/`AUDIO` lane strings anywhere in
+the artifact's bundler parts, only the tokens page was ever generated), so this toggle and
+the whole Mode B layout are new, built from existing tokens/utilities only:
+
+- Segmented toggle buttons reuse `lib/buttons.ts`'s `btnToggle` (same style already used by
+  Snap/Frame grid) — no new button variant.
+- Audio lane waveform uses the already-declared-but-previously-unwired `--sy-waveform` /
+  `--sy-waveform-active` tokens (now aliased to `--waveform`/`--waveform-active` and
+  `--color-waveform`/`--color-waveform-active` in `resources/css/app.css`, same pattern as
+  every other token).
+- Video lane filmstrip tiles use `bg-surface-2` (placeholder while loading) and `bg-video`
+  (lane background) — no new color.
+- Ruler ticks (`mono-2xs`/`text-ruler`), spacing, radius and motion are unchanged from Mode A.
+
+See `docs/qa/fidelity-proof/parity-table.md` for the pixel-proof numbers and the honest-gap
+note (no lanes-specific artifact exists to diff against structurally).
+
 ## Aturan do/don't (ringkas)
 
 - **DO** pakai `var(--sy-*)` untuk semua nilai visual.

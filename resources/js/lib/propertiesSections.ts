@@ -1,18 +1,9 @@
 // Properties panel collapse state persistence (per user, per browser).
 
-export type SectionId =
-    | 'cueProps'
-    | 'segment'
-    | 'style'
-    | 'templates'
-    | 'colors'
-    | 'align'
-    | 'position'
-    | 'transitions'
-    | 'effects';
+export type SectionId = 'more' | 'transitions' | 'effects';
 
 export const SECTIONS_KEY = 'subyourvid.propertiesSections';
-const defaultOpen: SectionId[] = ['cueProps', 'style'];
+const defaultOpen: SectionId[] = [];
 
 interface StorageLike {
     getItem(key: string): string | null;
@@ -23,7 +14,7 @@ function defaultStorage(): StorageLike | null {
     return typeof window === 'undefined' ? null : window.localStorage;
 }
 
-/** Open sections for this browser, or the stamped default (Cue Props + Style) on first load. */
+/** Open sections for this browser, or all-closed (matching the artifact's default state) on first load. */
 export function readOpenSections(storage: StorageLike | null = defaultStorage()): Set<SectionId> {
     try {
         const raw = storage?.getItem(SECTIONS_KEY);

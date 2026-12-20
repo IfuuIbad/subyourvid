@@ -34,9 +34,9 @@ Models are **not** bundled with the app or the image — you download one once (
 | --- | --- | --- | --- |
 | `tiny` | ~75 MB | ~1 GB | Fastest, least accurate |
 | `base` | ~140 MB | ~1 GB | Quick drafts |
-| `small` | ~470 MB | ~2 GB | **Recommended default** |
+| `small` | ~470 MB | ~2 GB | Faster, less accurate |
 | `medium` | ~1.5 GB | ~5 GB | More accurate, slower |
-| `large-v3` | ~3 GB | ~8 GB | Best accuracy |
+| `large-v3` | ~3 GB | ~8 GB | **Recommended default** — best accuracy, see `docs/eval/whisper-id-accuracy.md` |
 
 Numbers are rough and depend on audio length and CPU/GPU. RAM is on top of the base requirements above.
 

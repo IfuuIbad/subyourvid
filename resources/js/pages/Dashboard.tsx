@@ -5,7 +5,7 @@ import { DashboardShell } from '../components/dashboard/DashboardShell';
 import { TourOverlay } from '../components/TourOverlay';
 import { WelcomeSplash } from '../components/WelcomeSplash';
 import { intlLocale, useT, type MessageKey } from '../i18n';
-import { btnBase, btnDanger, btnGhost, btnSecondary } from '../lib/buttons';
+import { btnDangerSolid, btnGhost, btnSecondary } from '../lib/buttons';
 import { defaultLayoutsFor } from '../lib/export';
 import { failureKey } from '../lib/errors';
 import { formatDate, formatNumber, formatTimeShort } from '../lib/format';
@@ -23,7 +23,7 @@ type StatusFilter = ProjectStatus | 'all';
 
 const STATUS_ORDER: ProjectStatus[] = ['draft', 'transcribing', 'ready', 'exported', 'failed'];
 const STATUS_BADGE_STYLE: Record<ProjectStatus, string> = {
-    draft: 'bg-surface-2 text-muted',
+    draft: 'bg-surface-3 text-secondary',
     transcribing: 'bg-accent-subtle text-accent-text',
     ready: 'bg-surface-3 text-ink',
     exported: 'bg-success-subtle text-success',
@@ -217,7 +217,7 @@ function SortMenu({ sort, onChange }: { sort: SortKey; onChange: (sort: SortKey)
                 type="button"
                 aria-haspopup="listbox"
                 onClick={() => setOpen((current) => !current)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2 text-xs"
+                className="inline-flex h-7 items-center gap-1.5 rounded-sm border border-line bg-surface-2 pr-1.5 pl-2 text-sm"
             >
                 <span className="text-muted">{t('dashboard.sort.label')}</span>
                 {label}
@@ -237,7 +237,7 @@ function SortMenu({ sort, onChange }: { sort: SortKey; onChange: (sort: SortKey)
                                 onChange(option);
                                 setOpen(false);
                             }}
-                            className="block w-full rounded-sm px-2 py-1 text-left text-xs hover:bg-surface"
+                            className="block w-full rounded-sm px-2 py-1 text-left text-sm hover:bg-surface-3"
                         >
                             {option === 'recent' ? t('dashboard.sort.recent') : t('dashboard.sort.name')}
                         </button>
@@ -300,7 +300,7 @@ export function StatusBadge({ status }: { status: ProjectStatus }) {
     const t = useT();
     return (
         <span
-            className={`inline-flex shrink-0 items-center rounded-xs px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${STATUS_BADGE_STYLE[status]}`}
+            className={`inline-flex h-5 shrink-0 items-center rounded-xs px-1.5 text-xs font-medium ${STATUS_BADGE_STYLE[status]}`}
         >
             {t(`dashboard.status.${status}`)}
         </span>
@@ -328,7 +328,7 @@ function StatusFilterTabs({
                     role="tab"
                     aria-selected={value === option}
                     onClick={() => onChange(option)}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 text-xs ${
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 text-sm ${
                         value === option
                             ? 'border-accent-border bg-accent-subtle text-accent-text'
                             : 'border-line text-secondary hover:border-strong'
@@ -378,7 +378,7 @@ function SelectionBar({
                 type="button"
                 disabled={selectedCount === 0 || busy !== null}
                 onClick={onDelete}
-                className={btnDanger}
+                className={btnDangerSolid}
             >
                 {busy === 'deleting' ? t('dashboard.select.deleting') : t('dashboard.select.delete')}
             </button>
@@ -450,7 +450,7 @@ function ProjectCardMenu({
                             setOpen(false);
                             onDuplicate();
                         }}
-                        className="block w-full rounded-sm px-2 py-1 text-left text-xs text-ink hover:bg-surface"
+                        className="block w-full rounded-sm px-2 py-1 text-left text-sm text-ink hover:bg-surface-3"
                     >
                         {duplicating ? t('dashboard.duplicate.busy') : t('dashboard.duplicate.action')}
                     </button>
@@ -463,7 +463,7 @@ function ProjectCardMenu({
                             setOpen(false);
                             onDelete();
                         }}
-                        className="block w-full rounded-sm px-2 py-1 text-left text-xs text-danger hover:bg-danger/10"
+                        className="block w-full rounded-sm px-2 py-1 text-left text-sm text-danger hover:bg-surface-3"
                     >
                         {t('dashboard.card.delete')}
                     </button>
@@ -883,7 +883,7 @@ export default function Dashboard() {
             {confirmBulkDelete && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
                     <div className="w-full max-w-sm space-y-3 rounded-md border border-danger/40 bg-panel p-4 shadow-e2">
-                        <h2 className="text-sm font-semibold text-ink">
+                        <h2 className="text-md font-semibold text-ink">
                             {t('dashboard.select.confirmTitle', { count: selectedIds.size })}
                         </h2>
                         <p className="text-xs text-muted">{t('dashboard.select.confirmBody')}</p>
@@ -891,11 +891,7 @@ export default function Dashboard() {
                             <button type="button" onClick={() => setConfirmBulkDelete(false)} className={btnSecondary}>
                                 {t('dashboard.select.confirmCancel')}
                             </button>
-                            <button
-                                type="button"
-                                onClick={bulkDelete}
-                                className={`${btnBase} border border-danger/60 bg-danger/10 px-3 py-1.5 text-danger hover:bg-danger/20`}
-                            >
+                            <button type="button" onClick={bulkDelete} className={btnDangerSolid}>
                                 {t('dashboard.select.confirmDelete')}
                             </button>
                         </div>
@@ -906,7 +902,7 @@ export default function Dashboard() {
             {confirmDeleteProject && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
                     <div className="w-full max-w-sm space-y-3 rounded-md border border-danger/40 bg-panel p-4 shadow-e2">
-                        <h2 className="text-sm font-semibold text-ink">
+                        <h2 className="text-md font-semibold text-ink">
                             {t('dashboard.card.confirmTitle', { name: confirmDeleteProject.name })}
                         </h2>
                         <p className="text-xs text-muted">{t('dashboard.card.confirmBody')}</p>
@@ -922,7 +918,7 @@ export default function Dashboard() {
                                 type="button"
                                 disabled={deletingId === confirmDeleteProject.id}
                                 onClick={() => void deleteOne(confirmDeleteProject)}
-                                className={`${btnBase} border border-danger/60 bg-danger/10 px-3 py-1.5 text-danger hover:bg-danger/20`}
+                                className={btnDangerSolid}
                             >
                                 {t('dashboard.card.confirmDelete')}
                             </button>

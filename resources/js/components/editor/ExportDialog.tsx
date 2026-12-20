@@ -110,7 +110,7 @@ export function JobList({ jobs, onRetry, onOpenFolder, openFolderFallback }: Job
                                 aria-valuemin={0}
                                 aria-valuemax={100}
                                 aria-label={t(kindLabelKey(job.kind))}
-                                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                                className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-4"
                             >
                                 <div className="h-full bg-accent" style={{ width: `${job.progress}%` }} />
                             </div>
@@ -344,7 +344,7 @@ export function ExportDialog({
                 className="flex max-h-full w-full max-w-[40rem] flex-col overflow-hidden rounded-md border border-line bg-panel text-ink shadow-e2"
             >
                 <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold">{t('export.title')}</h2>
+                    <h2 className="text-md font-semibold">{t('export.title')}</h2>
                     {projectName && (
                         <p className="mt-0.5 truncate text-xs text-muted">
                             {t('export.meta', {

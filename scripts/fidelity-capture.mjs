@@ -12,6 +12,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url)) + '/..';
 const OUT = path.join(ROOT, 'docs/qa/fidelity-proof');
 const ARTIFACT_DIR = path.join(ROOT, 'docs/design/artifact');
 const APP_BASE = process.env.FIDELITY_APP_BASE ?? 'http://localhost:8000';
+// Override which project the editor/export pairs point at (default: 27, the
+// shared dev-DB project earlier rounds seeded). A throwaway capture server
+// (scripts/fidelity-round.mjs) has its own fresh DB with a different id.
+const PROJECT_ID = process.env.FIDELITY_PROJECT ?? '27';
 const VIEWPORT = { width: 1440, height: 900 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -25,7 +29,13 @@ async function screenshotArtifact(browser, file, outPath, { fullPage = true } = 
     await page.close();
 }
 
-async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click, selectCue, clickTab } = {}) {
+async function screenshotApp(
+    browser,
+    url,
+    theme,
+    outPath,
+    { fullPage = true, click, waitForDialog = true, selectCue, clickTab } = {},
+) {
     const page = await browser.newPage({ viewport: VIEWPORT });
     await page.addInitScript((t) => {
         window.localStorage.setItem('subyourvid.locale', 'id');
@@ -42,7 +52,7 @@ async function screenshotApp(browser, url, theme, outPath, { fullPage = true, cl
     }
     if (click) {
         await page.click(click);
-        await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
+        if (waitForDialog) await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
         await page.waitForTimeout(300);
     }
     if (clickTab) {
@@ -99,7 +109,7 @@ async function main() {
         {
             name: 'export_dark',
             artifact: '8468db6c-c053-4d64-9461-b52fd710eb9e.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'dark',
             fullPage: false,
             selectCue: true,
@@ -109,7 +119,7 @@ async function main() {
         {
             name: 'export_light',
             artifact: '5f1e7960-2ec1-4d1a-89a2-466cd4860f0a.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'light',
             fullPage: false,
             selectCue: true,
@@ -119,7 +129,7 @@ async function main() {
         {
             name: 'editor_dark',
             artifact: '62683541-b3bc-4c2e-8074-99d491f3d828.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'dark',
             fullPage: false,
             selectCue: true,
@@ -127,10 +137,34 @@ async function main() {
         {
             name: 'editor_light',
             artifact: '285741f8-c342-4856-8f55-fd4213ab2ae0.html',
+            appUrl: `/editor?project=${PROJECT_ID}`,
+            theme: 'light',
+            fullPage: false,
+            selectCue: true,
+        },
+        // Mode B (lanes) has no dedicated artifact mockup — the design artifact has no
+        // Editor-lanes section at all (docs/qa/fidelity-proof/parity-table.md). Reusing
+        // the same Editor artifact as editor_dark/editor_light is an honest styling-
+        // consistency check (same --sy- tokens, same chrome), not a literal layout match.
+        {
+            name: 'editor_lanes_dark',
+            artifact: '62683541-b3bc-4c2e-8074-99d491f3d828.html',
+            appUrl: '/editor?project=27',
+            theme: 'dark',
+            fullPage: false,
+            selectCue: true,
+            click: '[data-timeline-mode="lanes"]',
+            waitForDialog: false,
+        },
+        {
+            name: 'editor_lanes_light',
+            artifact: '285741f8-c342-4856-8f55-fd4213ab2ae0.html',
             appUrl: '/editor?project=27',
             theme: 'light',
             fullPage: false,
             selectCue: true,
+            click: '[data-timeline-mode="lanes"]',
+            waitForDialog: false,
         },
     ];
 
@@ -146,6 +180,7 @@ async function main() {
         await screenshotApp(browser, pair.appUrl, pair.theme, appPng, {
             fullPage,
             click: pair.click,
+            waitForDialog: pair.waitForDialog ?? true,
             selectCue: pair.selectCue,
             clickTab: pair.clickTab,
         });
