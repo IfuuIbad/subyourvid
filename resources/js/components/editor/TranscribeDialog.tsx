@@ -71,7 +71,7 @@ interface TranscribeDialogProps {
 
 export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, diarizeStatus }: TranscribeDialogProps) {
     const t = useT();
-    const [model, setModel] = useState<WhisperChoice>('small');
+    const [model, setModel] = useState<WhisperChoice>('large-v3');
     const [language, setLanguage] = useState<LanguageChoice>('auto');
     const [noise, setNoise] = useState<NoiseSettings>(defaultNoise);
     const [device, setDevice] = useState<DeviceChoice>('gpu');

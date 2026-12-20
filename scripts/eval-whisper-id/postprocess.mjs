@@ -9,6 +9,7 @@
 const RULES = [
     [/\bco\b/gi, 'cok'],
     [/\bnasis\b/gi, 'najis'],
+    [/\bmajis\b/gi, 'najis'],
 ];
 
 export function normalizeSlang(text) {
