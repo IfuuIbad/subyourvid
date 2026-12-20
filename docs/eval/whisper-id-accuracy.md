@@ -727,3 +727,41 @@ audio remains the easy end of this harness's range (same pattern as
   the second and later mentions — looks like the model needs one exposure in
   context before locking onto an uncommon compound term, independent of
   model size.
+
+## Phase 8 — denoise re-tune under the shipped `large-v3` default (card feat/accuracy-max)
+
+Shipped default is `denoise: false` (Phase 2 tuned this against `small`,
+before the Phase 6 model swap). Re-ran the full fixture set with `large-v3`
++ VAD + prompt + postmap held constant, toggling only `--denoise`, to check
+whether the FFT prefilter is still the wrong default now that the base
+model changed:
+
+| fixture | denoise off (shipped) | denoise on | delta |
+|---|---|---|---|
+| `alpi-clip` | 60.6% | 57.6% | **-3.0pp** |
+| `alpi-distorted` | 100.0% | 100.0% | 0 |
+| `alpi-loud-bgm` | 100.0% | 100.0% | 0 |
+| `flow-codeswitch` | 29.2% | 29.2% | 0 |
+| `flow-fast-speech` | 9.1% | 9.1% | 0 |
+| `flow-narrator-loud-bgm` | 5.3% | 10.5% | +5.2pp |
+| `flow-overlap-rage` | 34.5% | 37.9% | +3.4pp |
+| `vtuber-calm-control` | 1.3% | 2.7% | +1.4pp |
+| `yt-campuran2` | 12.0% | 11.9% | -0.1pp |
+
+**Honest negative — default stays `denoise: false`.** Denoise only helps
+the one fixture it was originally tuned against (`alpi-clip`, synthesized
+noise), and actively hurts three real/natural-audio fixtures (worst case
+nearly doubling WER on `flow-narrator-loud-bgm`). The FFT prefilter trades
+real speech detail for noise removal, and `large-v3` already handles real
+background noise/music better without it (see Phase 5's natural-vs-
+synthesized finding). Not a regression to fix — confirms the existing
+default is still correct, not tuned for the old `small` model by accident.
+
+Post-map dictionary reviewed against this round's transcripts for new
+near-miss candidates (same word-boundary-substitution shape as the existing
+`cok`/`najis` entries): none found. The errors actually observed this
+round (`flow-codeswitch`'s dropped final clause, `single origin` -> `single
+ore`, `GadgetGaul`/`SuperVOOC` name mishears) are structural decoding
+failures or rare-proper-noun misses, not slang near-misses a fixed
+substitution table can safely correct — the keyword field shipped this
+card targets the proper-noun case directly instead.
