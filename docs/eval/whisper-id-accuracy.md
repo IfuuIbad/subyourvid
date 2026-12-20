@@ -18,11 +18,12 @@ Reproduce any row: `node scripts/eval-whisper-id/run.mjs --fixture <name> --labe
 <x> --model <m> --language id [--no-vad] [--prompt "..."] ...`, or
 `--all-fixtures` to run the same flags against every fixture (flags
 documented in `run.mjs`'s header comment). Raw results:
-`scripts/eval-whisper-id/results.jsonl`. As of Phase 5 there are eight
+`scripts/eval-whisper-id/results.jsonl`. As of Phase 7 there are nine
 fixtures: `alpi-clip` (adversarial), `alpi-loud-bgm` / `alpi-distorted`
 (synthesized-intense), `vtuber-calm-control` (calm control, see Phase 3b),
 `flow-overlap-rage` / `flow-fast-speech` / `flow-codeswitch` /
-`flow-narrator-loud-bgm` (real Google-Flow-delivered clips, see Phase 5).
+`flow-narrator-loud-bgm` (real Google-Flow-delivered clips, see Phase 5),
+`yt-campuran2` (real long-form YouTube review, see Phase 7).
 
 ## Phase 1 — baseline (shipped flags: small model, VAD on, language forced id)
 
@@ -638,3 +639,66 @@ machine's CPU-only setup.
   `scripts/eval-whisper-id/postprocess.mjs`: added `majis` -> `najis` (c).
 - Hotwords/expanded-prompt (b) and fine-tune training (d) are explicitly
   **not** shipped — see above for why.
+
+## Phase 7 — YouTube code-switch real clip (GadgetGaul)
+
+New fixture `yt-campuran2`, a full ~10-minute real YouTube tech review
+(GadgetGaul, "Oppo R17 Pro hands-on") instead of a short clip, to see how the
+harness's levers hold up on long-form audio rather than 15-40s samples.
+Reference, confidence tier, and spot-checked CC quirks are documented in
+`scripts/eval-whisper-id/fixtures/yt-campuran2-reference.md`; summary:
+
+- **Reference source: YouTube manual/community closed captions** (`Kind:
+  captions`, not `asr`), fetched successfully for this clip — higher
+  confidence than a hand-read-off-frames or model-only reference, since it's
+  the creator's own published caption track. Three small CC typos spotted
+  (`in-scren`, `Bukanan`, `budjet`) and left as-is since they're the ground
+  truth as actually published, not reference errors to silently fix.
+- A different clip originally picked for this phase (`yt-campuran` /
+  `yt-campuran-video.mp4`, English-narration audio despite an Indonesian
+  title) turned out not to be code-switched Indonesian at all and was
+  replaced before any fixture was built from it; its auto-captions also
+  stayed blocked by a YouTube per-IP HTTP 429 throughout. No fixture or eval
+  run was built from it — **skipped**, not a silent gap: an EN-narration clip
+  doesn't test this harness's Indonesian code-switch levers, and building a
+  second fixture from a 429-blocked, self-referential (whisper-output-only)
+  reference would add a low-confidence data point for no clear question it
+  answers. Left undone rather than padding the fixture count.
+
+| config | WER | CER | runtime |
+|---|---|---|---|
+| shipped (`small` + VAD + prompt + postmap) | 24.0% | 11.4% | 72.6s |
+| best (`large-v3` + VAD + prompt + postmap) | **12.0%** | **6.9%** | 169.1s |
+
+`large-v3` roughly halves both error rates, consistent with every prior
+fixture in this harness (Phase 2, 5, 6) — the model-size win generalizes to
+long-form real review content, not just short adversarial/scripted clips.
+Both runs stay far below the 60-100%+ WER seen on the harness's adversarial
+and synthesized-intense fixtures: calm, single-speaker, well-recorded review
+audio remains the easy end of this harness's range (same pattern as
+`vtuber-calm-control` and the Flow fixtures).
+
+### Qualitative: English tech terms and brand names
+
+- English tech vocabulary (`smartphone`, `high-end`, `fast charging`,
+  `flagship`, `fingerprint scanner`, `hands-on`, `Smart Lens`, `Ultra Night
+  Mode`) comes through correctly and un-Indonesianized in **both** configs —
+  this clip's code-switching is lighter (occasional English nouns/phrases
+  inside Indonesian sentences) than `flow-codeswitch`'s heavier mid-sentence
+  switching, and both models handle it cleanly.
+- The brand name **`SuperVOOC` is the clearest model-size-driven win**:
+  `small` mishears it as "SuperFook" all three times it's said; `large-v3`
+  gets the first two instances exactly right (`SuperVOOC`, `SuperVOOC`) but
+  still mishears the third, later instance as "Overbook" — better, not
+  solved.
+- **`GadgetGaul` (channel name) is mishandled by both configs**, and
+  inconsistently within each run: `small` outputs "Gigit Gaul" then "Gini
+  Gawel" for the same name at two different points; `large-v3` outputs
+  "Gizit Gaul" then "Gini Gaul". Model size doesn't fix this one — a
+  five-syllable invented brand name with no common-word neighbors is a
+  harder miss for both.
+- `fingerprint scanner` is said twice early in the clip; both configs
+  transcribe the first mention as "finger-pin (scanner)" and get it right on
+  the second and later mentions — looks like the model needs one exposure in
+  context before locking onto an uncommon compound term, independent of
+  model size.
