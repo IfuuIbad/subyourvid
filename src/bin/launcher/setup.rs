@@ -221,6 +221,15 @@ fn run_setup_and_spawn(proxy: &EventLoopProxy<UserEvent>, servers: &Arc<Mutex<Se
     }
     send(proxy, UiUpdate::Step(Step::Migrate, StepStatus::Done));
 
+    // Runs before the server/queue worker spawn, while nothing else could possibly be running a
+    // job yet: any `Running`/`Queued` state here is leftover from the previous session being
+    // killed, not a race with this one. See `console::reclaim_jobs`.
+    let outcome = process::run_to_completion(&exe, &["jobs:reclaim"], &data_dir, &[], |_| {})
+        .map_err(|e| Failure::io("jobs:reclaim", e))?;
+    if !outcome.success {
+        return Err(Failure::step("jobs:reclaim", &outcome.stderr_tail));
+    }
+
     spawn_and_wait_ready(proxy, servers, &data_dir, &exe)
 }
 

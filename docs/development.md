@@ -195,3 +195,84 @@ deserialize during development — run:
 laravel queue:forget <id>       # one row
 laravel queue:flush --hours=48  # everything older than 48h
 ```
+
+## Process lifecycle (closing the app)
+
+**EN:** Closing SubYourVid (the Windows tray app's "Quit", or "Stop") always
+leaves zero child processes behind — whisper-cli, ffmpeg, and the queue
+worker all die with it, whether or not a transcribe/export was running.
+**ID:** Menutup SubYourVid (menu tray "Quit", atau "Stop") selalu
+membersihkan semua proses turunan — whisper-cli, ffmpeg, dan queue worker
+ikut mati, baik ada transkripsi/export yang sedang berjalan maupun tidak.
+
+### Who spawns what
+
+| Spawner | Child | Lifetime |
+| --- | --- | --- |
+| Launcher (`bin/launcher/setup.rs`) | server (`subyourvid.exe`), queue worker (`subyourvid.exe queue:work`) | Until the app quits |
+| Server, per request | ffmpeg (filmstrip/waveform thumbnails), device-probe whisper-cli | One HTTP request |
+| Queue worker, per job | ffmpeg (audio extract, burn export), whisper-cli (`Transcribe`, `Diarize`'s extract step), ffprobe (`has_audio`) | One job attempt |
+| Launcher setup steps | `key:generate`, `app:bootstrap`, `migrate --force`, `jobs:reclaim` | Run to completion before the server/worker even spawn — never held open |
+
+### Shutdown policy
+
+**No durable background jobs today.** Transcribe, diarize, and export all
+report live progress to the open editor tab and have no mechanism to resume
+after an app restart — making them survive a close would mean inventing
+that from scratch. So the policy is **cancel-on-close** for every job type:
+nothing is designed durable, and per the project's standing preference, no
+zombies beats job survival.
+
+| Scenario | What happens | Zero orphans because |
+| --- | --- | --- |
+| App closed, no active job | Server + queue worker killed | Nothing else to kill — no ffmpeg/whisper-cli child exists yet |
+| App closed, transcribe running | Queue worker (and its whisper-cli/ffmpeg child) killed | `ManagedProcess::kill` tree-kills the worker; next launch's `jobs:reclaim` marks the run `error` and deletes the scratch `audio.wav` |
+| App closed, export running | Queue worker (and its ffmpeg child) killed | Same tree-kill; `jobs:reclaim` marks the job `failed` and deletes the incomplete `.mp4`/`.log` (and `.ass`/`.srt` siblings) rather than leaving a broken video that looks finished |
+| App closed, diarization running | Queue worker (and its ffmpeg child) killed | Same tree-kill; `jobs:reclaim` sets the run to its own `cancelled` state (distinct from `error` — nothing went wrong, the app just closed) |
+| Queue worker idle | Killed with the server | No children to orphan |
+| Filmstrip/waveform thumbnail mid-generation | ffmpeg dies with the server (same process tree) | Self-healing: both are staleness-checked caches regenerated on the next request; a killed run just never gets to write its cache file |
+
+### How zero orphans is enforced
+
+- **Tree-kill, not single-PID kill** (`src/bin/launcher/process.rs`,
+  `ManagedProcess::kill`): Windows' `TerminateProcess` (what
+  `Child::kill()` calls) only reaches the one PID it's given — it does not
+  cascade to a process's own children, and there's no portable way for the
+  launcher to ask the server to shut its own children down first before
+  dying. `taskkill /PID <pid> /T /F` extends the kill to the whole tree, so
+  a transcribe/export job's whisper-cli/ffmpeg child dies alongside the
+  worker that spawned it.
+- **Idempotent kill**: `ManagedProcess::kill` is a no-op on a second call
+  (`killed` flag), and `setup.rs`'s `Servers` already only holds a process
+  across one `Option::take()`, so the Stop button and Quit can never
+  double-kill the same tracked process.
+- **Startup reclaim, not shutdown cleanup**: because the kill is abrupt
+  (`TerminateProcess`/`taskkill`), the worker process gets no chance to run
+  its own cleanup code before dying — so cleanup instead runs at the start
+  of the *next* launch, in `jobs:reclaim` (`src/support/job_lifecycle.rs`,
+  wired into `bin/launcher/setup.rs` right after `migrate --force` and
+  before the server/worker spawn). Anything still marked `running`/`queued`
+  at that point can only be stale: the worker that would have been running
+  it just died with the whole app, and this step runs before a new one gets
+  a chance to pick anything up.
+- **No PID-reuse risk across restarts**: no PID is ever persisted to disk —
+  each launcher run creates a fresh `ManagedProcess` with whatever PID the
+  OS hands out that time, so there's nothing stale to leak into the next
+  session.
+
+### Verifying it locally
+
+```sh
+npm run make:portable                 # build dist/SubYourVid-win64
+dist/SubYourVid-win64/subyourvid-launcher.exe   # start it, begin a transcribe or export
+tasklist | findstr /I "whisper-cli ffmpeg subyourvid"   # confirms children are running
+# now Quit from the tray icon
+tasklist | findstr /I "whisper-cli ffmpeg subyourvid"   # must print nothing
+```
+
+`cargo test --bin subyourvid-launcher` covers the tree-kill mechanism
+directly (`process::tests::kill_takes_down_a_grandchild_process_the_tracked_child_spawned`
+spawns a `cmd.exe` that spawns its own `ping.exe` child — standing in for
+the server spawning whisper-cli/ffmpeg — and asserts the grandchild is gone
+after `kill()`); `cargo test --test job_lifecycle` covers `jobs:reclaim`
+cancelling each stale job type and sweeping its temp/partial files.
