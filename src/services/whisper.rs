@@ -462,14 +462,13 @@ fn vad_model_arg(config: &Whisper) -> String {
 /// CER 47.1% -> 38.4%; see `scripts/eval-whisper-id/results.jsonl`.
 const INDONESIAN_PROMPT: &str = "Obrolan santai bahasa Indonesia gaul (gue, lo, anjing, cok, najis, bangsat, kampret), dengan campur kata bahasa Inggris.";
 
-/// Fixes whisper.cpp's two most common Indonesian profanity near-misses:
-/// "cok" misheard as "co", and "najis" misheard as "nasis". Word-boundary
+/// Fixes whisper.cpp's most common Indonesian profanity near-misses: "cok"
+/// misheard as "co", and "najis" misheard as "nasis" or "majis". Word-boundary
 /// and case-insensitive; deliberately excludes "Adik" -> "anjing" (also seen
 /// in near-miss output) because "adik" is a common real word meaning
 /// "younger sibling" and would corrupt unrelated transcriptions. Measured on
-/// `scripts/eval-whisper-id` across all three fixtures (adversarial clip,
-/// loud-BGM, distorted): a consistent few-point WER/CER win with no
-/// regressions; see docs/eval/whisper-id-accuracy.md.
+/// `scripts/eval-whisper-id` across all fixtures: a consistent few-point
+/// WER/CER win with no regressions; see docs/eval/whisper-id-accuracy.md.
 fn normalize_indonesian_slang(text: &str) -> String {
     text.split_whitespace()
         .map(|token| {
@@ -479,7 +478,7 @@ fn normalize_indonesian_slang(text: &str) -> String {
             let (core, suffix) = rest.split_at(core_len);
             match core.to_lowercase().as_str() {
                 "co" => format!("{prefix}cok{suffix}"),
-                "nasis" => format!("{prefix}najis{suffix}"),
+                "nasis" | "majis" => format!("{prefix}najis{suffix}"),
                 _ => token.to_string(),
             }
         })
@@ -959,6 +958,10 @@ mod tests {
             "itu cok si alpi, cok"
         );
         assert_eq!(normalize_indonesian_slang("Nasis banget"), "najis banget");
+        assert_eq!(
+            normalize_indonesian_slang("Majis banget ini game"),
+            "najis banget ini game"
+        );
     }
 
     #[test]

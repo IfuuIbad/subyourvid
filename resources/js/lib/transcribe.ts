@@ -6,7 +6,9 @@ import type { MessageKey } from '../i18n';
 import type { SubtitleDoc } from '../../../lib/subtitle';
 import { isBusy, stepOf, type DetectionMode, type DiarizeStatus } from '../../../lib/diarization';
 
-/** The three picker choices per the README model table; `small` is the default. */
+/** The three picker choices per the README model table; `large-v3` is the
+ * default — `small` hallucinated/censored profanity badly across every eval
+ * fixture, see docs/eval/whisper-id-accuracy.md. */
 export const WHISPER_CHOICES = [
     { model: 'small', hintKey: 'transcribe.model.small.hint' },
     { model: 'base', hintKey: 'transcribe.model.base.hint' },
