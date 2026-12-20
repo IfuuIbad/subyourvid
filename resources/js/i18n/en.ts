@@ -555,6 +555,10 @@ export const en = {
     'transcribe.language.auto': 'Auto',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'English',
+    'transcribe.keywords.label': 'Project keywords',
+    'transcribe.keywords.placeholder': 'e.g. SuperVOOC, GadgetGaul, Interview Ep.12, a person’s name',
+    'transcribe.keywords.hint':
+        "Whisper often mishears rare brand or person names (e.g. SuperVOOC comes out garbled). This list helps it recognize those rare words during automatic transcription. It helps, but doesn't guarantee 100%.",
     'transcribe.model.small.hint': '~470 MB · faster, less accurate',
     'transcribe.model.base.hint': '~140 MB · quick drafts',
     'transcribe.model.large-v3.hint': '~3 GB · recommended default, best accuracy',
