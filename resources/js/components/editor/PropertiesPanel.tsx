@@ -453,7 +453,10 @@ export function PropertiesPanel({
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
             {/* Compact scope strip: no literal artifact slot for this (every edit still needs a
                 target), kept minimal so it doesn't compete with the ported layout below. */}
-            <div className="flex items-center gap-1.5 border-b border-subtle px-2 py-1.5" data-scope-toggle>
+            <div
+                className="flex items-center gap-1.5 overflow-x-auto border-b border-subtle px-2 py-1.5"
+                data-scope-toggle
+            >
                 <button
                     type="button"
                     data-scope="cue"
@@ -493,7 +496,7 @@ export function PropertiesPanel({
                         data-scope-clear
                         disabled={isCueStyleEmpty(cueStyle)}
                         onClick={() => onCueChange({})}
-                        className="text-xs text-muted hover:text-ink disabled:opacity-40"
+                        className="shrink-0 text-xs whitespace-nowrap text-muted hover:text-ink disabled:opacity-40"
                     >
                         {t('properties.scope.clear')}
                     </button>

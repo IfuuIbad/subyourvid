@@ -39,7 +39,7 @@ export const iconBtn24 =
 
 /** Pill-shaped filter/scope chip (cue list speaker filters, Properties scope buttons). */
 export const chip = (pressed: boolean): string =>
-    `inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs font-medium transition-colors ${
+    `inline-flex h-[22px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-xs font-medium transition-colors ${
         pressed
             ? 'border-accent-border bg-accent-subtle text-ink'
             : 'border-line bg-surface-2 text-ink hover:bg-surface-3'

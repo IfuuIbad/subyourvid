@@ -378,3 +378,86 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
   `cargo fmt --check`, `npm run check`, `npm run types:check`,
   `npx vitest run`, and `npm run test:regression` all green.
 >>>>>>> origin/main
+
+## Round 7 — `feat/editor-literal`: literal-port the whole editor surface + a real pixel proof
+
+This round did two things: (1) a full literal port of the editor's topbar,
+cue list, preview/transport, properties panel, and timeline toolbar against
+the actual rendered artifact DOM (`docs/design/artifact/62683541…html` dark /
+`285741f8…html` light — these are JS-bundler exports, not static markup;
+read via a headless-Chromium DOM dump, not `grep`, since raw file text is
+just loader JS), and (2) this round's own numeric pixel proof, run against a
+throwaway packaged-build instance rather than deferred.
+
+**Throwaway capture server.** `scripts/fidelity-round.mjs` (new, committed —
+reusable QA tooling in the same spirit as `scripts/e2e/regression.mjs`, not a
+scratch file): copies `dist/SubYourVid-win64` into its own install dir, its
+own fresh data dir, boots it on **port 8013** (distinct from the dev server's
+`:8000`, `scripts/e2e/regression.mjs`'s `:8012`, and `first-run-smoke.mjs`'s
+`:8010`), seeds one project via the real upload + subtitle-PUT API (a 2-second
+silent color-bar fixture, no transcription/diarization needed — this is a
+structural/styling proof, not a feature proof, and the existing `_diff.py`
+mask already excludes cue text/timeline/field-value content), runs
+`scripts/fidelity-capture.mjs` against it, runs `_diff.py`, then kills the
+server and deletes both throwaway dirs. `:8000` and the kanban dashboard were
+never touched. `fidelity-capture.mjs` gained a `FIDELITY_PROJECT` env override
+(default `27`, unchanged for the shared dev-DB callers) since a fresh DB's
+first project isn't id 27.
+
+**What the first capture pass caught.** The very first run (against a
+rebuilt, non-stale packaged build — the prior round's "all gates green" had
+only ever run `test:regression` against a stale `dist/`, pre-dating this
+round's PropertiesPanel/CueListPanel rewrite) turned up two real bugs:
+
+1. `scripts/e2e/regression.mjs` referenced `[data-section="position"]` and a
+   button named "Add cue at playhead" — both stale after this round's literal
+   port (Posisi is no longer a collapsible `<details>`, and the add-cue
+   button's accessible name shortened to "Add cue" to match the artifact's
+   icon-only control). Fixed (`openSection(page, 'position')` calls and the
+   dead `openSection` helper removed; button name updated) — `12/12` now
+   passes against the real, current build.
+2. The screenshot itself showed a fully-expanded **"TIMING" inspector**
+   (`TimingInspector.tsx`, pre-existing, not part of this round's five
+   sections) sitting below the cue list — a real, precise frame-nudge
+   in/out editor with no artifact slot at all, one I'd missed auditing during
+   the port. Same pattern as every other no-slot feature this round: made it
+   collapsed-by-default (`<details>`, matching the `Section` idiom already
+   used elsewhere) rather than deleting it.
+
+**A real styling bug the proof surfaced.** The Properties panel's compact
+scope-strip chips ("Item ini saja" / "Pembicara ini" / "Semua subtitle")
+wrapped to two lines instead of the artifact's single-line row — `chip()` in
+`lib/buttons.ts` had no `whitespace-nowrap`. Fixed at the shared helper (not
+a one-off override), plus `shrink-0` so the chips don't get squeezed, plus
+`overflow-x-auto` on the scope-strip row and `shrink-0`/`whitespace-nowrap` on
+the trailing "Kembalikan ke tema" clear-link so it stays reachable instead of
+silently clipping once the chips stopped wrapping. Visually confirmed
+single-line, matching the artifact.
+
+**Numbers** (`python docs/qa/fidelity-proof/_diff.py`, beda jelas =
+`max(Δr,Δg,Δb) > 24`; seeded-project content differs from the artifact's own
+demo transcript, same masking rationale as every prior round):
+
+| Pair | Round 4 STYLING-ONLY | Round 7 STYLING-ONLY | Round 4 panel column | Round 7 panel column |
+|---|---|---|---|---|
+| editor_dark | 18.48% | **13.56%** | 20.01% | **17.90%** |
+| editor_light | 18.57% | **17.27%** | 18.23% | **15.79%** |
+
+Moved down, honestly not to the <5% target. The remaining gap is
+overwhelmingly the **Timeline's lane architecture** (documented in this
+round's main commit, not re-litigated here): the artifact shows 4 fixed
+lanes (Subtitle / Pembicara / Video thumbnail-strip / Audio waveform); the
+app keeps its existing per-speaker cue-row + segment-trim architecture
+instead, because literally porting the other two lanes would mean building
+real video-thumbnail generation and audio-waveform decoding — Rust-side
+features that don't exist — and would regress working drag/trim/snap
+behavior for a looks-only win. That's a feature-architecture gap, not a CSS
+gap, same category as every previous round's honestly-logged "no, not
+faking it" calls (Export's square/resolution/estimate controls in Round 2,
+the Properties panel's preset-grid-vs-direct-editing gap in Round 2/3).
+
+**Gates** (this round, against the real rebuilt packaged build): `cargo fmt
+--check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`,
+`npm run check`, `npx vitest run` (451/451), `npm run build`, `npm run
+test:regression` (12/12, after the two stale-selector fixes above) — all
+green. Committed on `feat/editor-literal` (branched from `main`), not pushed.
