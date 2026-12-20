@@ -33,6 +33,8 @@ function panelHtml(
             editingSpeakerId={editingSpeakerId}
             onEditSpeaker={noop}
             onSpeakerThemeChange={noop}
+            canvasWidth={1080}
+            canvasHeight={1920}
         />,
     );
 }
@@ -49,21 +51,14 @@ describe('<PropertiesPanel> preset picker', () => {
 });
 
 describe('<PropertiesPanel> scope control', () => {
-    it('renders the persistent scope toggle plus a scope echo on every section', () => {
+    it('renders the persistent scope toggle plus a scope echo on every remaining section', () => {
         const html = panelHtml();
         expect(html).toContain('data-scope-toggle');
         expect(html).toContain('data-scope="base"');
         expect(html).toContain('data-scope="cue"');
-        // Compare with escape noise stripped: render escaping differs from the raw string.
-        const words = (text: string) =>
-            text
-                .replace(/[^a-zA-Z]+/g, ' ')
-                .split(' ')
-                .filter((word) => word && word !== 'quot')
-                .join(' ');
-        expect(words(html)).toContain(words(en['properties.scope.hint']));
-        // Style, templates, colors, align, position, transitions, effects each echo the scope.
-        expect(html.match(/data-scope-echo/g)?.length, 'echo chips').toBe(7);
+        // More, transitions, effects each echo the scope (style/colors/align/position are
+        // flattened into the literal layout and no longer individually collapsible).
+        expect(html.match(/data-scope-echo/g)?.length, 'echo chips').toBe(3);
     });
 
     it('shows the clear-override button only in the cue scope, disabled without an override', () => {
@@ -82,13 +77,15 @@ describe('<PropertiesPanel> scope control', () => {
         expect(withSpeaker).not.toContain(en['properties.scope.speakerDisabled']);
     });
 
-    it('shows a context banner naming who is being edited, per scope', () => {
+    it('marks the active scope chip as pressed, per scope', () => {
         const speakers = defaultSpeakers();
-        expect(panelHtml('base')).toContain(en['properties.editing.base']);
-        expect(panelHtml('cue')).toContain(en['properties.editing.cue']);
+        const classesFor = (html: string, scope: string) =>
+            html.match(new RegExp(`data-scope="${scope}"[^>]*class="([^"]*)"`))?.[1] ?? '';
+        expect(classesFor(panelHtml('base'), 'base')).toContain('bg-accent-subtle');
+        expect(classesFor(panelHtml('base'), 'cue')).not.toContain('bg-accent-subtle');
+        expect(classesFor(panelHtml('cue'), 'cue')).toContain('bg-accent-subtle');
         const speakerHtml = panelHtml('speaker', undefined, { speakerId: speakers[1].id }, speakers[1].id);
-        expect(speakerHtml).toContain(en['properties.editing.speaker'].replace('{name}', speakers[1].name));
-        expect(speakerHtml).toContain(speakers[1].color);
+        expect(classesFor(speakerHtml, 'speaker')).toContain('bg-accent-subtle');
     });
 });
 
@@ -188,10 +185,11 @@ describe('<PropertiesPanel> position', () => {
         expect(resetDisabled).not.toBeNull();
     });
 
-    it('shows the override ratio as a percentage and enables reset', () => {
+    it('shows the override ratio as literal canvas pixels and enables reset', () => {
         const html = panelHtml('cue', { position: { x: 0.2, y: 0.8 } });
-        expect(html).toContain('value="20"');
-        expect(html).toContain('value="80"');
+        // canvasWidth=1080, canvasHeight=1920 (per panelHtml's test props).
+        expect(html).toContain('value="216"');
+        expect(html).toContain('value="1536"');
         expect(html.match(/data-position-reset[^>]*disabled=""/)).toBeNull();
     });
 });

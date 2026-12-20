@@ -12,7 +12,8 @@ import {
 
 import { t, useT } from '../../i18n';
 import { avatarImageUrl } from '../../lib/avatarApi';
-import { btnPrimary, btnSecondary } from '../../lib/buttons';
+import { topbarIconBtn } from '../../lib/buttons';
+import { formatResolution } from '../../lib/format';
 import {
     SNAP_TARGETS,
     distanceFromBoxCenter,
@@ -45,10 +46,12 @@ import {
 import { placementAlignment, placementFontScale, tierFontScale, tierOffsetY } from '../../../../lib/placement';
 import { cueTiers, resolveCueStyle, speakerColorOf, speakerThemeOf } from '../../../../lib/speakers';
 import { transitionAt } from '../../../../lib/transitions';
-import { asF64, timecode, toFrame, toSeconds } from '../../../../lib/time';
+import { asF64, timecodeMs, toFrame, toSeconds } from '../../../../lib/time';
 import { rgbaToCss, type CueStyle, type Rgba, type TextStyle } from '../../../../lib/style';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { Cue, Project } from '../../types/editor';
+
+const SPEED_STEPS = [0.5, 1, 1.5, 2];
 
 interface Props {
     project: Project;
@@ -67,6 +70,9 @@ interface Props {
     onCueScaleCommit?: (cueId: number, scale: number) => void;
     /** Drag-to-position an avatar/name-tag overlay; only draggable while that speaker is active. */
     onAvatarPositionCommit?: (speakerId: number, position: { x: number; y: number }) => void;
+    /** Persistent safe-margin guide (artifact's "Area aman" toggle), independent of the drag-only guide below. */
+    showSafeArea?: boolean;
+    onToggleSafeArea?: () => void;
     className?: string;
     style?: CSSProperties;
 }
@@ -93,6 +99,8 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         selectedCueId,
         onCueScaleCommit,
         onAvatarPositionCommit,
+        showSafeArea = false,
+        onToggleSafeArea,
         videoRef: externalVideoRef,
         className,
         style,
@@ -104,7 +112,6 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
     const fallbackVideoRef = useRef<HTMLVideoElement>(null);
     const videoRef = externalVideoRef ?? fallbackVideoRef;
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const frameInputRef = useRef<HTMLInputElement>(null);
     const onFrameRef = useRef(onFrame);
     // Live drag state (ref, not React state): the rAF loop below already
     // redraws every tick, so mutating this is enough for instant feedback
@@ -123,6 +130,8 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
     const [playing, setPlaying] = useState(false);
     const [frame, setFrame] = useState(0);
     const [maxFrame, setMaxFrame] = useState<number | null>(null);
+    const [speed, setSpeed] = useState(1);
+    const [muted, setMuted] = useState(false);
     const shuttleRef = useRef<{ direction: 'back' | 'forward' | null; rate: number }>({ direction: null, rate: 1 });
 
     useEffect(() => {
@@ -168,6 +177,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 avatarDragRef.current,
                 avatarBoxesRef.current,
                 avatarImagesRef.current,
+                showSafeArea,
             );
             if (current !== lastFrame) {
                 lastFrame = current;
@@ -177,12 +187,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         };
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
-    }, [fps, cues, cueStyles, speakers, baseStyle, selectedCueId, project.id]);
-
-    useEffect(() => {
-        const input = frameInputRef.current;
-        if (input && document.activeElement !== input) input.value = String(frame);
-    }, [frame]);
+    }, [fps, cues, cueStyles, speakers, baseStyle, selectedCueId, project.id, showSafeArea]);
 
     const seekToFrame = useCallback(
         (target: number) => {
@@ -199,7 +204,7 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         if (!video) return;
         shuttleRef.current.direction = null;
         shuttleRef.current.rate = 1;
-        video.playbackRate = 1;
+        video.playbackRate = speed;
         if (video.paused) void video.play().catch(() => setPlaying(false));
         else video.pause();
     };
@@ -245,11 +250,6 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [fps, maxFrame, project.durationFrames, seekToFrame],
     );
-
-    const commitFrameInput = () => {
-        const target = Number(frameInputRef.current?.value);
-        if (Number.isFinite(target)) seekToFrame(Math.round(target));
-    };
 
     const handlePointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
@@ -350,9 +350,56 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
 
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
-            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
-                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('preview.title')}</h2>
-                <span className="text-xs text-muted">{project.name}</span>
+            <header className="flex h-10 shrink-0 items-center gap-2 border-b border-subtle px-3">
+                <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 py-0 pr-1.5 pl-2 text-xs"
+                >
+                    {t('preview.adjust')}
+                    <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        className="text-muted"
+                    >
+                        <path d="M4.5 6.5L8 10l3.5-3.5" />
+                    </svg>
+                </button>
+                <span className="text-[11px] text-muted tabular-nums">
+                    {formatResolution(project.width, project.height)}
+                </span>
+                <span className="flex-1" />
+                <button
+                    type="button"
+                    aria-label={t('preview.safeArea')}
+                    aria-pressed={showSafeArea}
+                    onClick={onToggleSafeArea}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded-sm border ${
+                        showSafeArea
+                            ? 'border-accent-border bg-accent-subtle text-accent-text'
+                            : 'border-line bg-surface-2 text-secondary'
+                    }`}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        aria-hidden="true"
+                    >
+                        <rect x="1.5" y="3" width="13" height="10" rx="1" />
+                        <rect x="4" y="5" width="8" height="6" strokeDasharray="1.5 1.5" />
+                    </svg>
+                </button>
             </header>
 
             <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-surface p-4">
@@ -381,44 +428,123 @@ export const PreviewPanel = forwardRef<PlayerHandle, Props>(function PreviewPane
                 </div>
             </div>
 
-            <div className="flex items-center gap-2 border-t border-subtle px-3 py-2">
-                <button type="button" onClick={togglePlay} className={btnPrimary}>
-                    <span aria-hidden>{playing ? '⏸' : '▶'}</span>
-                    {playing ? t('preview.pause') : t('preview.play')}
+            <div className="flex h-11 shrink-0 flex-wrap items-center gap-1 border-t border-subtle px-3">
+                <button
+                    type="button"
+                    onClick={() => seekToFrame(0)}
+                    aria-label={t('preview.seekStart')}
+                    className={topbarIconBtn}
+                >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <rect x="3" y="3.5" width="1.6" height="9" rx=".5" />
+                        <path d="M13 4.2v7.6a.5.5 0 0 1-.8.4L6.6 8.4a.5.5 0 0 1 0-.8l5.6-3.8a.5.5 0 0 1 .8.4z" />
+                    </svg>
                 </button>
                 <button
                     type="button"
                     onClick={() => seekToFrame(frame - 1)}
-                    className={btnSecondary}
                     aria-label={t('preview.stepBack')}
+                    className={topbarIconBtn}
                 >
-                    ‹ 1f
+                    <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M9.5 4L5.5 8l4 4" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={playing ? t('preview.pause') : t('preview.play')}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-surface"
+                >
+                    {playing ? (
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <rect x="4" y="3" width="3" height="10" rx="1" />
+                            <rect x="9" y="3" width="3" height="10" rx="1" />
+                        </svg>
+                    ) : (
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z" />
+                        </svg>
+                    )}
                 </button>
                 <button
                     type="button"
                     onClick={() => seekToFrame(frame + 1)}
-                    className={btnSecondary}
                     aria-label={t('preview.stepForward')}
+                    className={topbarIconBtn}
                 >
-                    1f ›
+                    <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M6.5 4l4 4-4 4" />
+                    </svg>
                 </button>
-                <label className="flex items-center gap-1 text-xs text-muted">
-                    {t('preview.frameLabel')}
-                    <input
-                        ref={frameInputRef}
-                        type="number"
-                        min={0}
-                        defaultValue={0}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter') commitFrameInput();
-                        }}
-                        onBlur={commitFrameInput}
-                        className="w-20 rounded-sm border border-line bg-surface-2 px-2 py-1 text-xs tabular-nums text-ink"
-                    />
-                </label>
-                <span className="text-xs tabular-nums text-muted">
-                    {t('preview.readout', { timecode: timecode(fps, frame), frame })}
+                <span className="ml-2 text-sm font-medium tabular-nums">{timecodeMs(fps, frame)}</span>
+                <span className="text-xs text-muted tabular-nums">
+                    / {timecodeMs(fps, maxFrame ?? project.durationFrames - 1)}
                 </span>
+                <span className="flex-1" />
+                <button
+                    type="button"
+                    aria-label={t('preview.speed')}
+                    onClick={() => {
+                        const next = SPEED_STEPS[(SPEED_STEPS.indexOf(speed) + 1) % SPEED_STEPS.length];
+                        setSpeed(next);
+                        const video = videoRef.current;
+                        if (video) video.playbackRate = next;
+                    }}
+                    className="inline-flex h-6 items-center rounded-sm border border-line bg-surface-2 px-1.5 text-xs"
+                >
+                    <span className="tabular-nums">{speed.toFixed(1)}×</span>
+                </button>
+                <button
+                    type="button"
+                    aria-label={t('preview.volume')}
+                    aria-pressed={muted}
+                    onClick={() => {
+                        const video = videoRef.current;
+                        if (!video) return;
+                        video.muted = !video.muted;
+                        setMuted(video.muted);
+                    }}
+                    className={topbarIconBtn}
+                >
+                    <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        {muted ? (
+                            <path d="M2.5 6v4h2.5l3.5 3V3L5 6zM11 5l4 6M15 5l-4 6" />
+                        ) : (
+                            <path d="M2.5 6v4h2.5l3.5 3V3L5 6zM11 5.5a3.5 3.5 0 0 1 0 5" />
+                        )}
+                    </svg>
+                </button>
             </div>
         </section>
     );
@@ -445,6 +571,7 @@ function drawOverlay(
     avatarDrag: { speakerId: number; x: number; y: number } | null,
     avatarBoxesOut: Map<number, Box>,
     avatarImages: Map<string, HTMLImageElement>,
+    showSafeArea: boolean,
 ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -462,6 +589,11 @@ function drawOverlay(
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
+
+    if (showSafeArea) {
+        const line = getComputedStyle(canvas).getPropertyValue('--sy-border').trim() || '#8a919a';
+        strokeSafeArea(ctx, width, height, line);
+    }
 
     // Overlap tiers are static per cue (mirrors ass.rs `cue_tiers`).
     const framedCues = cues.map((cue) => ({
@@ -640,6 +772,24 @@ function loadedAvatarImage(url: string, cache: Map<string, HTMLImageElement>): H
 }
 
 /** Safe-area border, active snap guides, the dragged item's handle box, and a live X/Y readout. */
+const SAFE_AREA_MARGIN = 0.05;
+
+/** Dashed safe-margin rect, shared by the drag-time guide and the persistent "Area aman" toggle. */
+function strokeSafeArea(ctx: CanvasRenderingContext2D, width: number, height: number, lineColor: string) {
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = lineColor;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+        width * SAFE_AREA_MARGIN,
+        height * SAFE_AREA_MARGIN,
+        width * (1 - 2 * SAFE_AREA_MARGIN),
+        height * (1 - 2 * SAFE_AREA_MARGIN),
+    );
+    ctx.restore();
+}
+
 function drawDragOverlay(
     ctx: CanvasRenderingContext2D,
     canvas: HTMLCanvasElement,
@@ -652,16 +802,12 @@ function drawDragOverlay(
     const computed = getComputedStyle(canvas);
     const accent = computed.getPropertyValue('--sy-accent').trim() || '#2f6feb';
     const line = computed.getPropertyValue('--sy-border').trim() || '#8a919a';
-    const margin = 0.05; // SAFE_AREA_MARGIN, kept local so it reads as a literal frame fraction here
     const snapped = (value: number) => SNAP_TARGETS.some((target) => Math.abs(value - target) < 1e-6);
+
+    strokeSafeArea(ctx, width, height, line);
 
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = line;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(width * margin, height * margin, width * (1 - 2 * margin), height * (1 - 2 * margin));
-
     ctx.strokeStyle = accent;
     ctx.globalAlpha = 0.85;
     for (const target of SNAP_TARGETS) {

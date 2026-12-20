@@ -7,7 +7,7 @@
 import type { AvatarDisplayMode } from './avatar';
 import { type CueStyle, type TextStyle, isCueStyleEmpty } from './style';
 import type { CuePlacement, Position } from './style';
-import type { Fps } from './time';
+import { toSeconds, type Fps } from './time';
 
 export interface Cue {
     id: number;
@@ -259,6 +259,13 @@ export function contains(cue: Cue, frame: number): boolean {
 
 export function duration(cue: Cue): number {
     return cue.endFrame - cue.startFrame;
+}
+
+/** Characters per second (newlines excluded), for the cue list's readability badge. */
+export function cpsOf(cue: Cue, fps: Fps): number {
+    const seconds = toSeconds(fps, duration(cue));
+    if (seconds <= 0) return 0;
+    return Math.round(cue.text.replace(/\n/g, '').length / seconds);
 }
 
 /** Split text at the word boundary nearest to the proportional target. */

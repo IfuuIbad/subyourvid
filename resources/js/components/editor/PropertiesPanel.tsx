@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TemplatesSection } from './TemplatesSection';
 import { useT, type MessageKey } from '../../i18n';
+import { chip } from '../../lib/buttons';
 import { readOpenSections, saveOpenSections, type SectionId } from '../../lib/propertiesSections';
 import type { ImportedCue } from '../../lib/subtitleImport';
 import type { StyleScope } from '../../lib/styleScope';
@@ -55,6 +56,9 @@ interface Props {
     onEditSpeaker: (speakerId: number) => void;
     onSpeakerThemeChange: (style: CueStyle) => void;
     segmentReadout?: SegmentReadout;
+    /** Canvas size (project.width/height): X/Y position fields read/write literal pixels, like the artifact. */
+    canvasWidth: number;
+    canvasHeight: number;
     className?: string;
     style?: CSSProperties;
 }
@@ -107,6 +111,17 @@ const transitionKinds: readonly TransitionKind[] = [
     'zoomPop',
     'typewriter',
 ];
+
+// Quick fill-color swatches (artifact's Isi row: white/yellow/blue).
+const QUICK_FILL_SWATCHES: Rgba[] = [
+    { red: 255, green: 255, blue: 255, alpha: 255 },
+    { red: 255, green: 225, blue: 77, alpha: 255 },
+    { red: 110, green: 168, blue: 255, alpha: 255 },
+];
+
+function sameRgb(a: Rgba, b: Rgba): boolean {
+    return a.red === b.red && a.green === b.green && a.blue === b.blue;
+}
 
 const chipInputClass = 'w-16 rounded-sm border border-line bg-surface px-1 py-0.5 text-xs text-ink';
 // Compact inline row (artifact's 28px label+control pill) used by Teks/Posisi fields.
@@ -386,6 +401,8 @@ export function PropertiesPanel({
     onEditSpeaker,
     onSpeakerThemeChange,
     segmentReadout,
+    canvasWidth,
+    canvasHeight,
     className,
     style,
 }: Props) {
@@ -434,153 +451,56 @@ export function PropertiesPanel({
 
     return (
         <section className={`flex min-h-0 flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
-            <header className="border-b border-line px-3 py-2">
-                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.title')}</h2>
-            </header>
-
-            {/* Persistent scope strip: the scope control governs every style/effect/preset apply. */}
-            <div className="space-y-2 border-b border-line px-3 py-2">
-                <h3 className="text-xs font-medium tracking-wide text-muted uppercase">{t('properties.scope')}</h3>
-                <div className="flex gap-1" data-scope-toggle>
-                    <button
-                        type="button"
-                        data-scope="cue"
-                        onClick={() => onScopeChange('cue')}
-                        className={`flex-1 border border-line px-2 py-1 text-xs ${cueMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                    >
-                        {t('properties.scope.cue')}
-                    </button>
-                    <button
-                        type="button"
-                        data-scope="speaker"
-                        disabled={selectedCue?.speakerId === undefined}
-                        title={selectedCue?.speakerId === undefined ? t('properties.scope.speakerDisabled') : undefined}
-                        onClick={() => selectedCue?.speakerId !== undefined && onEditSpeaker(selectedCue.speakerId)}
-                        className={`flex-1 border border-line px-2 py-1 text-xs disabled:opacity-40 ${speakerMode ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                    >
-                        {t('properties.scope.speaker')}
-                    </button>
-                    <button
-                        type="button"
-                        data-scope="base"
-                        onClick={() => onScopeChange('base')}
-                        className={`flex-1 border border-line px-2 py-1 text-xs ${scope === 'base' ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                    >
-                        {t('properties.scope.base')}
-                    </button>
-                </div>
-                <div
-                    data-scope-banner
-                    className="flex items-center gap-1.5 rounded-sm border border-line px-2 py-1 text-xs"
-                    style={speakerMode && editingSpeaker ? { borderColor: editingSpeaker.color } : undefined}
+            {/* Compact scope strip: no literal artifact slot for this (every edit still needs a
+                target), kept minimal so it doesn't compete with the ported layout below. */}
+            <div className="flex items-center gap-1.5 border-b border-subtle px-2 py-1.5" data-scope-toggle>
+                <button
+                    type="button"
+                    data-scope="cue"
+                    title={t('properties.scope.cue')}
+                    onClick={() => onScopeChange('cue')}
+                    className={chip(cueMode)}
                 >
-                    {speakerMode && editingSpeaker ? (
-                        <>
-                            <span
-                                aria-hidden
-                                className="h-2 w-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: editingSpeaker.color }}
-                            />
-                            <span className="truncate text-ink">
-                                {t('properties.editing.speaker', { name: editingSpeaker.name })}
-                            </span>
-                        </>
-                    ) : (
-                        <span className="text-muted">
-                            {t(cueMode ? 'properties.editing.cue' : 'properties.editing.base')}
-                        </span>
-                    )}
-                </div>
+                    {t('properties.scope.cue')}
+                </button>
+                <button
+                    type="button"
+                    data-scope="speaker"
+                    disabled={selectedCue?.speakerId === undefined}
+                    title={
+                        selectedCue?.speakerId === undefined
+                            ? t('properties.scope.speakerDisabled')
+                            : t('properties.scope.speaker')
+                    }
+                    onClick={() => selectedCue?.speakerId !== undefined && onEditSpeaker(selectedCue.speakerId)}
+                    className={`${chip(speakerMode)} disabled:opacity-40`}
+                >
+                    {t('properties.scope.speaker')}
+                </button>
+                <button
+                    type="button"
+                    data-scope="base"
+                    title={t('properties.scope.base')}
+                    onClick={() => onScopeChange('base')}
+                    className={chip(scope === 'base')}
+                >
+                    {t('properties.scope.base')}
+                </button>
+                <span className="flex-1" />
                 {cueMode && (
                     <button
                         type="button"
                         data-scope-clear
                         disabled={isCueStyleEmpty(cueStyle)}
                         onClick={() => onCueChange({})}
-                        className="w-full border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                        className="text-xs text-muted hover:text-ink disabled:opacity-40"
                     >
                         {t('properties.scope.clear')}
                     </button>
                 )}
-                <p className="text-[10px] leading-tight text-muted/80">{t('properties.scope.hint')}</p>
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-                {selectedCue && (
-                    <Section id="cueProps" title={t('properties.cueProps')} defaultOpen={initialOpen.has('cueProps')}>
-                        <div>
-                            <span className="text-xs text-muted">{t('properties.speaker')}</span>
-                            <div className="mt-1 flex flex-wrap gap-1.5">
-                                {speakers.map((speaker) => {
-                                    const pressed = selectedCue.speakerId === speaker.id;
-                                    return (
-                                        <button
-                                            key={speaker.id}
-                                            type="button"
-                                            data-speaker-chip={speaker.id}
-                                            aria-pressed={pressed}
-                                            onClick={() => onCueSpeaker(pressed ? undefined : speaker.id)}
-                                            className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${
-                                                pressed
-                                                    ? 'border-accent bg-accent/15 text-ink'
-                                                    : 'border-line text-muted hover:text-ink'
-                                            }`}
-                                        >
-                                            <span
-                                                aria-hidden
-                                                className="h-3.5 w-3.5 shrink-0 rounded-full"
-                                                style={{ backgroundColor: speaker.color }}
-                                            />
-                                            {speaker.name}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                        <div className="mt-2">
-                            <span className="text-xs text-muted">{t('properties.placement')}</span>
-                            <div className="mt-1 flex flex-wrap gap-1" data-placement-picker>
-                                {PLACEMENTS.map((placement) => {
-                                    // Absent placement displays as 'center' (the stamped default).
-                                    const active = (selectedCue.placement ?? 'center') === placement;
-                                    return (
-                                        <button
-                                            key={placement}
-                                            type="button"
-                                            data-placement={placement}
-                                            onClick={() => onCuePlacement(placement)}
-                                            title={t(`placement.${placement}` as MessageKey)}
-                                            className={`border border-line px-1.5 py-1 text-[10px] ${
-                                                active ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'
-                                            }`}
-                                        >
-                                            {t(`placement.${placement}` as MessageKey)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </Section>
-                )}
-                {segmentReadout && (
-                    <Section id="segment" title={t('properties.segment')} defaultOpen={initialOpen.has('segment')}>
-                        <dl className="space-y-1 text-xs">
-                            {(
-                                [
-                                    ['properties.segment.sourceIn', segmentReadout.sourceIn],
-                                    ['properties.segment.sourceOut', segmentReadout.sourceOut],
-                                    ['properties.segment.duration', segmentReadout.duration],
-                                    ['properties.segment.outputRange', segmentReadout.outputRange],
-                                ] as const
-                            ).map(([label, value]) => (
-                                <div key={label} className="flex justify-between gap-2">
-                                    <dt className="text-muted">{t(label)}</dt>
-                                    <dd className="tabular-nums text-ink">{value}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </Section>
-                )}
                 <div role="tablist" aria-label={t('properties.title')} className="flex gap-3 border-b border-line">
                     {(
                         [
@@ -615,13 +535,350 @@ export function PropertiesPanel({
                     hidden={activeTab !== 'style'}
                     className="space-y-4"
                 >
-                    <Section
-                        id="style"
-                        title={t('properties.style')}
-                        echo={scope}
-                        defaultOpen={initialOpen.has('style')}
-                    >
-                        <div className="space-y-2">
+                    {/* Teks: literal artifact order — font, size + alignment, bold/italic. */}
+                    <div className="space-y-1.5">
+                        <span className="text-xs font-semibold text-ink">{t('properties.text')}</span>
+                        <select
+                            aria-label={t('properties.font')}
+                            value={resolved.fontFamily}
+                            onChange={(event) => patch({ fontFamily: event.target.value })}
+                            className="h-7 w-full rounded-sm border border-line bg-surface-2 px-2 text-left text-[13px] text-ink"
+                        >
+                            {fonts.map((entry) => (
+                                <option key={entry} value={entry}>
+                                    {entry}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="flex gap-1.5">
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.size')}</span>
+                                <input
+                                    type="number"
+                                    min={8}
+                                    max={200}
+                                    value={resolved.fontSize}
+                                    onChange={(event) =>
+                                        patch({
+                                            fontSize: clamp(
+                                                numberOr(Number(event.target.value), resolved.fontSize),
+                                                8,
+                                                200,
+                                            ),
+                                        })
+                                    }
+                                    className={fieldInputClass}
+                                />
+                                <span className={fieldUnitClass}>px</span>
+                            </label>
+                            <div
+                                role="radiogroup"
+                                aria-label={t('properties.align')}
+                                className="flex shrink-0 gap-0.5 rounded-sm border border-line bg-surface-2 p-0.5"
+                            >
+                                {(['Left', 'Center', 'Right'] as const).map((column) => {
+                                    const row = resolved.alignment.startsWith('Top')
+                                        ? 'Top'
+                                        : resolved.alignment.startsWith('Bottom')
+                                          ? 'Bottom'
+                                          : 'Middle';
+                                    const entry = `${row}${column}` as Alignment;
+                                    const active = resolved.alignment.endsWith(column);
+                                    return (
+                                        <button
+                                            key={column}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={active}
+                                            aria-label={t(`properties.align.${entry}`)}
+                                            title={t(`properties.align.${entry}`)}
+                                            onClick={() => patch({ alignment: entry })}
+                                            className={`flex h-[22px] w-6 items-center justify-center rounded-xs ${
+                                                active ? 'bg-surface-4 text-ink' : 'text-secondary hover:bg-surface-3'
+                                            }`}
+                                        >
+                                            <AlignmentDot entry={entry} />
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                        <div className="flex gap-1">
+                            <button
+                                type="button"
+                                onClick={() => patch({ bold: !resolved.bold })}
+                                className={`flex-1 border border-line px-2 py-1 text-xs font-semibold ${resolved.bold ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                            >
+                                {t('properties.bold')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => patch({ italic: !resolved.italic })}
+                                className={`flex-1 border border-line px-2 py-1 text-xs italic ${resolved.italic ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
+                            >
+                                {t('properties.italic')}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Isi: literal artifact quick-swatches + custom picker + hex readout. */}
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink">{t('properties.fill')}</span>
+                        <div className="flex items-center gap-1.5">
+                            {QUICK_FILL_SWATCHES.map((swatch) => (
+                                <button
+                                    key={rgbaToHex(swatch)}
+                                    type="button"
+                                    aria-label={rgbaToHex(swatch)}
+                                    onClick={() =>
+                                        patch({ primaryColor: { ...swatch, alpha: resolved.primaryColor.alpha } })
+                                    }
+                                    className={`h-[18px] w-[18px] rounded-sm border ${
+                                        sameRgb(resolved.primaryColor, swatch)
+                                            ? 'ring-2 ring-focus ring-offset-1 ring-offset-surface'
+                                            : 'border-black/20'
+                                    }`}
+                                    style={{ backgroundColor: rgbaToCss(swatch) }}
+                                />
+                            ))}
+                            <label
+                                className="h-[18px] w-[18px] cursor-pointer overflow-hidden rounded-sm border border-black/20"
+                                style={{ backgroundColor: rgbaToCss({ ...resolved.primaryColor, alpha: 255 }) }}
+                            >
+                                <input
+                                    type="color"
+                                    aria-label={t('properties.fill')}
+                                    className="sr-only"
+                                    value={rgbaToHex({ ...resolved.primaryColor, alpha: 255 })}
+                                    onChange={(event) => {
+                                        const parsed = rgbaFromHex(event.target.value);
+                                        if (parsed)
+                                            patch({ primaryColor: { ...parsed, alpha: resolved.primaryColor.alpha } });
+                                    }}
+                                />
+                            </label>
+                            <span className="ml-0.5 text-xs tabular-nums text-muted">
+                                {rgbaToHex({ ...resolved.primaryColor, alpha: 255 })
+                                    .slice(1)
+                                    .toUpperCase()}
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Garis tepi: outline color + width, literal artifact row. */}
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-ink">{t('properties.color.outline')}</span>
+                        <div className="flex items-center gap-1.5">
+                            <label
+                                className="h-[18px] w-[18px] cursor-pointer overflow-hidden rounded-sm border border-black/20"
+                                style={{ backgroundColor: rgbaToCss(resolved.outlineColor) }}
+                            >
+                                <input
+                                    type="color"
+                                    aria-label={t('properties.color.outline')}
+                                    className="sr-only"
+                                    value={rgbaToHex({ ...resolved.outlineColor, alpha: 255 })}
+                                    onChange={(event) => {
+                                        const parsed = rgbaFromHex(event.target.value);
+                                        if (parsed)
+                                            patch({ outlineColor: { ...parsed, alpha: resolved.outlineColor.alpha } });
+                                    }}
+                                />
+                            </label>
+                            <label className={fieldRowClass}>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={20}
+                                    step={0.5}
+                                    aria-label={t('properties.outline')}
+                                    value={resolved.outlineWidth}
+                                    onChange={(event) =>
+                                        patch({
+                                            outlineWidth: clamp(
+                                                numberOr(Number(event.target.value), resolved.outlineWidth),
+                                                0,
+                                                20,
+                                            ),
+                                        })
+                                    }
+                                    className={fieldInputClass}
+                                />
+                                <span className={fieldUnitClass}>px</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div className="h-px bg-subtle" />
+
+                    {/* Posisi: literal pixel X/Y (canvasWidth/canvasHeight) + scale/rotation + opacity slider. */}
+                    <div className="space-y-2">
+                        <span className="text-xs font-semibold text-ink">{t('properties.position')}</span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.position.x')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={canvasWidth}
+                                    step={1}
+                                    value={resolved.position ? Math.round(resolved.position.x * canvasWidth) : ''}
+                                    placeholder="auto"
+                                    onChange={(event) => {
+                                        const px = clamp(
+                                            numberOr(Number(event.target.value), canvasWidth / 2),
+                                            0,
+                                            canvasWidth,
+                                        );
+                                        const current = resolved.position ?? { x: 0.5, y: 0.5 };
+                                        patch({ position: { ...current, x: px / canvasWidth } });
+                                    }}
+                                    className={fieldInputClass}
+                                />
+                            </label>
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.position.y')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={canvasHeight}
+                                    step={1}
+                                    value={resolved.position ? Math.round(resolved.position.y * canvasHeight) : ''}
+                                    placeholder="auto"
+                                    onChange={(event) => {
+                                        const px = clamp(
+                                            numberOr(Number(event.target.value), canvasHeight / 2),
+                                            0,
+                                            canvasHeight,
+                                        );
+                                        const current = resolved.position ?? { x: 0.5, y: 0.5 };
+                                        patch({ position: { ...current, y: px / canvasHeight } });
+                                    }}
+                                    className={fieldInputClass}
+                                />
+                            </label>
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.transform.scale')}</span>
+                                <input
+                                    type="number"
+                                    min={10}
+                                    max={400}
+                                    step={1}
+                                    aria-label={t('properties.transform.scale')}
+                                    value={trimPercent(resolved.scale * 100)}
+                                    onChange={(event) => {
+                                        // Floor-clamping on every keystroke (as the upper bound does) would snap
+                                        // a value like "140" to 10 as soon as the first digit lands, corrupting
+                                        // the rest of the typed digits. Only the ceiling is safe to enforce live.
+                                        const percent = Math.min(numberOr(Number(event.target.value), 100), 400);
+                                        patch({ scale: percent / 100 });
+                                    }}
+                                    onBlur={(event) => {
+                                        const percent = clamp(numberOr(Number(event.target.value), 100), 10, 400);
+                                        patch({ scale: percent / 100 });
+                                    }}
+                                    className={fieldInputClass}
+                                />
+                                <span className={fieldUnitClass}>%</span>
+                            </label>
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.transform.rotation')}</span>
+                                <input
+                                    type="number"
+                                    min={-180}
+                                    max={180}
+                                    step={1}
+                                    aria-label={t('properties.transform.rotation')}
+                                    value={trimPercent(resolved.rotation)}
+                                    onChange={(event) => {
+                                        const degrees = clamp(numberOr(Number(event.target.value), 0), -180, 180);
+                                        patch({ rotation: degrees });
+                                    }}
+                                    className={fieldInputClass}
+                                />
+                                <span className={fieldUnitClass}>°</span>
+                            </label>
+                        </div>
+                        <div className="flex flex-col gap-1 pt-1">
+                            <div className="flex items-center justify-between">
+                                <span className="text-xs text-muted">{t('properties.transform.opacity')}</span>
+                                <span className="text-xs tabular-nums text-ink">
+                                    {trimPercent(resolved.opacity * 100)}%
+                                </span>
+                            </div>
+                            <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={1}
+                                aria-label={t('properties.transform.opacity')}
+                                value={trimPercent(resolved.opacity * 100)}
+                                onChange={(event) => {
+                                    const percent = clamp(numberOr(Number(event.target.value), 100), 0, 100);
+                                    patch({ opacity: percent / 100 });
+                                }}
+                                className="h-1 w-full accent-accent"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                type="button"
+                                data-transform-reset
+                                disabled={resolved.scale === 1 && resolved.rotation === 0 && resolved.opacity === 1}
+                                onClick={() => patch({ scale: undefined, rotation: undefined, opacity: undefined })}
+                                className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                            >
+                                {t('properties.transform.reset')}
+                            </button>
+                            <button
+                                type="button"
+                                data-position-reset
+                                disabled={!resolved.position}
+                                onClick={() => patch({ position: undefined })}
+                                className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
+                            >
+                                {t('properties.position.reset')}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Pembicara: per-cue speaker chip, literal artifact row. */}
+                    {selectedCue && (
+                        <div className="space-y-1.5">
+                            <span className="text-xs font-semibold text-ink">{t('properties.speaker')}</span>
+                            <div className="flex flex-wrap gap-1.5">
+                                {speakers.map((speaker) => {
+                                    const pressed = selectedCue.speakerId === speaker.id;
+                                    return (
+                                        <button
+                                            key={speaker.id}
+                                            type="button"
+                                            data-speaker-chip={speaker.id}
+                                            aria-pressed={pressed}
+                                            onClick={() => onCueSpeaker(pressed ? undefined : speaker.id)}
+                                            className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${
+                                                pressed
+                                                    ? 'border-accent bg-accent/15 text-ink'
+                                                    : 'border-line text-muted hover:text-ink'
+                                            }`}
+                                        >
+                                            <span
+                                                aria-hidden
+                                                className="h-3.5 w-3.5 shrink-0 rounded-full"
+                                                style={{ backgroundColor: speaker.color }}
+                                            />
+                                            {speaker.name}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Not literally pictured in the artifact, but real functionality kept reachable:
+                        presets, templates import, precise 9-way alignment, placement, margin, segment readout. */}
+                    <Section id="more" title={t('properties.more')} echo={scope} defaultOpen={initialOpen.has('more')}>
+                        <div className="space-y-4">
                             <div>
                                 <span className="text-xs text-muted">{t('properties.preset')}</span>
                                 <div className="mt-1 grid grid-cols-2 gap-1">
@@ -634,284 +891,114 @@ export function PropertiesPanel({
                                     ))}
                                 </div>
                             </div>
-                            <label className={fieldRowClass}>
-                                <span className={fieldLabelClass}>{t('properties.font')}</span>
-                                <select
-                                    value={resolved.fontFamily}
-                                    onChange={(event) => patch({ fontFamily: event.target.value })}
-                                    className={`${fieldInputClass} text-left`}
-                                >
-                                    {fonts.map((entry) => (
-                                        <option key={entry} value={entry}>
-                                            {entry}
-                                        </option>
+
+                            <div>
+                                <span className="text-xs text-muted">{t('template.title')}</span>
+                                <div className="mt-1">
+                                    <TemplatesSection
+                                        scope={scope === 'base' ? 'base' : 'cue'}
+                                        resolved={resolved}
+                                        onImportCues={onImportCues}
+                                        onApply={onApplyTheme}
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <span className="text-xs text-muted">{t('properties.color.back')}</span>
+                                <div className="mt-1">
+                                    <ColorField
+                                        label={t('properties.color.back')}
+                                        value={resolved.backColor}
+                                        onChange={(backColor) => patch({ backColor })}
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <span className="text-xs text-muted">{t('properties.align')}</span>
+                                <div className="mt-1 grid w-24 grid-cols-3" data-alignment-picker>
+                                    {alignmentGrid.map((entry, index) => (
+                                        <button
+                                            key={entry}
+                                            type="button"
+                                            data-align={entry}
+                                            aria-label={t(`properties.align.${entry}`)}
+                                            title={t(`properties.align.${entry}`)}
+                                            onClick={() => patch({ alignment: entry })}
+                                            className={`flex items-center justify-center border border-line py-1.5 ${resolved.alignment === entry ? 'bg-accent/15' : 'hover:bg-surface'} ${
+                                                index % 3 === 0 ? 'rounded-l-sm' : ''
+                                            } ${index % 3 === 2 ? 'rounded-r-sm' : ''} ${index < 3 ? 'rounded-t-sm' : ''} ${index > 5 ? 'rounded-b-sm' : ''}`}
+                                        >
+                                            <AlignmentDot entry={entry} />
+                                        </button>
                                     ))}
-                                </select>
+                                </div>
+                            </div>
+
+                            <label className={fieldRowClass}>
+                                <span className={fieldLabelClass}>{t('properties.margin')}</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={540}
+                                    value={resolved.marginV}
+                                    onChange={(event) =>
+                                        patch({
+                                            marginV: clamp(
+                                                numberOr(Number(event.target.value), resolved.marginV),
+                                                0,
+                                                540,
+                                            ),
+                                        })
+                                    }
+                                    className={fieldInputClass}
+                                />
                             </label>
-                            <div className="flex flex-col gap-1.5">
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.size')}</span>
-                                    <input
-                                        type="number"
-                                        min={8}
-                                        max={200}
-                                        value={resolved.fontSize}
-                                        onChange={(event) =>
-                                            patch({
-                                                fontSize: clamp(
-                                                    numberOr(Number(event.target.value), resolved.fontSize),
-                                                    8,
-                                                    200,
-                                                ),
-                                            })
-                                        }
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.outline')}</span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={20}
-                                        step={0.5}
-                                        value={resolved.outlineWidth}
-                                        onChange={(event) =>
-                                            patch({
-                                                outlineWidth: clamp(
-                                                    numberOr(Number(event.target.value), resolved.outlineWidth),
-                                                    0,
-                                                    20,
-                                                ),
-                                            })
-                                        }
-                                        className={fieldInputClass}
-                                    />
-                                    <span className={fieldUnitClass}>px</span>
-                                </label>
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.margin')}</span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={540}
-                                        value={resolved.marginV}
-                                        onChange={(event) =>
-                                            patch({
-                                                marginV: clamp(
-                                                    numberOr(Number(event.target.value), resolved.marginV),
-                                                    0,
-                                                    540,
-                                                ),
-                                            })
-                                        }
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                            </div>
-                            <div className="flex gap-1">
-                                <button
-                                    type="button"
-                                    onClick={() => patch({ bold: !resolved.bold })}
-                                    className={`flex-1 border border-line px-2 py-1 text-xs font-semibold ${resolved.bold ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                                >
-                                    {t('properties.bold')}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => patch({ italic: !resolved.italic })}
-                                    className={`flex-1 border border-line px-2 py-1 text-xs italic ${resolved.italic ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'}`}
-                                >
-                                    {t('properties.italic')}
-                                </button>
-                            </div>
-                        </div>
-                    </Section>
 
-                    <Section
-                        id="templates"
-                        title={t('template.title')}
-                        echo={scope === 'base' ? 'base' : 'cue'}
-                        defaultOpen={initialOpen.has('templates')}
-                    >
-                        <TemplatesSection
-                            scope={scope === 'base' ? 'base' : 'cue'}
-                            resolved={resolved}
-                            onImportCues={onImportCues}
-                            onApply={onApplyTheme}
-                        />
-                    </Section>
+                            {selectedCue && (
+                                <div>
+                                    <span className="text-xs text-muted">{t('properties.placement')}</span>
+                                    <div className="mt-1 flex flex-wrap gap-1" data-placement-picker>
+                                        {PLACEMENTS.map((placement) => {
+                                            // Absent placement displays as 'center' (the stamped default).
+                                            const active = (selectedCue.placement ?? 'center') === placement;
+                                            return (
+                                                <button
+                                                    key={placement}
+                                                    type="button"
+                                                    data-placement={placement}
+                                                    onClick={() => onCuePlacement(placement)}
+                                                    title={t(`placement.${placement}` as MessageKey)}
+                                                    className={`border border-line px-1.5 py-1 text-[10px] ${
+                                                        active ? 'bg-accent/15 text-ink' : 'text-muted hover:text-ink'
+                                                    }`}
+                                                >
+                                                    {t(`placement.${placement}` as MessageKey)}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
 
-                    <Section
-                        id="colors"
-                        title={t('properties.colors')}
-                        echo={scope}
-                        defaultOpen={initialOpen.has('colors')}
-                    >
-                        <div className="space-y-2">
-                            <ColorField
-                                label={t('properties.color.primary')}
-                                value={resolved.primaryColor}
-                                onChange={(primaryColor) => patch({ primaryColor })}
-                            />
-                            <ColorField
-                                label={t('properties.color.outline')}
-                                value={resolved.outlineColor}
-                                onChange={(outlineColor) => patch({ outlineColor })}
-                            />
-                            <ColorField
-                                label={t('properties.color.back')}
-                                value={resolved.backColor}
-                                onChange={(backColor) => patch({ backColor })}
-                            />
-                        </div>
-                    </Section>
-
-                    <Section
-                        id="align"
-                        title={t('properties.align')}
-                        echo={scope}
-                        defaultOpen={initialOpen.has('align')}
-                    >
-                        <div className="grid w-24 grid-cols-3" data-alignment-picker>
-                            {alignmentGrid.map((entry, index) => (
-                                <button
-                                    key={entry}
-                                    type="button"
-                                    data-align={entry}
-                                    aria-label={t(`properties.align.${entry}`)}
-                                    title={t(`properties.align.${entry}`)}
-                                    onClick={() => patch({ alignment: entry })}
-                                    className={`flex items-center justify-center border border-line py-1.5 ${resolved.alignment === entry ? 'bg-accent/15' : 'hover:bg-surface'} ${
-                                        index % 3 === 0 ? 'rounded-l-sm' : ''
-                                    } ${index % 3 === 2 ? 'rounded-r-sm' : ''} ${index < 3 ? 'rounded-t-sm' : ''} ${index > 5 ? 'rounded-b-sm' : ''}`}
-                                >
-                                    <AlignmentDot entry={entry} />
-                                </button>
-                            ))}
-                        </div>
-                    </Section>
-
-                    <Section
-                        id="position"
-                        title={t('properties.position')}
-                        echo={scope}
-                        defaultOpen={initialOpen.has('position')}
-                    >
-                        <div className="space-y-2">
-                            <div className="flex gap-2">
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.position.x')}</span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={100}
-                                        step={0.1}
-                                        value={resolved.position ? trimPercent(resolved.position.x * 100) : ''}
-                                        placeholder="auto"
-                                        onChange={(event) => {
-                                            const percent = clamp(numberOr(Number(event.target.value), 50), 0, 100);
-                                            const current = resolved.position ?? { x: 0.5, y: 0.5 };
-                                            patch({ position: { ...current, x: percent / 100 } });
-                                        }}
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.position.y')}</span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={100}
-                                        step={0.1}
-                                        value={resolved.position ? trimPercent(resolved.position.y * 100) : ''}
-                                        placeholder="auto"
-                                        onChange={(event) => {
-                                            const percent = clamp(numberOr(Number(event.target.value), 50), 0, 100);
-                                            const current = resolved.position ?? { x: 0.5, y: 0.5 };
-                                            patch({ position: { ...current, y: percent / 100 } });
-                                        }}
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.transform.scale')}</span>
-                                    <input
-                                        type="number"
-                                        min={10}
-                                        max={400}
-                                        step={1}
-                                        aria-label={t('properties.transform.scale')}
-                                        value={trimPercent(resolved.scale * 100)}
-                                        onChange={(event) => {
-                                            // Floor-clamping on every keystroke (as the upper bound does) would snap
-                                            // a value like "140" to 10 as soon as the first digit lands, corrupting
-                                            // the rest of the typed digits. Only the ceiling is safe to enforce live.
-                                            const percent = Math.min(numberOr(Number(event.target.value), 100), 400);
-                                            patch({ scale: percent / 100 });
-                                        }}
-                                        onBlur={(event) => {
-                                            const percent = clamp(numberOr(Number(event.target.value), 100), 10, 400);
-                                            patch({ scale: percent / 100 });
-                                        }}
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.transform.rotation')}</span>
-                                    <input
-                                        type="number"
-                                        min={-180}
-                                        max={180}
-                                        step={1}
-                                        aria-label={t('properties.transform.rotation')}
-                                        value={trimPercent(resolved.rotation)}
-                                        onChange={(event) => {
-                                            const degrees = clamp(numberOr(Number(event.target.value), 0), -180, 180);
-                                            patch({ rotation: degrees });
-                                        }}
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                                <label className={fieldRowClass}>
-                                    <span className={fieldLabelClass}>{t('properties.transform.opacity')}</span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={100}
-                                        step={1}
-                                        aria-label={t('properties.transform.opacity')}
-                                        value={trimPercent(resolved.opacity * 100)}
-                                        onChange={(event) => {
-                                            const percent = clamp(numberOr(Number(event.target.value), 100), 0, 100);
-                                            patch({ opacity: percent / 100 });
-                                        }}
-                                        className={fieldInputClass}
-                                    />
-                                </label>
-                            </div>
-                            <div className="flex justify-end gap-2">
-                                <button
-                                    type="button"
-                                    data-transform-reset
-                                    disabled={resolved.scale === 1 && resolved.rotation === 0 && resolved.opacity === 1}
-                                    onClick={() => patch({ scale: undefined, rotation: undefined, opacity: undefined })}
-                                    className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
-                                >
-                                    {t('properties.transform.reset')}
-                                </button>
-                                <button
-                                    type="button"
-                                    data-position-reset
-                                    disabled={!resolved.position}
-                                    onClick={() => patch({ position: undefined })}
-                                    className="border border-line px-2 py-1 text-xs text-muted hover:text-ink disabled:opacity-40"
-                                >
-                                    {t('properties.position.reset')}
-                                </button>
-                            </div>
+                            {segmentReadout && (
+                                <dl className="space-y-1 text-xs">
+                                    {(
+                                        [
+                                            ['properties.segment.sourceIn', segmentReadout.sourceIn],
+                                            ['properties.segment.sourceOut', segmentReadout.sourceOut],
+                                            ['properties.segment.duration', segmentReadout.duration],
+                                            ['properties.segment.outputRange', segmentReadout.outputRange],
+                                        ] as const
+                                    ).map(([label, value]) => (
+                                        <div key={label} className="flex justify-between gap-2">
+                                            <dt className="text-muted">{t(label)}</dt>
+                                            <dd className="tabular-nums text-ink">{value}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            )}
                         </div>
                     </Section>
                 </div>
