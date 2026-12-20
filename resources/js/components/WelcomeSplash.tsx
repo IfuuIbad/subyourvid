@@ -34,7 +34,7 @@ export function WelcomeSplash({ hasProject, onUpload, onStartTour, onOpenLast, o
                 {t('tour.skip')}
             </button>
             <div>
-                <h1 className="text-3xl font-semibold">SubYourVid</h1>
+                <h1 className="text-xl font-semibold">SubYourVid</h1>
                 <p className="mt-2 max-w-md text-sm text-muted">{t('welcome.tagline')}</p>
             </div>
             <div className="flex flex-col items-stretch gap-2">

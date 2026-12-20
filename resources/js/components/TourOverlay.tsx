@@ -93,7 +93,7 @@ export function TourOverlay({ onClose }: Props) {
         <div data-tour-overlay className="fixed inset-0 z-50">
             <div
                 className={rect ? 'fixed rounded-md' : 'fixed inset-0'}
-                style={{ ...spotlightStyle(rect), boxShadow: '0 0 0 9999px rgba(0,0,0,0.6)' }}
+                style={{ ...spotlightStyle(rect), boxShadow: '0 0 0 9999px var(--scrim)' }}
             />
             <div
                 role="dialog"
@@ -102,8 +102,8 @@ export function TourOverlay({ onClose }: Props) {
                 style={cardStyle(rect)}
                 className={
                     rect
-                        ? 'rounded-md border border-line bg-panel p-4 text-ink shadow-lg'
-                        : 'fixed inset-0 m-auto h-fit w-80 rounded-md border border-line bg-panel p-4 text-ink shadow-lg'
+                        ? 'rounded-md border border-line bg-panel p-4 text-ink shadow-e2'
+                        : 'fixed inset-0 m-auto h-fit w-80 rounded-md border border-line bg-panel p-4 text-ink shadow-e2'
                 }
             >
                 <h2 className="text-sm font-medium">{t(step.title)}</h2>
@@ -117,7 +117,7 @@ export function TourOverlay({ onClose }: Props) {
                             className={`h-1.5 w-1.5 rounded-full ${i === index ? 'bg-accent' : 'bg-line'}`}
                         />
                     ))}
-                    <span className="ml-auto text-[10px] text-muted">
+                    <span className="ml-auto text-2xs text-muted">
                         {t('tour.progress', { current: index + 1, total: tourSteps.length })}
                     </span>
                 </div>
