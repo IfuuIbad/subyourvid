@@ -672,7 +672,8 @@ export const id: typeof en = {
     'tour.step.autosubtitle.title': 'Subjudul otomatis',
     'tour.step.autosubtitle.body': 'Pilih bahasa, model, dan pengaturan, lalu mulai transkripsi.',
     'tour.step.cues.title': 'Tinjau subjudul',
-    'tour.step.cues.body': 'Periksa teks yang dihasilkan, lalu terima yang ingin disimpan.',
+    'tour.step.cues.body':
+        'Periksa teks yang dihasilkan, saring per pembicara atau "perlu ditinjau", lalu betulkan atau hapus yang salah.',
     'tour.step.speakers.title': 'Pembicara',
     'tour.step.speakers.body':
         'Buka menu ini untuk memberi label pembicara, atau biarkan deteksi otomatis menyarankannya.',
@@ -681,7 +682,8 @@ export const id: typeof en = {
     'tour.step.style.title': 'Gaya',
     'tour.step.style.body': 'Beralih di antara lingkup item, pembicara, dan semua, lalu tambahkan efek.',
     'tour.step.export.title': 'Ekspor',
-    'tour.step.export.body': 'Ekspor subjudul, atau bakar ke dalam video — tata letak mengikuti sumbermu.',
+    'tour.step.export.body':
+        'Ekspor subjudul, atau bakar ke dalam video — Shorts, landscape, atau square, lengkap kontrol resolusi/fps/kualitas.',
     'tour.step.shortcuts.title': 'Pintasan',
     'tour.step.shortcuts.body': 'Tekan ? untuk semua pintasan, atau Ctrl+K untuk palet perintah.',
     'tour.next': 'Lanjut',
@@ -692,7 +694,7 @@ export const id: typeof en = {
     'tour.progress': 'Langkah {current} dari {total}',
 
     // Splash selamat datang (pertama kali, sebelum dashboard)
-    'welcome.tagline': 'Subtitle otomatis, edit, dan burn-in — lokal di komputermu.',
+    'welcome.tagline': 'Subtitle AI otomatis, edit, lalu burn ke video — semua di komputermu, gratis & privat.',
     'welcome.uploadFirst': 'Upload video pertama',
     'welcome.startTour': 'Jalankan tur singkat',
     'welcome.openLast': 'Buka project terakhir',

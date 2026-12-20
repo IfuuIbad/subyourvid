@@ -667,7 +667,8 @@ export const en = {
     'tour.step.autosubtitle.title': 'Auto-subtitle',
     'tour.step.autosubtitle.body': 'Pick the language, model and settings, then start transcription.',
     'tour.step.cues.title': 'Review the cues',
-    'tour.step.cues.body': 'Check the generated text, then accept the ones you want to keep.',
+    'tour.step.cues.body':
+        'Check the generated text, filter by speaker or "needs review", and fix or delete what’s wrong.',
     'tour.step.speakers.title': 'Speakers',
     'tour.step.speakers.body': 'Open this menu to label speakers, or let auto-detect suggest them.',
     'tour.step.edit.title': 'Edit a cue',
@@ -675,7 +676,8 @@ export const en = {
     'tour.step.style.title': 'Style',
     'tour.step.style.body': 'Switch between item, speaker and all scope, then add effects.',
     'tour.step.export.title': 'Export',
-    'tour.step.export.body': 'Export your subtitles, or burn them into the video — layout fits your source.',
+    'tour.step.export.body':
+        'Export your subtitles, or burn them into the video — Shorts, landscape, or square, with resolution/fps/quality controls.',
     'tour.step.shortcuts.title': 'Shortcuts',
     'tour.step.shortcuts.body': 'Press ? for all shortcuts, or Ctrl+K for the command palette.',
     'tour.next': 'Next',
@@ -686,7 +688,7 @@ export const en = {
     'tour.progress': 'Step {current} of {total}',
 
     // Welcome splash (first run, before the dashboard)
-    'welcome.tagline': 'Automatic subtitles, edit, and burn-in — local on your computer.',
+    'welcome.tagline': 'AI subtitles, edited, burned into your video — all on your machine, free & private.',
     'welcome.uploadFirst': 'Upload your first video',
     'welcome.startTour': 'Run a quick tour',
     'welcome.openLast': 'Open last project',
