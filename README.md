@@ -16,17 +16,26 @@ SubYourVid bikin subtitle otomatis dari video kamu pakai AI (Whisper) yang jalan
 - **Avatar atau nama pembicara di video** — tampilan vtuber-style (avatar + nama), posisi digeser bebas; atau cukup nama, atau subtitle saja — pilih per proyek.
 - **Geser & ukur subtitle langsung di preview** — drag posisi (panduan snap), tarik sudut buat skala, angka X/Y presisi.
 - **Potong video per-frame** — trim, split, susun ulang, tanpa render ulang berkali-kali.
-- **Efek, transisi & template subtitle** — gaya ala software editing profesional: highlight kata, bounce, glow, plus preset populer (MrBeast, Karaoke Pop, Neon Glow).
-- **Export Shorts (9:16) atau landscape (16:9)** — subtitle langsung di-burn ke video.
+- **Timeline dua mode** — tampilan baris per pembicara, atau 4 lajur tetap (Subjudul/Pembicara/Video/Audio) lengkap dengan filmstrip video dan waveform audio — tinggal toggle di header timeline.
+- **Efek, transisi & template subtitle** — gaya ala software editing profesional: highlight kata, bounce, glow, plus preset populer (MrBeast, Karaoke Pop, Neon Glow); simpan gaya sendiri jadi template lewat "Simpan sebagai templat".
+- **Speaker library lintas proyek** — simpan nama/warna/avatar pembicara, pakai lagi di proyek lain, atau ganti nama langsung dari halaman Pembicara.
+- **Export Shorts (9:16), landscape (16:9), atau square (1:1)** — plus kontrol resolusi, fps, encoder (CPU/NVENC), kualitas (CRF), dan toggle burn-subtitle/avatar/SRT terpisah.
 - **Export langsung ke folder** — hasil render masuk ke `Videos\SubYourVid` (bisa diganti), tombol "Buka folder" langsung ke Explorer.
+- **Kelola model Whisper** — unduh/lihat model lewat halaman Model AI di dashboard, tanpa command line.
 - **Tur pemandu** — tur interaktif buat yang baru pertama kali pakai.
-- **Dark/light theme, Bahasa Indonesia & English** — pilih sendiri.
+- **Dark/light theme, Bahasa Indonesia & English** — pilih sendiri, satu klik di header.
 
 ## Tampilan Aplikasi
 
 | Dashboard | Export | Avatar Pembicara |
 | --- | --- | --- |
 | ![Dashboard proyek](docs/qa/ui-refresh/dashboard-dark.png) | ![Dialog export](docs/qa/ui-refresh/export-dialog-dark.png) | ![Avatar di video](docs/qa/avatar-display/probe-avatar-mode-avatar-dark.png) |
+
+> **Jujur soal screenshot:** ketiganya diambil sebelum beberapa perubahan UI terbaru, jadi gak 100% pas lagi —
+> Dashboard belum pakai type-scale/theme-toggle hasil perbaikan token terbaru, dan Export belum nunjukkin
+> layout Square 1:1 serta kontrol resolusi/fps/encoder/kualitas yang sekarang ada. Avatar Pembicara masih akurat.
+> Belum di-regenerate (opsional): `node scripts/fidelity-round.mjs` bikin ulang proof pixel-fidelity terbaru di
+> `docs/qa/fidelity-proof/`, butuh `npm run make:portable` dulu.
 
 ## Cara Pakai
 
@@ -109,13 +118,14 @@ Enggak. GPU itu opsional — kalau ada dan whisper-cli-nya mendukung Vulkan, tra
 
 Dirilis di bawah [Lisensi MIT](LICENSE) — disediakan apa adanya ("as-is"), tanpa garansi dalam bentuk apa pun. SubYourVid adalah perangkat lunak open source; penggunaannya menjadi tanggung jawab kamu sendiri.
 
-Untuk arsitektur, struktur proyek, dan referensi API: lihat folder [docs/](docs/).
+Untuk arsitektur, struktur proyek, dan referensi API: lihat folder [docs/](docs/). Evaluasi akurasi
+Whisper Bahasa Indonesia (model, VAD, prompt) ada di [docs/eval/whisper-id-accuracy.md](docs/eval/whisper-id-accuracy.md).
 
 ---
 
 ## English (brief)
 
-SubYourVid is a free, open-source, local-first subtitle studio: it transcribes your video with Whisper running on your own machine (no cloud upload), lets you edit subtitles frame-accurately, apply styles/effects/templates, then burns them into a Shorts (9:16) or landscape (16:9) export.
+SubYourVid is a free, open-source, local-first subtitle studio: it transcribes your video with Whisper running on your own machine (no cloud upload), lets you edit subtitles frame-accurately in a dual-mode timeline (per-speaker rows, or Subtitle/Speaker/Video/Audio lanes with filmstrip + waveform), apply styles/effects/templates, then burns them into a Shorts (9:16), landscape (16:9), or square (1:1) export with resolution/fps/encoder/quality controls.
 
 - **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal needed.
 - **Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and [docs/development.md](docs/development.md) for developer setup ([architecture.md](docs/architecture.md) / [structure.md](docs/structure.md) / [api.md](docs/api.md) for deeper reference).
