@@ -1,25 +1,26 @@
-export type ThemeMode = 'system' | 'light' | 'dark';
+// Binary on/off (docs/qa/fidelity-proof/parity-table.md): the OS preference
+// only seeds the first visit, never a standing third mode.
+export type ThemeMode = 'light' | 'dark';
 
 const STORAGE_KEY = 'subyourvid.theme';
 
-export function readThemeMode(): ThemeMode {
-    if (typeof window === 'undefined') return 'system';
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored === 'light' || stored === 'dark' ? stored : 'system';
+function systemPrefersDark(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export function resolveDarkMode(mode: ThemeMode): boolean {
-    if (mode === 'dark') return true;
-    if (mode === 'light') return false;
-    return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+export function readThemeMode(): ThemeMode {
+    if (typeof window === 'undefined') return 'dark';
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark') return stored;
+    return systemPrefersDark() ? 'dark' : 'light';
 }
 
 export function applyThemeMode(mode: ThemeMode): void {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(STORAGE_KEY, mode);
-    document.documentElement.classList.toggle('dark', resolveDarkMode(mode));
+    document.documentElement.classList.toggle('dark', mode === 'dark');
 }
 
-export function nextThemeMode(mode: ThemeMode): ThemeMode {
-    return mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system';
+export function toggleThemeMode(mode: ThemeMode): ThemeMode {
+    return mode === 'dark' ? 'light' : 'dark';
 }

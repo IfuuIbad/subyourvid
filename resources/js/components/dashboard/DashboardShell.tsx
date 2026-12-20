@@ -22,10 +22,14 @@ interface DeviceInfo {
     backend: 'vulkan' | 'cpu';
 }
 
-/** Settings menu: theme cycling + re-triggering the welcome splash. */
+/** Settings menu: everything besides the theme toggle, which is its own
+ * direct header control (docs/qa/fidelity-proof/parity-table.md). Currently
+ * just re-triggering the welcome splash; the natural home for more settings. */
 function SettingsMenu({ onShowWelcome }: { onShowWelcome?: () => void }) {
     const t = useT();
     const [open, setOpen] = useState(false);
+
+    if (!onShowWelcome) return null;
 
     return (
         <div className="relative">
@@ -58,23 +62,18 @@ function SettingsMenu({ onShowWelcome }: { onShowWelcome?: () => void }) {
                     role="menu"
                     className="absolute right-0 z-10 mt-1 min-w-max space-y-1 rounded-md border border-line bg-panel p-1 shadow-lg"
                 >
-                    <div role="menuitem">
-                        <ThemeToggle />
-                    </div>
-                    {onShowWelcome && (
-                        <button
-                            type="button"
-                            role="menuitem"
-                            data-welcome-show
-                            onClick={() => {
-                                setOpen(false);
-                                onShowWelcome();
-                            }}
-                            className="block w-full rounded-sm px-2 py-1 text-left text-xs text-ink hover:bg-surface"
-                        >
-                            {t('welcome.show')}
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        data-welcome-show
+                        onClick={() => {
+                            setOpen(false);
+                            onShowWelcome();
+                        }}
+                        className="block w-full rounded-sm px-2 py-1 text-left text-sm text-ink hover:bg-surface-3"
+                    >
+                        {t('welcome.show')}
+                    </button>
                 </div>
             )}
         </div>
@@ -141,7 +140,7 @@ function FreeSpaceDialog({
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
             <div className="w-full max-w-sm space-y-3 rounded-md border border-line bg-panel p-4 shadow-e2">
-                <h2 className="text-sm font-semibold text-ink">{t('dashboard.storage.title')}</h2>
+                <h2 className="text-md font-semibold text-ink">{t('dashboard.storage.title')}</h2>
                 {error && <p className="text-xs text-danger">{error}</p>}
                 {usage.projects.length === 0 ? (
                     <p className="text-xs text-muted">{t('dashboard.storage.empty')}</p>
@@ -186,7 +185,7 @@ function ExportQueueDialog({ jobs, onClose }: { jobs: ExportQueueJob[]; onClose:
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
             <div className="w-full max-w-md space-y-3 rounded-md border border-line bg-panel p-4 shadow-e2">
-                <h2 className="text-sm font-semibold text-ink">{t('dashboard.queue.title')}</h2>
+                <h2 className="text-md font-semibold text-ink">{t('dashboard.queue.title')}</h2>
                 {jobs.length === 0 ? (
                     <p className="text-xs text-muted">{t('dashboard.queue.empty')}</p>
                 ) : (
@@ -225,7 +224,7 @@ function ExportQueueDialog({ jobs, onClose }: { jobs: ExportQueueJob[]; onClose:
                                             aria-valuemin={0}
                                             aria-valuemax={100}
                                             aria-label={job.projectName}
-                                            className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface"
+                                            className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-4"
                                         >
                                             <div className="h-full bg-accent" style={{ width: `${job.progress}%` }} />
                                         </div>
@@ -266,7 +265,7 @@ function NavLink({
             href={href}
             aria-current={active ? 'page' : undefined}
             className={`flex h-7 items-center gap-2 rounded-sm px-2 text-sm font-medium no-underline ${
-                active ? 'bg-surface-3 text-ink' : 'text-secondary hover:bg-surface'
+                active ? 'bg-surface-3 text-ink' : 'text-secondary hover:bg-surface-3'
             }`}
         >
             <span className={active ? 'text-accent-text' : ''}>{icon}</span>
@@ -425,6 +424,7 @@ export function DashboardShell({
                 <span className="flex-1" />
                 <DevicePill device={device} />
                 <LanguageSegmented />
+                <ThemeToggle />
                 <SettingsMenu onShowWelcome={onShowWelcome} />
                 <input
                     ref={fallbackInputRef}

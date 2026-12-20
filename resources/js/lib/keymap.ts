@@ -16,7 +16,7 @@ export interface Shortcut {
 export const keymap: Shortcut[] = [
     { id: 'help.toggle-cheatsheet', keys: ['?'], group: 'global' },
     { id: 'help.command-palette', keys: ['Ctrl', 'K'], group: 'global' },
-    { id: 'theme.cycle', keys: ['Ctrl', 'Shift', 'L'], group: 'global' },
+    { id: 'theme.toggle', keys: ['Ctrl', 'Shift', 'L'], group: 'global' },
     { id: 'project.save', keys: ['Ctrl', 'S'], group: 'project' },
     { id: 'project.export', keys: ['Ctrl', 'E'], group: 'project' },
     { id: 'edit.undo', keys: ['Ctrl', 'Z'], group: 'edit' },

@@ -53,7 +53,7 @@ export function handleEditorKey(event: KeyEventLike & { preventDefault?: () => v
         case 'help.command-palette':
             ctx.openPalette();
             break;
-        case 'theme.cycle':
+        case 'theme.toggle':
             // ThemeToggle owns this shortcut (it owns the theme state).
             break;
         case 'project.save':
