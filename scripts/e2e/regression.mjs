@@ -307,14 +307,6 @@ async function pollSubtitle(subtitleUrl, predicate, timeoutMs = WAIT) {
     return sub;
 }
 
-/** Opens a collapsible PropertiesPanel section if it isn't already open; open/closed
- * state persists per browser profile, so a blind click can toggle it shut instead. */
-async function openSection(page, id) {
-    const details = page.locator(`[data-section="${id}"]`);
-    const isOpen = await details.evaluate((el) => el.open);
-    if (!isOpen) await details.locator('summary').click();
-}
-
 async function selectedCueIds(page) {
     return page
         .locator('[data-cue-row]')
@@ -443,7 +435,7 @@ async function main() {
             // A short synthetic clip can legitimately transcribe into 0-1 segments;
             // top up so the rest of the journey always has a cue to work with.
             let cueIds = await selectedCueIds(page);
-            const addButton = page.getByRole('button', { name: 'Add cue at playhead' });
+            const addButton = page.getByRole('button', { name: 'Add cue' });
             while (cueIds.length < 1) {
                 const before = cueIds.length;
                 await addButton.click();
@@ -511,7 +503,6 @@ async function main() {
         await step(page, 'cue-position-drag', null, async () => {
             const cueIds = await selectedCueIds(page);
             await page.click(`[data-cue-row="${cueIds[0]}"]`);
-            await openSection(page, 'position');
 
             const canvas = page.locator('canvas');
             const box = await canvas.boundingBox();
@@ -580,7 +571,6 @@ async function main() {
             await page.reload({ waitUntil: 'networkidle' });
             const cueIds = await selectedCueIds(page);
             await page.click(`[data-cue-row="${cueIds[0]}"]`);
-            await openSection(page, 'position');
             const resetButton = page.locator('[data-position-reset]');
             await resetButton.waitFor({ state: 'visible', timeout: WAIT });
             assert(
