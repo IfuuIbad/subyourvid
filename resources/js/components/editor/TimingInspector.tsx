@@ -15,18 +15,27 @@ interface Props {
     style?: CSSProperties;
 }
 
+// No artifact slot (the literal cue-panel port has none) — collapsed by
+// default so it doesn't push the pixel layout off the artifact's shape, but
+// the frame-nudge timing controls stay one click away since they're real,
+// precise functionality with no other home.
 export function TimingInspector({ cue, fps, playheadFrame, onSetTiming, className, style }: Props) {
     const t = useT();
     return (
-        <section className={`flex flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
-            <header className="flex items-center justify-between border-b border-line px-3 py-2">
-                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('inspector.title')}</h2>
+        <details className={`group flex flex-col border border-line bg-panel ${className ?? ''}`} style={style}>
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 border-b border-line px-3 py-2 marker:content-none [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted uppercase">
+                    <span aria-hidden className="inline-block transition-transform group-open:rotate-90">
+                        ▸
+                    </span>
+                    {t('inspector.title')}
+                </span>
                 {cue && (
                     <span className="text-xs tabular-nums text-muted">
                         {formatNumber(duration(cue), intlLocale())} f · {timecode(fps, duration(cue))}
                     </span>
                 )}
-            </header>
+            </summary>
 
             {!cue ? (
                 <p className="px-3 py-2 text-xs text-muted">{t('inspector.noSelection')}</p>
@@ -66,7 +75,7 @@ export function TimingInspector({ cue, fps, playheadFrame, onSetTiming, classNam
                     </div>
                 </div>
             )}
-        </section>
+        </details>
     );
 }
 

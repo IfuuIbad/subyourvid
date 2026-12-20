@@ -1,17 +1,20 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 
 import { intlLocale, useT, type MessageKey } from '../../i18n';
-import { type Cue, duration } from '../../../../lib/subtitle';
+import { cpsOf, type Cue } from '../../../../lib/subtitle';
 import type { Speaker } from '../../../../lib/subtitle';
 import type { DetectionMode } from '../../../../lib/diarization';
 import { isCueStyleEmpty, type CuePlacement, type CueStyle } from '../../../../lib/style';
-import { btnDanger, btnGhost, btnPrimary, btnSecondary } from '../../lib/buttons';
+import { chip, iconBtn24 } from '../../lib/buttons';
 import { formatNumber } from '../../lib/format';
-import { timecode } from '../../../../lib/time';
+import { timecodeMsShort } from '../../../../lib/time';
 import type { Fps } from '../../../../lib/time';
 import { ContextMenu } from './CueContextMenu';
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+/** Above this, a cue reads too fast (docs/DESIGN.md readability guidance). */
+const CPS_WARNING_THRESHOLD = 17;
 
 /** Placement quick-glyphs for the cue rows (labels live in i18n). */
 const placementIcons: Record<CuePlacement, string> = {
@@ -21,6 +24,8 @@ const placementIcons: Record<CuePlacement, string> = {
     leftSmall: '◀',
     rightSmall: '▶',
 };
+
+type CueFilter = 'all' | 'needsReview' | number;
 
 interface Props {
     cues: Cue[];
@@ -85,6 +90,9 @@ export function CueListPanel({
     const [preEdit, setPreEdit] = useState('');
     // Right-click menu for a cue row (position + target cue).
     const [menu, setMenu] = useState<{ x: number; y: number; cueId: number } | null>(null);
+    const [filter, setFilter] = useState<CueFilter>('all');
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [search, setSearch] = useState('');
 
     const startEditing = (id: number, text: string) => {
         setPreEdit(text);
@@ -104,6 +112,14 @@ export function CueListPanel({
     const canSplit = selected !== undefined && selected.startFrame < playheadFrame && playheadFrame < selected.endFrame;
     const canMerge = selectedIndex !== -1 && selectedIndex < cues.length - 1;
     const canShiftBack = cues.length > 0 && cues.every((cue) => cue.startFrame >= 1);
+    const needsReviewCount = cues.filter((cue) => cue.speakerSuggested === true).length;
+    const query = search.trim().toLowerCase();
+    const visibleCues = cues.filter((cue) => {
+        if (filter === 'needsReview' && cue.speakerSuggested !== true) return false;
+        if (typeof filter === 'number' && cue.speakerId !== filter) return false;
+        if (query !== '' && !cue.text.toLowerCase().includes(query)) return false;
+        return true;
+    });
 
     return (
         <section
@@ -111,45 +127,143 @@ export function CueListPanel({
             style={style}
             onContextMenu={(event) => event.preventDefault()}
         >
-            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
-                <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('cues.title')}</h2>
-                <span className="flex items-center gap-2 text-xs text-muted">
-                    {saveState === 'error' ? (
-                        <button
-                            type="button"
-                            onClick={onRetrySave}
-                            title={t('error.saveFailed')}
-                            className="text-danger hover:underline"
-                        >
-                            {t('cues.saveError')} — {t('error.retry')}
-                        </button>
-                    ) : (
-                        <span>{saveState === 'saving' ? t('cues.saving') : t('cues.saved')}</span>
-                    )}
-                    <span>{formatNumber(cues.length, intlLocale())}</span>
-                </span>
+            <header className="flex h-10 shrink-0 items-center gap-2 border-b border-subtle py-0 pr-2 pl-3">
+                <h2 className="text-[13px] font-semibold">{t('cues.title')}</h2>
+                <span className="text-[11px] text-muted">{formatNumber(cues.length, intlLocale())}</span>
+                <span className="flex-1" />
+                {saveState === 'error' && (
+                    <button
+                        type="button"
+                        onClick={onRetrySave}
+                        title={t('error.saveFailed')}
+                        className="text-xs text-danger hover:underline"
+                    >
+                        {t('cues.saveError')} — {t('error.retry')}
+                    </button>
+                )}
+                <button
+                    type="button"
+                    aria-label={t('cues.search')}
+                    aria-pressed={searchOpen}
+                    onClick={() => setSearchOpen((open) => !open)}
+                    className={iconBtn24}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <circle cx="7" cy="7" r="4.5" />
+                        <path d="M10.5 10.5L14 14" />
+                    </svg>
+                </button>
+                <button type="button" aria-label={t('cues.add')} onClick={onAdd} className={iconBtn24}>
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M8 3v10M3 8h10" />
+                    </svg>
+                </button>
             </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
-                {cues.length === 0 && <p className="px-3 py-2 text-xs text-muted">{t('cues.empty')}</p>}
-                {cues.map((cue, index) => {
+            {searchOpen && (
+                <div className="border-b border-subtle px-3 py-2">
+                    <input
+                        autoFocus
+                        type="text"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder={t('cues.search')}
+                        className="w-full rounded-sm border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
+                    />
+                </div>
+            )}
+
+            <div className="flex flex-wrap gap-1.5 border-b border-subtle px-3 py-2">
+                <button
+                    type="button"
+                    aria-pressed={filter === 'all'}
+                    onClick={() => setFilter('all')}
+                    className={chip(filter === 'all')}
+                >
+                    {t('cues.filterAll')}
+                </button>
+                {speakers.map((speaker) => (
+                    <button
+                        key={speaker.id}
+                        type="button"
+                        aria-pressed={filter === speaker.id}
+                        onClick={() => setFilter(speaker.id)}
+                        className={chip(filter === speaker.id)}
+                    >
+                        <span
+                            aria-hidden
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: speaker.color }}
+                        />
+                        {speaker.name}
+                    </button>
+                ))}
+                {needsReviewCount > 0 && (
+                    <button
+                        type="button"
+                        aria-pressed={filter === 'needsReview'}
+                        onClick={() => setFilter('needsReview')}
+                        className={`${chip(filter === 'needsReview')} text-warning`}
+                    >
+                        {t('cues.needsReview', { count: needsReviewCount })}
+                    </button>
+                )}
+            </div>
+
+            <div
+                role="grid"
+                aria-label={t('cues.title')}
+                className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5"
+            >
+                {visibleCues.length === 0 && <p className="px-3 py-2 text-xs text-muted">{t('cues.empty')}</p>}
+                {visibleCues.map((cue) => {
+                    const index = cues.findIndex((candidate) => candidate.id === cue.id);
                     const active = cue.id === activeCueId;
                     const selectedRow = cue.id === selectedCueId;
                     const hasBadges =
                         overlapIds.has(cue.id) || !isCueStyleEmpty(cueStyles[cue.id]) || cue.speakerSuggested === true;
                     const speaker = speakers.find((candidate) => candidate.id === cue.speakerId);
+                    const cps = cpsOf(cue, fps);
                     return (
                         <div
                             key={cue.id}
+                            role="row"
+                            aria-selected={selectedRow}
                             onContextMenu={(event) => {
                                 event.preventDefault();
                                 event.stopPropagation();
                                 onSelect(cue.id);
                                 setMenu({ x: event.clientX, y: event.clientY, cueId: cue.id });
                             }}
-                            className={`relative border-b border-subtle ${selectedRow ? 'bg-accent-subtle' : active ? 'bg-accent/5' : ''}`}
+                            className={`relative rounded-sm border ${
+                                selectedRow
+                                    ? 'border-accent-border bg-accent-subtle'
+                                    : active
+                                      ? 'border-transparent bg-accent/5'
+                                      : 'border-transparent'
+                            }`}
                         >
-                            {active && <span className="absolute top-0 bottom-0 left-0 w-0.5 bg-accent" />}
+                            {active && (
+                                <span className="absolute top-0.5 bottom-0.5 left-0 w-0.5 rounded-full bg-accent" />
+                            )}
                             {/* Badge layer sits outside the row button (buttons can't nest); the override badge clears on click. */}
                             {hasBadges && (
                                 <div className="pointer-events-none absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-1">
@@ -184,8 +298,10 @@ export function CueListPanel({
                                 </div>
                             )}
                             {editingId === cue.id ? (
-                                <div className="flex gap-2 px-3 py-2">
-                                    <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{index + 1}</span>
+                                <div className="flex gap-2.5 px-2.5 py-2">
+                                    <span className="w-[18px] shrink-0 text-right text-[11px] leading-4 text-muted tabular-nums">
+                                        {index + 1}
+                                    </span>
                                     <textarea
                                         autoFocus
                                         rows={2}
@@ -216,22 +332,32 @@ export function CueListPanel({
                                             startEditing(cue.id, cue.text);
                                         }
                                     }}
-                                    className={`flex w-full gap-2 py-2 pl-3 text-left ${
-                                        cue.speakerSuggested === true ? 'pr-40' : hasBadges ? 'pr-24' : 'pr-3'
-                                    } ${selectedRow ? 'text-ink' : 'text-muted hover:bg-surface'}`}
+                                    className={`flex w-full gap-2.5 py-2 pl-2.5 text-left ${
+                                        cue.speakerSuggested === true ? 'pr-40' : hasBadges ? 'pr-24' : 'pr-2.5'
+                                    }`}
                                 >
-                                    <span className="w-5 shrink-0 text-xs tabular-nums">{index + 1}</span>
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-sm">{cue.text}</span>
-                                        <span className="block text-xs tabular-nums">
-                                            {formatNumber(cue.startFrame, intlLocale())}–
-                                            {formatNumber(cue.endFrame, intlLocale())} ·{' '}
-                                            {formatNumber(duration(cue), intlLocale())} f
-                                            <span className="ml-2 text-muted/60">
-                                                {timecode(fps, cue.startFrame)}–{timecode(fps, cue.endFrame)}
+                                    <span className="w-[18px] shrink-0 text-right text-[11px] leading-4 text-muted tabular-nums">
+                                        {index + 1}
+                                    </span>
+                                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                                        <span className="flex items-center gap-2">
+                                            <span className="text-xs leading-4 text-secondary tabular-nums">
+                                                {timecodeMsShort(fps, cue.startFrame)} →{' '}
+                                                {timecodeMsShort(fps, cue.endFrame)}
                                             </span>
+                                            <span className="flex-1" />
+                                            <span
+                                                className={`text-[11px] tabular-nums ${cps > CPS_WARNING_THRESHOLD ? 'text-warning' : 'text-muted'}`}
+                                            >
+                                                {cps} cps
+                                            </span>
+                                        </span>
+                                        <span className="block truncate text-[13px] leading-[18px] text-ink">
+                                            {cue.text}
+                                        </span>
+                                        <span className="flex flex-wrap items-center gap-1.5">
                                             {speaker && (
-                                                <span className="ml-2 inline-flex items-center gap-1">
+                                                <span className="inline-flex items-center gap-1.5 text-xs text-secondary">
                                                     <span
                                                         aria-hidden
                                                         className="h-2 w-2 shrink-0 rounded-full"
@@ -241,14 +367,14 @@ export function CueListPanel({
                                                 </span>
                                             )}
                                             {!speaker && speakers.length > 0 && speakerMode === 'manual' && (
-                                                <span data-speaker-hint={cue.id} className="ml-2 text-muted/60 italic">
+                                                <span data-speaker-hint={cue.id} className="text-xs text-muted italic">
                                                     {t('cues.speakerHint')}
                                                 </span>
                                             )}
                                             {cue.placement && (
                                                 <span
-                                                    className="ml-1.5"
                                                     title={t(`placement.${cue.placement}` as MessageKey)}
+                                                    className="text-xs"
                                                 >
                                                     {placementIcons[cue.placement]}
                                                 </span>
@@ -260,62 +386,6 @@ export function CueListPanel({
                         </div>
                     );
                 })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 border-t border-subtle px-2 py-2">
-                <button type="button" onClick={onAdd} className={btnPrimary}>
-                    {t('cues.add')}
-                </button>
-                {selected !== undefined && (
-                    <>
-                        <button type="button" onClick={() => onInsertBefore(selected.id)} className={btnSecondary}>
-                            {t('cues.insertBefore')}
-                        </button>
-                        <button type="button" onClick={() => onInsertAfter(selected.id)} className={btnSecondary}>
-                            {t('cues.insertAfter')}
-                        </button>
-                    </>
-                )}
-                <span className="mx-1 h-4 w-px bg-line" />
-                <button
-                    type="button"
-                    disabled={selected === undefined}
-                    onClick={() => selected && onDuplicate(selected.id)}
-                    className={btnGhost}
-                >
-                    {t('cues.duplicate')}
-                </button>
-                <button
-                    type="button"
-                    disabled={selected === undefined}
-                    onClick={() => selected && onDelete(selected.id)}
-                    className={btnDanger}
-                >
-                    {t('cues.delete')}
-                </button>
-                <button
-                    type="button"
-                    disabled={!canSplit}
-                    onClick={() => selected && onSplit(selected.id)}
-                    className={btnGhost}
-                >
-                    {t('cues.split')}
-                </button>
-                <button
-                    type="button"
-                    disabled={!canMerge}
-                    onClick={() => selected && onMerge(selected.id)}
-                    className={btnGhost}
-                >
-                    {t('cues.merge')}
-                </button>
-                <span className="mx-1 h-4 w-px bg-line" />
-                <button type="button" disabled={!canShiftBack} onClick={() => onShiftAll(-1)} className={btnGhost}>
-                    {t('cues.shiftBack')}
-                </button>
-                <button type="button" disabled={cues.length === 0} onClick={() => onShiftAll(1)} className={btnGhost}>
-                    {t('cues.shiftForward')}
-                </button>
             </div>
 
             {menu && (
@@ -333,6 +403,12 @@ export function CueListPanel({
                             onSelect: () => onDuplicate(menu.cueId),
                         },
                         { label: t('cues.menu.delete'), danger: true, onSelect: () => onDelete(menu.cueId) },
+                        ...(canSplit
+                            ? [{ label: t('cues.split'), separatorBefore: true, onSelect: () => onSplit(menu.cueId) }]
+                            : []),
+                        ...(canMerge ? [{ label: t('cues.merge'), onSelect: () => onMerge(menu.cueId) }] : []),
+                        ...(canShiftBack ? [{ label: t('cues.shiftBack'), onSelect: () => onShiftAll(-1) }] : []),
+                        { label: t('cues.shiftForward'), onSelect: () => onShiftAll(1) },
                     ]}
                 />
             )}
