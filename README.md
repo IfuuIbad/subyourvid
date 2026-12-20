@@ -63,21 +63,21 @@ Ingin berkontribusi? Lihat [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Kebutuhan Sistem
 
 - Windows 10 atau lebih baru (64-bit)
-- Minimum: CPU 4-core, RAM 8 GB
-- Disarankan: RAM 16 GB kalau mau pakai model `medium`/`large-v3`
+- Minimum: CPU 4-core, RAM 8 GB (pakai model `tiny`/`base`/`small` kalau RAM terbatas)
+- Disarankan: RAM 16 GB — default aplikasi (`large-v3`) butuh ini untuk akurasi terbaik
 - GPU: opsional, bukan syarat. Kalau whisper-cli-nya dibangun dengan dukungan Vulkan dan GPU
   terdeteksi, transkripsi otomatis pakai GPU (lebih cepat); tanpa itu, CPU tetap jalan normal.
   VRAM yang terpakai kira-kira sama dengan RAM di tabel model — kartu 8 GB (misalnya RX 6600 XT)
-  aman untuk model `small`–`medium`.
+  aman untuk model `small`–`large-v3`.
 - RAM/VRAM per model (dipakai saat transkripsi berjalan):
 
   | Model | RAM/VRAM | Catatan |
   | --- | --- | --- |
   | `tiny` | ~1 GB | Tercepat, akurasi terendah |
   | `base` | ~1 GB | Draf cepat |
-  | `small` | ~2 GB | **Default yang disarankan** |
+  | `small` | ~2 GB | Lebih cepat, akurasi lebih rendah |
   | `medium` | ~5 GB | Lebih akurat, lebih lambat |
-  | `large-v3` | ~8 GB | Akurasi terbaik |
+  | `large-v3` | ~8 GB | **Default yang disarankan** — akurasi terbaik |
 
   Angka kasar, tergantung panjang audio dan CPU/GPU — lihat [docs/development.md](docs/development.md#whisper-models-approximate).
 - whisper-cli: sudah dibundel di paket Windows; ffmpeg: diunduh otomatis saat pertama kali jalan, gak perlu install manual
@@ -119,7 +119,7 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
 
 - **Windows:** download `SubYourVid-win64.zip` from [Releases](https://github.com/IfuuIbad/subyourvid/releases/latest), extract, double-click `start.bat`. No terminal needed.
 - **Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and [docs/development.md](docs/development.md) for developer setup ([architecture.md](docs/architecture.md) / [structure.md](docs/structure.md) / [api.md](docs/api.md) for deeper reference).
-- **System requirements:** 4-core CPU, 8 GB RAM minimum (16 GB recommended for `medium`/`large-v3`). A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. If a machine has no Vulkan-capable driver at all, SubYourVid falls back to CPU on its own and shows a notice in the transcribe dialog instead of failing. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`medium`).
+- **System requirements:** 4-core CPU, 8 GB RAM minimum (use `tiny`/`base`/`small` on limited RAM), 16 GB recommended — the app's default model (`large-v3`) needs it for best accuracy. A GPU is optional — if whisper-cli is built with Vulkan support and a GPU is detected, transcription defaults to it and runs faster; otherwise CPU works fine. If a machine has no Vulkan-capable driver at all, SubYourVid falls back to CPU on its own and shows a notice in the transcribe dialog instead of failing. VRAM use tracks the RAM figures below (an 8 GB card covers `small`-`large-v3`).
 - **Exports land directly in `Videos\SubYourVid`** (editable in the Export dialog) — no download step; "Open folder" jumps straight to the file in Explorer.
 - **Uninstalling:** run `Uninstall SubYourVid.bat` in the install folder — it stops any running SubYourVid and offers to delete the data folder at `%LOCALAPPDATA%\SubYourVid` (with an option to back up your project videos to the Desktop first), then just delete the install folder yourself. No "Apps & Features" entry — it's a portable app with no installer.
 
@@ -127,8 +127,8 @@ SubYourVid is a free, open-source, local-first subtitle studio: it transcribes y
   | --- | --- | --- |
   | `tiny` | ~1 GB | Fastest, least accurate |
   | `base` | ~1 GB | Quick drafts |
-  | `small` | ~2 GB | **Recommended default** |
+  | `small` | ~2 GB | Faster, less accurate |
   | `medium` | ~5 GB | More accurate, slower |
-  | `large-v3` | ~8 GB | Best accuracy |
+  | `large-v3` | ~8 GB | **Recommended default** — best accuracy |
 
 Licensed under [MIT](LICENSE), provided as-is.
