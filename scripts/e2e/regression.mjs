@@ -45,6 +45,13 @@ const INSTALL_DIR = path.join(os.tmpdir(), `syv-regression-install-${STAMP}`);
 const DATA_DIR = path.join(os.tmpdir(), `syv-regression-data-${STAMP}`);
 const FIXTURE_DIR = path.join(os.tmpdir(), 'syv-regression-fixtures');
 
+// The app's export folder defaults to the real, user-visible
+// <home>/Videos/SubYourVid — this gate must never write there. Point it at
+// the isolated data dir instead; REAL_EXPORT_DIR is only used below to prove
+// (and enforce) that nothing still lands in the real one.
+const EXPORT_DIR = path.join(DATA_DIR, 'exports');
+const REAL_EXPORT_DIR = path.join(process.env.USERPROFILE ?? os.homedir(), 'Videos', 'SubYourVid');
+
 const WAIT = 15_000;
 const WHISPER_WAIT = 180_000;
 const DIARIZE_WAIT = 90_000; // bounded: a run stuck at 99% must fail, not hang forever
@@ -120,6 +127,46 @@ function assertPortFree(port) {
             resolve();
         });
     });
+}
+
+/** Points the running app's export folder at the isolated EXPORT_DIR instead
+ * of the real, user-visible default. */
+async function isolateExportDir() {
+    const response = await fetch(`${BASE}/api/export-settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: EXPORT_DIR }),
+    });
+    if (!response.ok) {
+        throw new Error(`failed to isolate export dir: ${response.status} ${await response.text()}`);
+    }
+}
+
+function listFiles(dir) {
+    try {
+        return new Set(fs.readdirSync(dir));
+    } catch {
+        return new Set();
+    }
+}
+
+/** Belt-and-suspenders on top of isolateExportDir(): deletes anything that
+ * still appeared in the real default export folder during this run, even on
+ * a failing run. Reports (and fails the run on) leftovers it can't delete. */
+function sweepRealExportDir(before) {
+    const leftovers = [];
+    for (const name of listFiles(REAL_EXPORT_DIR)) {
+        if (before.has(name)) continue;
+        try {
+            fs.rmSync(path.join(REAL_EXPORT_DIR, name), { recursive: true, force: true });
+        } catch (error) {
+            leftovers.push(`${name} (${error.message})`);
+        }
+    }
+    if (leftovers.length > 0) {
+        console.error(`REGRESSION GATE CLEANUP FAILED: left artifacts in ${REAL_EXPORT_DIR}: ${leftovers.join(', ')}`);
+        process.exitCode = 1;
+    }
 }
 
 async function waitForUp(timeoutMs) {
@@ -337,6 +384,7 @@ async function main() {
                 stdio: ['ignore', workerLog, workerLog],
             });
             await waitForUp(60_000);
+            await isolateExportDir();
         });
 
         await step(null, 'stale-build-guard', 'GET /dashboard html', async () => {
@@ -625,7 +673,11 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error(`\nREGRESSION GATE FAILED: ${error.message}`);
-    process.exitCode = 1;
-});
+const filesInRealExportDirBeforeRun = listFiles(REAL_EXPORT_DIR);
+
+main()
+    .catch((error) => {
+        console.error(`\nREGRESSION GATE FAILED: ${error.message}`);
+        process.exitCode = 1;
+    })
+    .finally(() => sweepRealExportDir(filesInRealExportDirBeforeRun));
