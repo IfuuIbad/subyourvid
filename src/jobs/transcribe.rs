@@ -111,7 +111,17 @@ async fn run(
     // them; both futures end together when the whisper run closes the channel.
     let (percents, updates) = unbounded_channel();
     let (segments, written) = tokio::join!(
-        whisper::transcribe(config, model, language, device, &wav, &fps, &noise, percents),
+        whisper::transcribe(
+            config,
+            model,
+            language,
+            device,
+            &wav,
+            &fps,
+            &noise,
+            project.keywords.as_deref(),
+            percents,
+        ),
         save_progress(updates, project.id, model, language, &timing),
     );
     let segments = segments?;

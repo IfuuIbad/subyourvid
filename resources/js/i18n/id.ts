@@ -560,6 +560,10 @@ export const id: typeof en = {
     'transcribe.language.auto': 'Otomatis',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'Inggris',
+    'transcribe.keywords.label': 'Kata kunci proyek',
+    'transcribe.keywords.placeholder': 'co: SuperVOOC, GadgetGaul, Wawancara Ep.12, nama orang',
+    'transcribe.keywords.hint':
+        'Whisper sering salah dengar nama brand/orang yang jarang (contoh: SuperVOOC jadi sepotong). Daftar ini membantu mesin mengenali kata-kata langka itu saat transkripsi otomatis. Membantu, tidak menjamin 100%.',
     'transcribe.model.small.hint': '~470 MB · lebih cepat, akurasi lebih rendah',
     'transcribe.model.base.hint': '~140 MB · draf cepat',
     'transcribe.model.large-v3.hint': '~3 GB · default yang disarankan, akurasi terbaik',

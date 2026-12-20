@@ -412,6 +412,7 @@ pub async fn transcribe(
     audio: &Path,
     fps: &Fps,
     settings: &NoiseSettings,
+    keywords: Option<&str>,
     progress: UnboundedSender<f32>,
 ) -> Result<Vec<Segment>, WhisperError> {
     let device = effective_device(device);
@@ -424,10 +425,19 @@ pub async fn transcribe(
     }
     // whisper.cpp only writes JSON to `<base>.json`, never stdout.
     let out_base = audio.with_extension("");
-    let mut run = Process::new(args(config, &model_file, language, device, audio, &out_base, settings))
-        .forever()
-        .start()
-        .map_err(|error| WhisperError::Process(error.to_string()))?;
+    let mut run = Process::new(args(
+        config,
+        &model_file,
+        language,
+        device,
+        audio,
+        &out_base,
+        settings,
+        keywords,
+    ))
+    .forever()
+    .start()
+    .map_err(|error| WhisperError::Process(error.to_string()))?;
     stream_progress(&mut run, &progress).await;
     let result = run
         .wait()
@@ -462,6 +472,16 @@ fn vad_model_arg(config: &Whisper) -> String {
 /// CER 47.1% -> 38.4%; see `scripts/eval-whisper-id/results.jsonl`.
 const INDONESIAN_PROMPT: &str = "Obrolan santai bahasa Indonesia gaul (gue, lo, anjing, cok, najis, bangsat, kampret), dengan campur kata bahasa Inggris.";
 
+/// Appends the project's keywords (proper nouns/brands/names the user
+/// listed) to the base prompt — whisper.cpp has no `--hotwords` flag in
+/// this build, so `--prompt` is the only lever for biasing rare words.
+fn build_prompt(keywords: Option<&str>) -> String {
+    match keywords.map(str::trim).filter(|keywords| !keywords.is_empty()) {
+        Some(keywords) => format!("{INDONESIAN_PROMPT} Kata kunci: {keywords}."),
+        None => INDONESIAN_PROMPT.to_string(),
+    }
+}
+
 /// Fixes whisper.cpp's most common Indonesian profanity near-misses: "cok"
 /// misheard as "co", and "najis" misheard as "nasis" or "majis". Word-boundary
 /// and case-insensitive; deliberately excludes "Adik" -> "anjing" (also seen
@@ -488,6 +508,7 @@ fn normalize_indonesian_slang(text: &str) -> String {
 
 /// `Auto` omits `--language` entirely so whisper.cpp runs its own detection.
 /// The noise settings map 1:1 onto whisper-cli's VAD/no-speech flags.
+#[allow(clippy::too_many_arguments)]
 fn args(
     config: &Whisper,
     model_file: &Path,
@@ -496,6 +517,7 @@ fn args(
     audio: &Path,
     out_base: &Path,
     settings: &NoiseSettings,
+    keywords: Option<&str>,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         config.bin.as_str(),
@@ -523,7 +545,7 @@ fn args(
     }
     if language == WhisperLanguage::Id {
         args.push("--prompt".into());
-        args.push(INDONESIAN_PROMPT.into());
+        args.push(build_prompt(keywords).into());
     }
     if device == WhisperDevice::Cpu {
         args.push("-ng".into());
@@ -796,6 +818,15 @@ mod tests {
     }
 
     fn device_args_for(language: WhisperLanguage, device: WhisperDevice, settings: &NoiseSettings) -> Vec<String> {
+        keyword_args_for(language, device, settings, None)
+    }
+
+    fn keyword_args_for(
+        language: WhisperLanguage,
+        device: WhisperDevice,
+        settings: &NoiseSettings,
+        keywords: Option<&str>,
+    ) -> Vec<String> {
         let config = Whisper {
             bin: "whisper-cli".to_string(),
             models_dir: "models".to_string(),
@@ -810,6 +841,7 @@ mod tests {
             Path::new("audio.wav"),
             Path::new("audio"),
             settings,
+            keywords,
         )
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -949,6 +981,46 @@ mod tests {
     fn omits_the_prompt_for_auto_and_english() {
         assert!(!args_for(WhisperLanguage::Auto).iter().any(|arg| arg == "--prompt"));
         assert!(!args_for(WhisperLanguage::En).iter().any(|arg| arg == "--prompt"));
+    }
+
+    #[test]
+    fn appends_project_keywords_to_the_indonesian_prompt() {
+        let args = keyword_args_for(
+            WhisperLanguage::Id,
+            WhisperDevice::Gpu,
+            &NoiseSettings::default(),
+            Some("SuperVOOC, GadgetGaul"),
+        );
+        let prompt = args.windows(2).find(|pair| pair[0] == "--prompt").map(|pair| &pair[1]);
+        assert_eq!(
+            prompt,
+            Some(&format!("{INDONESIAN_PROMPT} Kata kunci: SuperVOOC, GadgetGaul.").to_string())
+        );
+    }
+
+    #[test]
+    fn blank_or_missing_keywords_leave_the_base_prompt_untouched() {
+        for keywords in [None, Some(""), Some("   ")] {
+            let args = keyword_args_for(
+                WhisperLanguage::Id,
+                WhisperDevice::Gpu,
+                &NoiseSettings::default(),
+                keywords,
+            );
+            let prompt = args
+                .windows(2)
+                .find(|pair| pair[0] == "--prompt")
+                .map(|pair| pair[1].clone());
+            assert_eq!(prompt, Some(INDONESIAN_PROMPT.to_string()));
+        }
+    }
+
+    #[test]
+    fn keywords_never_surface_without_the_indonesian_prompt() {
+        for language in [WhisperLanguage::Auto, WhisperLanguage::En] {
+            let args = keyword_args_for(language, WhisperDevice::Gpu, &NoiseSettings::default(), Some("Brand"));
+            assert!(!args.iter().any(|arg| arg == "--prompt"));
+        }
     }
 
     #[test]

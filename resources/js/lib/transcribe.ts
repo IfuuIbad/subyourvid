@@ -71,14 +71,17 @@ export function isCustomNoise(noise: NoiseSettings): boolean {
     );
 }
 
-/** The POST body for a transcribe run: chosen model + pinned language + noise knobs + device. */
+/** The POST body for a transcribe run: chosen model + pinned language + noise knobs + device
+ * + project keywords. Blank keywords are omitted so an un-edited re-run keeps
+ * the project's previously saved list instead of overwriting it with an empty string. */
 export function startBody(
     model: string,
     language: LanguageChoice,
     noise: NoiseSettings,
     device: DeviceChoice,
-): { model: string; language: LanguageChoice; device: DeviceChoice } & NoiseSettings {
-    return { model, language, device, ...noise };
+    keywords: string,
+): { model: string; language: LanguageChoice; device: DeviceChoice; keywords?: string } & NoiseSettings {
+    return { model, language, device, ...noise, ...(keywords.trim() ? { keywords: keywords.trim() } : {}) };
 }
 
 /** Review step label for the run's language; unknown values fall back to auto. */

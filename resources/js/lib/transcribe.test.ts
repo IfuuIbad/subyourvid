@@ -172,16 +172,32 @@ describe('language picker choices', () => {
     });
 
     it('builds the start request args from the picked model and language', () => {
-        expect(startBody('small', 'id', defaultNoise(), 'gpu')).toEqual({
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '')).toEqual({
             model: 'small',
             language: 'id',
             device: 'gpu',
             ...defaultNoise(),
         });
-        expect(startBody('base', 'auto', defaultNoise(), 'cpu')).toEqual({
+        expect(startBody('base', 'auto', defaultNoise(), 'cpu', '')).toEqual({
             model: 'base',
             language: 'auto',
             device: 'cpu',
+            ...defaultNoise(),
+        });
+    });
+
+    it('includes trimmed keywords in the start body, omitting them when blank', () => {
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '  SuperVOOC, GadgetGaul  ')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
+            keywords: 'SuperVOOC, GadgetGaul',
+            ...defaultNoise(),
+        });
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '   ')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
             ...defaultNoise(),
         });
     });
@@ -440,7 +456,7 @@ describe('noise settings', () => {
             noSpeechThreshold: 0.8,
             denoise: true,
         };
-        expect(startBody('small', 'id', noise, 'gpu')).toEqual({
+        expect(startBody('small', 'id', noise, 'gpu', '')).toEqual({
             model: 'small',
             language: 'id',
             device: 'gpu',
