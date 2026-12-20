@@ -481,15 +481,39 @@ tuning, or the prompt — it would need actual diarization or a
 multi-channel/multi-mic input to fix, out of scope for this harness's
 single-mono-stream pipeline. Flagged as a follow-up, not attempted here.
 
-### Code-switch: `large-v3` drops the clip's final clause entirely
+### Code-switch: `large-v3` drops the clip's final clause entirely — root-caused, not fixable via config
 
 On `flow-codeswitch`, the `large-v3` transcript ends at `"...dan harganya
 juga"` — the reference's closing `"affordable sih menurut gue"` is missing
 outright, not mistranscribed. The `small`-model run instead hallucinates a
 generic `"bagus"` in that slot rather than dropping it. Both are wrong, but
-in different failure modes (truncation vs. hallucinated filler) — worth a
-closer look (likely the VAD segmenter cutting the last ~2.5s as
-non-speech) if this fixture gets revisited, not root-caused here.
+in different failure modes (truncation vs. hallucinated filler).
+
+Root-caused by reproducing the run directly against `whisper-cli` and
+varying every lever that could plausibly explain it, one at a time (full
+15.04s audio confirmed present in the extracted WAV via `ffprobe`, ruling
+out a truncated extraction):
+
+- `--no-vad` (VAD entirely disabled): same cutoff. Rules out the earlier
+  suspicion that the VAD segmenter misjudges the clip's tail as non-speech.
+- `-nth 0.9` / `-nth 1.0` (no-speech threshold raised to the point the gate
+  can't fire): same cutoff, same timing. Rules out the no-speech gate.
+- `-bs 5` (beam search) / `-bo 5` (best-of sampling): same cutoff.
+- `-ml 40` (force short max-segment-length, which only re-chunks the
+  already-generated token stream): same token count (321 sample runs in
+  `whisper_print_timings`, identical across every variant above) and same
+  cutoff point, just re-split into smaller segments.
+
+Every variant reports `fallbacks = 0 p / 0 h` and produces the exact same
+321 sampled tokens — the decoder is not retrying, not low-confidence, and
+not VAD-gated. It is confidently emitting an end-of-transcript token right
+after `"...dan harganya juga"` for this specific audio, regardless of
+segmentation, thresholds, or sampling strategy. This is a `large-v3`
+decoding limitation on this clip, not a bug in this app's VAD/prompt/flag
+wiring — no flag in this harness changes it. Left as a known model
+limitation; the `small`-model hallucination-instead-of-drop behavior above
+is the only observed workaround, and it trades one failure mode for
+another rather than fixing anything.
 
 ### Natural "hard" scenarios score far better than synthesized-intense ones
 
@@ -513,8 +537,9 @@ here.
    pipeline (diarization pass, or multi-channel input) to improve, not a
    flag/config change.
 7. `large-v3` drops the final clause of `flow-codeswitch` outright (see
-   above) — not root-caused; worth checking whether VAD is misjudging the
-   clip's tail as non-speech.
+   above) — root-caused as a decoder-confidence limitation on this clip
+   (confirmed not VAD, not the no-speech gate, not beam/best-of sampling);
+   no available flag fixes it.
 
 ## Phase 6 — default model swap, hotwords, post-map expansion (card feat/accuracy-v2)
 
