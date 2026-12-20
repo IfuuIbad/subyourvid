@@ -1,13 +1,7 @@
-<<<<<<< HEAD
-# Artifact fidelity — functional & visual parity table
-
-Branch `feat/artifact-fidelity`. Method: literal DOM/class port from
-=======
 ﻿# Artifact fidelity — functional & visual parity table
 
 Originated on `feat/artifact-fidelity` (rounds 1–2); round 3 (export-deep)
 continues it on `feat/export-deep`. Method: literal DOM/class port from
->>>>>>> origin/main
 `docs/design/artifact/*.html` (bundler exports), pixel-proof via
 `scripts/fidelity-capture.mjs` → `docs/qa/fidelity-proof/*_sidebyside.png`.
 
@@ -81,7 +75,6 @@ style-preset grid ("Putih Bersih"… "Neon Glow") is also visually identical in 
 just vertically offset by the differing panel content above it, which is why it isn't included
 in the scored rectangle (a raster diff would misreport the offset as a style mismatch).
 
-<<<<<<< HEAD
 ## Round 3 — `feat/editor-percue`: literal-port the Properties panel
 
 Decision B (user-approved): close the round-1/round-2 "different interaction model" gap on the
@@ -217,8 +210,6 @@ suites, 0 failed), `npm run types:check` (clean), `npm run check` (173 files for
 clean), `npm run test -- --run` (47 files / 442 tests), `npm run build` (clean), `npm run
 test:regression`. No Rust source touched — `PropertiesPanel.tsx` and `ExportDialog.tsx` only.
 
-=======
->>>>>>> origin/main
 ## Dashboard (`66a1bbf7…` dark / `5f1e7960…` light)
 
 | Artifact element | Where it lives in app | Status |
@@ -246,9 +237,6 @@ Same caveat as above. Does not reuse `SpeakersDialog` (needs a live project) —
 
 Same caveat. Lists all models from existing `GET /api/models` (tiny/base/small/medium/large-v3), install/download/cancel via existing `/api/models/{model}/download` endpoints, detected device/backend line. No new backend added.
 
-<<<<<<< HEAD
-## Export dialog (`8468db6c…` dark / `f3162bc2…` light)
-=======
 ## Export dialog (`8468db6c…` dark / `5f1e7960…` light)
 
 ### Round 3 — export-deep (2026-12-18): previously-missing controls built
@@ -262,25 +250,10 @@ integration test (`tests/export_video.rs`,
 that exports a square 720×720 @24fps CRF-30 libx264 video and checks the
 output's actual resolution/fps/codec/bitrate — not just that the request was
 accepted.
->>>>>>> origin/main
 
 | Artifact element | Where it lives in app | Status |
 |---|---|---|
 | Format segmented control | `ExportDialog.tsx` | done — app additionally has VTT (real capability beyond the mockup, not a bug) |
-<<<<<<< HEAD
-| Layout cards: 16:9 Lanskap, 9:16 Vertikal | `ExportDialog.tsx` | done (2 of 3) |
-| **1:1 Persegi layout card** | — | **not built** — no backend support exists at all (`ExportKind`/`VideoKind` only has `Mp4Shorts`/`Mp4Landscape`, `src/services/export_video.rs` has no square mapping). Out of scope this round: would require a new export-pipeline layout, not a UI change. |
-| Resolution dropdown | — | **not built** — no override exists; resolution is always source-derived |
-| Frame rate dropdown | — | **not built** — same reason |
-| Encoder dropdown + GPU badge | — | **not built** — no encoder choice exists in the backend |
-| Quality/CRF slider | — | **not built** — no quality param exists in the backend |
-| Burn-subtitle / avatar / separate-.srt toggles | — | **not built** — no corresponding backend flags |
-| Size/time estimate line | — | **not built** — no estimator exists |
-| Destination path + Save/Telusuri | `ExportDialog.tsx` folder field + Save | done, different control (text field vs. native browse dialog) — accepted as an equivalent, already-real mechanism; row height now 32px, matching the mockup (Round 4) |
-| Dialog width (`max-w-lg` 512px vs. mockup's 640px) | `ExportDialog.tsx` | **fixed in Round 4** — `max-w-[40rem]` (640px), literal match |
-
-This surface has the largest honest gap: the artifact's Export mockup depicts a much deeper export pipeline (encoder/quality/resolution control, size estimation, square aspect) than the app's backend currently implements. Per the manager's own stated fallback rule ("if a destination would require substantial new backend work, build the page shell + whatever existing data renders, and mark the gap explicitly"), none of these were faked with non-functional controls — doing so would ship dishonest, broken UI.
-=======
 | Layout cards: 16:9 Lanskap, 9:16 Vertikal, **1:1 Persegi** | `ExportDialog.tsx`, `ExportKind::Mp4Square` | **done, all 3** — square added this round: center-crop to 1:1 (same `scale+crop` pattern already used for the other two aspects, not pad — matches the mockup's cropped preview thumbnail, and avoids introducing letterbox bars nothing else in the app does) |
 | Resolution dropdown | `ExportDialog.tsx` (480/720/1080/1440/2160), `ExportJob.resolution_height` | **done** — height override, width derived to keep source aspect ratio, both dims forced even (`& !1`) for yuv420p |
 | Frame rate dropdown | `ExportDialog.tsx` (24/25/30/50/60), `ExportJob.fps` → `-r` | **done** |
@@ -330,7 +303,6 @@ regression in light-theme fidelity; the STYLING-ONLY numbers (20.88% /
 numbers are not comparable to the dashboard's 5.77%/5.67% for that reason —
 reported as-is rather than tuned down, per the no-faking-it-honest standard
 this whole table holds everything else to.
->>>>>>> origin/main
 
 ## Editor (`62683541…` dark / `285741f8…` light)
 
@@ -339,11 +311,7 @@ this whole table holds everything else to.
 | Top bar: breadcrumb, Pembicara/Transkripsi-ulang/Ekspor buttons | `EditorPage.tsx` toolbar | done, app toolbar additionally has undo/redo, auto-subtitle, keyboard-shortcut hint, language and theme switches — real shipped features beyond the static mockup, kept (not a bug) |
 | Cue list (left panel) with per-speaker filter chips | left panel | present; literal filter-chip row not independently re-verified against a populated project (test project used for capture had no cues) |
 | Timeline with per-speaker colored cue track | bottom timeline | done, structurally equivalent |
-<<<<<<< HEAD
 | **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel, `PropertiesPanel.tsx` | **structural gap closed in Round 3** (`feat/editor-percue`) — panel now groups as Gaya/Efek/Transform tabs with a Pembicara chip row, matching the mockup's tab/group structure; per-cue direct editing already worked functionally underneath (scope auto-defaults to the selected cue, `CueStyle` composes over base/speaker theme, proven by `ass.rs`'s `per_cue_override_gets_its_own_style` test). The scope strip is intentionally kept (see Round 3 section). **Inner control pixel-density fixed in Round 4** — font/size/outline/margin and position/scale/rotation/opacity now all render as single-line compact rows (matching the mockup's 28px label+input pills), including a real overflow bug fix (see Round 4 section). **Remaining gap:** `ColorField` (hex+alpha text inputs) vs. the mockup's icon-only color swatches, the 9-point alignment grid vs. the mockup's 3-way horizontal toggle, and a numeric opacity input vs. the mockup's slider are unchanged — kept as a deliberate superset (more precision than the mockup offers), a full control-type rebuild rather than a density fix, out of scope. |
-=======
-| **Properties panel: direct font/size/color/position/scale/rotation/opacity editing per cue** | app's right panel ("PROPERTI") | **different interaction model** — app uses a preset style-card grid + "Terapkan ke" scope picker, not direct per-cue transform/typography controls shown in the mockup. This is a deep, pre-existing feature-architecture difference (preset-based styling vs. freeform per-cue editing), not a CSS/pixel gap. Reworking it is a substantial redesign of the core editing surface, out of scope for a fidelity pass — documented honestly rather than reinterpreted under deadline. |
->>>>>>> origin/main
 
 ## Tokens reference (`tokens.html`)
 
@@ -352,11 +320,9 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
 ## Gates
 
 - Side-by-side proof images: `docs/qa/fidelity-proof/{dashboard,export,editor}_{dark,light}_sidebyside.png` — committed.
-<<<<<<< HEAD
 - Both themes covered for every surface above.
 - i18n: all new strings added to both `id.ts` and `en.ts`.
 - `--sy-*` tokens only, no stray hex, in all new/changed components.
-=======
   Round 3 regenerated only `export_{dark,light}_*` (the surface this round
   touched); `dashboard_*`/`editor_*` images are carried over from round 2,
   unchanged, since neither surface was touched this round.
@@ -365,19 +331,15 @@ Not a real app surface (no "browse design tokens" page exists or is implied anyw
 - `--sy-*` tokens only, no stray hex, in all new/changed components — see
   "Export dialog — video controls" note in `docs/DESIGN.md` for exactly which
   existing tokens the new controls use (no new token was added).
->>>>>>> origin/main
 - Round 2: `cargo test` (34 passed), `cargo clippy --all-targets -- -D warnings` (clean),
   `npm run test -- --run` (47 files / 441 tests passed), `npm run types:check` (clean),
   `npm run check` (173 files formatted, 154 files lint/type clean), `npm run build` (clean),
   `npm run test:regression` (12/12 PASS against the existing packaged build — no Rust/TS
   source changed this round, only `scripts/fidelity-capture.mjs` and this doc).
-<<<<<<< HEAD
-=======
 - Round 3 (export-deep, 2026-12-18): see gate numbers in the commit this table
   ships with — full `cargo test`, `cargo clippy --all-targets`,
   `cargo fmt --check`, `npm run check`, `npm run types:check`,
   `npx vitest run`, and `npm run test:regression` all green.
->>>>>>> origin/main
 
 ## Round 5 — `feat/timeline-lanes-v2` (2026-12-20): dual-mode timeline + video/audio lanes
 
@@ -448,3 +410,85 @@ make:portable` (rebuilt `dist/SubYourVid-win64`, needed since it predated this r
 backend routes), `npm run test:regression` (12/12 PASS against the rebuilt packaged build).
 i18n: `timeline.mode.*`/`timeline.lane.*` added to both `en.ts` and `id.ts`, covered by
 `i18n.test.ts`'s key-parity/placeholder-parity checks.
+## Round 7 — `feat/editor-literal`: literal-port the whole editor surface + a real pixel proof
+
+This round did two things: (1) a full literal port of the editor's topbar,
+cue list, preview/transport, properties panel, and timeline toolbar against
+the actual rendered artifact DOM (`docs/design/artifact/62683541…html` dark /
+`285741f8…html` light — these are JS-bundler exports, not static markup;
+read via a headless-Chromium DOM dump, not `grep`, since raw file text is
+just loader JS), and (2) this round's own numeric pixel proof, run against a
+throwaway packaged-build instance rather than deferred.
+
+**Throwaway capture server.** `scripts/fidelity-round.mjs` (new, committed —
+reusable QA tooling in the same spirit as `scripts/e2e/regression.mjs`, not a
+scratch file): copies `dist/SubYourVid-win64` into its own install dir, its
+own fresh data dir, boots it on **port 8013** (distinct from the dev server's
+`:8000`, `scripts/e2e/regression.mjs`'s `:8012`, and `first-run-smoke.mjs`'s
+`:8010`), seeds one project via the real upload + subtitle-PUT API (a 2-second
+silent color-bar fixture, no transcription/diarization needed — this is a
+structural/styling proof, not a feature proof, and the existing `_diff.py`
+mask already excludes cue text/timeline/field-value content), runs
+`scripts/fidelity-capture.mjs` against it, runs `_diff.py`, then kills the
+server and deletes both throwaway dirs. `:8000` and the kanban dashboard were
+never touched. `fidelity-capture.mjs` gained a `FIDELITY_PROJECT` env override
+(default `27`, unchanged for the shared dev-DB callers) since a fresh DB's
+first project isn't id 27.
+
+**What the first capture pass caught.** The very first run (against a
+rebuilt, non-stale packaged build — the prior round's "all gates green" had
+only ever run `test:regression` against a stale `dist/`, pre-dating this
+round's PropertiesPanel/CueListPanel rewrite) turned up two real bugs:
+
+1. `scripts/e2e/regression.mjs` referenced `[data-section="position"]` and a
+   button named "Add cue at playhead" — both stale after this round's literal
+   port (Posisi is no longer a collapsible `<details>`, and the add-cue
+   button's accessible name shortened to "Add cue" to match the artifact's
+   icon-only control). Fixed (`openSection(page, 'position')` calls and the
+   dead `openSection` helper removed; button name updated) — `12/12` now
+   passes against the real, current build.
+2. The screenshot itself showed a fully-expanded **"TIMING" inspector**
+   (`TimingInspector.tsx`, pre-existing, not part of this round's five
+   sections) sitting below the cue list — a real, precise frame-nudge
+   in/out editor with no artifact slot at all, one I'd missed auditing during
+   the port. Same pattern as every other no-slot feature this round: made it
+   collapsed-by-default (`<details>`, matching the `Section` idiom already
+   used elsewhere) rather than deleting it.
+
+**A real styling bug the proof surfaced.** The Properties panel's compact
+scope-strip chips ("Item ini saja" / "Pembicara ini" / "Semua subtitle")
+wrapped to two lines instead of the artifact's single-line row — `chip()` in
+`lib/buttons.ts` had no `whitespace-nowrap`. Fixed at the shared helper (not
+a one-off override), plus `shrink-0` so the chips don't get squeezed, plus
+`overflow-x-auto` on the scope-strip row and `shrink-0`/`whitespace-nowrap` on
+the trailing "Kembalikan ke tema" clear-link so it stays reachable instead of
+silently clipping once the chips stopped wrapping. Visually confirmed
+single-line, matching the artifact.
+
+**Numbers** (`python docs/qa/fidelity-proof/_diff.py`, beda jelas =
+`max(Δr,Δg,Δb) > 24`; seeded-project content differs from the artifact's own
+demo transcript, same masking rationale as every prior round):
+
+| Pair | Round 4 STYLING-ONLY | Round 7 STYLING-ONLY | Round 4 panel column | Round 7 panel column |
+|---|---|---|---|---|
+| editor_dark | 18.48% | **13.56%** | 20.01% | **17.90%** |
+| editor_light | 18.57% | **17.27%** | 18.23% | **15.79%** |
+
+Moved down, honestly not to the <5% target. The remaining gap is
+overwhelmingly the **Timeline's lane architecture** (documented in this
+round's main commit, not re-litigated here): the artifact shows 4 fixed
+lanes (Subtitle / Pembicara / Video thumbnail-strip / Audio waveform); the
+app keeps its existing per-speaker cue-row + segment-trim architecture
+instead, because literally porting the other two lanes would mean building
+real video-thumbnail generation and audio-waveform decoding — Rust-side
+features that don't exist — and would regress working drag/trim/snap
+behavior for a looks-only win. That's a feature-architecture gap, not a CSS
+gap, same category as every previous round's honestly-logged "no, not
+faking it" calls (Export's square/resolution/estimate controls in Round 2,
+the Properties panel's preset-grid-vs-direct-editing gap in Round 2/3).
+
+**Gates** (this round, against the real rebuilt packaged build): `cargo fmt
+--check`, `cargo clippy --all-targets -- -D warnings`, `npm run types:check`,
+`npm run check`, `npx vitest run` (451/451), `npm run build`, `npm run
+test:regression` (12/12, after the two stale-selector fixes above) — all
+green. Committed on `feat/editor-literal` (branched from `main`), not pushed.

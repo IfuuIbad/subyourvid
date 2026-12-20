@@ -12,6 +12,16 @@ export function formatTime(seconds: number): string {
     return `${String(minutes).padStart(2, '0')}:${rest.toFixed(2).padStart(5, '0')}`;
 }
 
+function gcd(a: number, b: number): number {
+    return b === 0 ? a : gcd(b, a % b);
+}
+
+/** `1920 × 1080 · 16:9`, locale-neutral like formatTime. */
+export function formatResolution(width: number, height: number): string {
+    const divisor = gcd(width, height) || 1;
+    return `${width} × ${height} · ${width / divisor}:${height / divisor}`;
+}
+
 export function formatTimeShort(seconds: number): string {
     const minutes = Math.floor(seconds / 60);
     const rest = Math.round(seconds - minutes * 60);

@@ -20,7 +20,7 @@ import { TimingInspector } from '../components/editor/TimingInspector';
 import { TranscribeDialog } from '../components/editor/TranscribeDialog';
 import { TourOverlay } from '../components/TourOverlay';
 import { useT } from '../i18n';
-import { btnGhost, btnPrimary, btnSecondary } from '../lib/buttons';
+import { btnPrimary, btnSecondary, topbarBtnPrimary, topbarBtnSecondary, topbarIconBtn } from '../lib/buttons';
 import { insertCueTiming, type InsertSide } from '../lib/cueOps';
 import { handleEditorKey, type LayerEdge, type PlayerActions, type Tool } from '../lib/editorKeys';
 import { dismissHint, isHintDismissed } from '../lib/hint';
@@ -72,7 +72,6 @@ import { loadSubtitleDoc, saveSubtitleDoc } from '../lib/subtitleApi';
 import { cancelDiarize, loadDiarizeStatus, startDiarize } from '../lib/diarizeApi';
 import { cuesToFrames, type ImportedCue } from '../lib/subtitleImport';
 import { loadTimeline, saveTimeline } from '../lib/timelineApi';
-import { formatFps } from '../lib/format';
 import { loadProject } from '../lib/projectApi';
 import { defaultScopeFor, nextScope, overridePositions, type StyleScope } from '../lib/styleScope';
 import { clearTourStep, consumeProjectJustCreated, isTourSeen } from '../lib/tour';
@@ -97,6 +96,7 @@ function EditorShell({ project }: { project: Project }) {
     const [zoom, setZoom] = useState(0); // 0 = fit timeline to width on mount
     const [timelineMode, setTimelineMode] = useState<TimelineMode>('rows');
     const [tool, setTool] = useState<Tool>('select');
+    const [showSafeArea, setShowSafeArea] = useState(false);
     const [snap, setSnap] = useState(true);
     const [frameGrid, setFrameGrid] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
@@ -961,64 +961,136 @@ function EditorShell({ project }: { project: Project }) {
             <Head title={project.name} />
 
             <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
-                <header className="flex items-center justify-between border-b border-subtle bg-panel px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                        <Link
-                            href="/dashboard"
-                            data-tour="project-home"
-                            className="text-xs text-secondary hover:text-ink"
+                <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-subtle bg-panel px-3 py-1.5">
+                    <Link
+                        href="/dashboard"
+                        data-tour="project-home"
+                        aria-label={t('editor.backAria')}
+                        className={topbarIconBtn}
+                    >
+                        <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
                         >
-                            {t('editor.back')}
+                            <path d="M10 3.5L5.5 8l4.5 4.5" />
+                        </svg>
+                    </Link>
+                    <nav
+                        aria-label={t('editor.breadcrumbAria')}
+                        className="flex min-w-0 items-center gap-1.5 text-[13px]"
+                    >
+                        <Link href="/dashboard" className="text-secondary no-underline hover:text-ink">
+                            {t('editor.breadcrumbHome')}
                         </Link>
-                        <span className="text-xs text-muted">/</span>
-                        <h1 className="text-sm font-semibold">{project.name}</h1>
-                        <SaveStatus state={saveState} onRetry={retrySave} />
-                        <span className="text-xs text-muted">
-                            {project.width}×{project.height} · {formatFps(fps)} ·{' '}
-                            {timecode(fps, project.durationFrames)}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        {flash && <span className="text-xs text-accent">{flash}</span>}
-                        <button
-                            type="button"
-                            data-speakers-open
-                            onClick={() => {
-                                // Opening the menu enables the feature with the default roster.
-                                if (!docRef.current.speakers) handleSpeakersChange(defaultSpeakers());
-                                setShowSpeakers(true);
-                            }}
-                            className={btnSecondary}
+                        <span className="text-muted">/</span>
+                        <span className="truncate font-medium">{project.name}</span>
+                    </nav>
+                    <SaveStatus state={saveState} onRetry={retrySave} />
+                    {flash && <span className="text-xs text-accent">{flash}</span>}
+                    <span className="flex-1" />
+                    <button
+                        type="button"
+                        aria-label={t('palette.cmd.undo')}
+                        onClick={applyUndo}
+                        disabled={history.past.length === 0}
+                        className={topbarIconBtn}
+                    >
+                        <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
                         >
-                            {t('speakers.title')}
-                        </button>
-                        <button
-                            type="button"
-                            data-tour="auto-subtitle"
-                            onClick={() => setShowTranscribe(true)}
-                            className={btnSecondary}
+                            <path d="M5.5 3.5L2.5 6.5l3 3M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7" />
+                        </svg>
+                    </button>
+                    <button
+                        type="button"
+                        aria-label={t('palette.cmd.redo')}
+                        onClick={applyRedo}
+                        disabled={history.future.length === 0}
+                        className={topbarIconBtn}
+                    >
+                        <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
                         >
-                            {t('editor.autoSubtitle')}
-                        </button>
-                        <button
-                            type="button"
-                            data-tour="export"
-                            onClick={() => setShowExport(true)}
-                            className={btnPrimary}
+                            <path d="M10.5 3.5l3 3-3 3M13.5 6.5H6a3.5 3.5 0 0 0 0 7h3" />
+                        </svg>
+                    </button>
+                    <span className="h-5 w-px bg-line" />
+                    <button
+                        type="button"
+                        data-speakers-open
+                        onClick={() => {
+                            // Opening the menu enables the feature with the default roster.
+                            if (!docRef.current.speakers) handleSpeakersChange(defaultSpeakers());
+                            setShowSpeakers(true);
+                        }}
+                        className={topbarBtnSecondary}
+                    >
+                        {t('speakers.title')}
+                    </button>
+                    <button
+                        type="button"
+                        data-tour="auto-subtitle"
+                        onClick={() => setShowTranscribe(true)}
+                        className={topbarBtnSecondary}
+                    >
+                        {t('editor.autoSubtitle')}
+                    </button>
+                    <button
+                        type="button"
+                        data-tour="export"
+                        onClick={() => setShowExport(true)}
+                        className={topbarBtnPrimary}
+                    >
+                        <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
                         >
-                            {t('export.title')}
-                        </button>
-                        <button
-                            type="button"
-                            data-tour="shortcuts"
-                            onClick={() => setShowCheatSheet(true)}
-                            className={btnGhost}
-                        >
-                            {t('editor.shortcuts')}
-                        </button>
-                        <LanguageToggle />
-                        <ThemeToggle />
-                    </div>
+                            <path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10" />
+                        </svg>
+                        {t('export.title')}
+                    </button>
+                    <span className="h-5 w-px bg-line" />
+                    <button
+                        type="button"
+                        data-tour="shortcuts"
+                        aria-label={t('editor.shortcuts')}
+                        onClick={() => setShowCheatSheet(true)}
+                        className={topbarIconBtn}
+                    >
+                        <span aria-hidden="true">?</span>
+                    </button>
+                    <LanguageToggle />
+                    <ThemeToggle />
                 </header>
 
                 {showHint && (
@@ -1093,6 +1165,8 @@ function EditorShell({ project }: { project: Project }) {
                             selectedCueId={selectedCueId ?? undefined}
                             onCueScaleCommit={handleSetScale}
                             onAvatarPositionCommit={handleAvatarPositionCommit}
+                            showSafeArea={showSafeArea}
+                            onToggleSafeArea={() => setShowSafeArea((current) => !current)}
                             style={{ height: sizes.previewHeight }}
                             className="shrink-0"
                         />
@@ -1153,6 +1227,8 @@ function EditorShell({ project }: { project: Project }) {
                                 zoom={zoom}
                                 onZoom={setZoom}
                                 tool={tool}
+                                onToolChange={setTool}
+                                onSplitAtPlayhead={handleSplitSelected}
                                 snap={snap}
                                 onSnap={setSnap}
                                 frameGrid={frameGrid}
@@ -1209,6 +1285,8 @@ function EditorShell({ project }: { project: Project }) {
                         onEditSpeaker={handleEditSpeakerStyle}
                         onSpeakerThemeChange={handleSpeakerThemeChange}
                         segmentReadout={segmentReadout}
+                        canvasWidth={project.width}
+                        canvasHeight={project.height}
                         style={{ width: sizes.propertiesWidth }}
                         className="shrink-0"
                     />

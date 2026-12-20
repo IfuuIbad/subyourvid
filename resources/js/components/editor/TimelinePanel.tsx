@@ -5,7 +5,7 @@ import { btnToggle } from '../../lib/buttons';
 import { cueMoveResult, dragFrame, type InsertSide } from '../../lib/cueOps';
 import { formatTime, formatTimeShort } from '../../lib/format';
 import type { Tool } from '../../lib/editorKeys';
-import { asF64, timecode, toFrame, toSeconds, type Fps } from '../../../../lib/time';
+import { asF64, timecode, timecodeMs, toFrame, toSeconds, type Fps } from '../../../../lib/time';
 import { isCueStyleEmpty, type CueStyle } from '../../../../lib/style';
 import { speakerRows } from '../../../../lib/speakers';
 import type { Speaker } from '../../../../lib/subtitle';
@@ -28,6 +28,9 @@ interface Props {
     zoom: number;
     onZoom: (zoom: number) => void;
     tool: Tool;
+    onToolChange: (tool: Tool) => void;
+    /** Split the current selection (cue or segment) at the playhead. */
+    onSplitAtPlayhead: () => void;
     snap: boolean;
     onSnap: (snap: boolean) => void;
     frameGrid: boolean;
@@ -52,6 +55,14 @@ interface Props {
     className?: string;
     style?: CSSProperties;
 }
+
+// Toolbar icon button (artifact's 24px Pilih/Split/Magnet/zoom buttons).
+const toolIconBtn = (pressed: boolean): string =>
+    `inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+        pressed
+            ? 'border border-accent-border bg-accent-subtle text-accent-text'
+            : 'border border-transparent text-secondary hover:bg-surface-3'
+    }`;
 
 export const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]; // candidate seconds between ruler labels
 export const SNAP_PX = 8; // snapping radius in pixels
@@ -117,6 +128,8 @@ export function TimelinePanel(props: Props) {
         zoom,
         onZoom,
         tool,
+        onToolChange,
+        onSplitAtPlayhead,
         snap,
         onSnap,
         frameGrid,
@@ -190,7 +203,6 @@ export function TimelinePanel(props: Props) {
     const duration = toSeconds(fps, Math.max(1, durationFrames));
     const pxPerFrame = effectiveZoom / asF64(fps);
     const pxPerSecond = effectiveZoom;
-    const playheadFrame = toFrame(fps, currentTime);
     const tickInterval = TICK_STEPS.find((step) => step * pxPerSecond >= 80) ?? TICK_STEPS[TICK_STEPS.length - 1];
     const ticks = Array.from({ length: Math.floor(duration / tickInterval) + 1 }, (_, index) => index * tickInterval);
 
@@ -479,6 +491,9 @@ export function TimelinePanel(props: Props) {
     };
     const areaCursor = tool === 'pan' ? 'cursor-grab active:cursor-grabbing' : tool === 'zoom' ? 'cursor-zoom-in' : '';
     const menuCueId = menu?.cueId ?? null;
+    const selectedCue = selection?.kind === 'cue' ? cues.find((cue) => cue.id === selection.id) : undefined;
+
+    const zoomBy = (factor: number) => onZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, effectiveZoom * factor)));
 
     return (
         <section
@@ -486,21 +501,165 @@ export function TimelinePanel(props: Props) {
             style={style}
             onContextMenu={(event) => event.preventDefault()}
         >
-            <header className="flex items-center justify-between border-b border-subtle px-3 py-2">
+            <div className="flex min-h-9 flex-wrap items-center gap-1 border-b border-subtle px-2 py-1">
                 <h2 className="text-xs font-medium tracking-wide text-muted uppercase">{t('timeline.title')}</h2>
-                <div className="flex items-center gap-3">
-                    <TimelineModeToggle mode={mode} onChange={onModeChange} />
+                <TimelineModeToggle mode={mode} onChange={onModeChange} />
+                <span className="mx-1 h-4 w-px bg-line" />
+                <button
+                    type="button"
+                    aria-label={t('timeline.select')}
+                    aria-pressed={tool === 'select'}
+                    onClick={() => onToolChange('select')}
+                    className={toolIconBtn(tool === 'select')}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M3.5 2.5l9 5-4 1-2 4z" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
+                    aria-label={t('timeline.splitAtPlayhead')}
+                    disabled={!selection}
+                    onClick={onSplitAtPlayhead}
+                    className={toolIconBtn(false)}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <circle cx="4.5" cy="4.5" r="2" />
+                        <circle cx="4.5" cy="11.5" r="2" />
+                        <path d="M6.2 5.6L13 12M6.2 10.4L13 4" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
+                    aria-label={t('timeline.magnet')}
+                    aria-pressed={snap}
+                    onClick={() => onSnap(!snap)}
+                    className={toolIconBtn(snap)}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M3.5 2.5v5a4.5 4.5 0 0 0 9 0v-5M3.5 5.5h3M9.5 5.5h3M6.5 2.5v5a1.5 1.5 0 0 0 3 0v-5" />
+                    </svg>
+                </button>
+                <span className="mx-1 h-4 w-px bg-line" />
+                {selectedCue ? (
+                    <>
+                        <span className="text-xs text-muted">{t('timeline.selectedCue')}</span>
+                        <span className="tc text-xs tabular-nums">
+                            {timecodeMs(fps, toFrame(fps, selectedCue.start))} →{' '}
+                            {timecodeMs(fps, toFrame(fps, selectedCue.end))}
+                        </span>
+                        <span className="tc text-xs text-muted tabular-nums">
+                            · {(selectedCue.end - selectedCue.start).toFixed(3).replace('.', ',')} dtk
+                        </span>
+                    </>
+                ) : (
                     <span className="text-xs text-muted">{formatTimeShort(duration)}</span>
-                </div>
-            </header>
+                )}
+                <span className="flex-1" />
+                <button
+                    type="button"
+                    aria-pressed={frameGrid}
+                    onClick={() => onFrameGrid(!frameGrid)}
+                    className={btnToggle(frameGrid)}
+                >
+                    {t('timeline.frameGrid')}
+                </button>
+                <span className="mx-1 h-4 w-px bg-line" />
+                <button
+                    type="button"
+                    aria-label={t('timeline.zoomOut')}
+                    onClick={() => zoomBy(1 / ZOOM_STEP)}
+                    className={toolIconBtn(false)}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.6}
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M3 8h10" />
+                    </svg>
+                </button>
+                <input
+                    type="range"
+                    min={MIN_ZOOM}
+                    max={MAX_ZOOM}
+                    step={1}
+                    value={Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, effectiveZoom))}
+                    onChange={(event) => onZoom(Number(event.target.value))}
+                    aria-label={t('timeline.zoom')}
+                    className="h-1 w-24 accent-accent"
+                />
+                <button
+                    type="button"
+                    aria-label={t('timeline.zoomIn')}
+                    onClick={() => zoomBy(ZOOM_STEP)}
+                    className={toolIconBtn(false)}
+                >
+                    <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.6}
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M8 3v10M3 8h10" />
+                    </svg>
+                </button>
+            </div>
 
             <div className="flex min-h-0 flex-1 overflow-hidden">
-                <div className="flex w-32 shrink-0 flex-col border-r border-subtle">
+                <div className="flex w-[168px] shrink-0 flex-col border-r border-subtle">
                     <div className="h-6 border-b border-subtle" />
-                    <div className="flex h-14 items-center border-b border-subtle px-2">
-                        <span className="text-[10px] tracking-wide text-muted uppercase">
-                            {t('timeline.track.video')}
-                        </span>
+                    <div className="flex h-14 items-center gap-1.5 border-b border-subtle bg-surface-2 px-2.5">
+                        <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.4}
+                            aria-hidden="true"
+                            className="shrink-0 text-muted"
+                        >
+                            <rect x="1.5" y="3.5" width="9" height="9" rx="1.5" />
+                            <path d="M10.5 7l4-2v6l-4-2" />
+                        </svg>
+                        <span className="text-xs font-medium">{t('timeline.track.video')}</span>
                     </div>
                     <div
                         ref={labelScrollRef}
@@ -517,7 +676,7 @@ export function TimelinePanel(props: Props) {
                             <div
                                 key={row.key}
                                 data-speaker-row={row.key}
-                                className="flex h-20 items-center gap-1 border-b border-subtle px-2"
+                                className="flex h-20 items-center gap-1.5 border-b border-subtle bg-surface-2 px-2.5"
                             >
                                 {row.color && (
                                     <span
@@ -525,10 +684,7 @@ export function TimelinePanel(props: Props) {
                                         style={{ backgroundColor: row.color }}
                                     />
                                 )}
-                                <span
-                                    className="truncate text-[10px] tracking-wide text-muted uppercase"
-                                    title={row.label}
-                                >
+                                <span className="truncate text-xs font-medium" title={row.label}>
                                     {row.label}
                                 </span>
                             </div>
@@ -772,37 +928,6 @@ export function TimelinePanel(props: Props) {
                     </div>
                 </div>
             </div>
-
-            <footer className="flex items-center gap-3 border-t border-subtle px-3 py-1.5">
-                <span className="text-lg font-medium tabular-nums text-ink">{timecode(fps, playheadFrame)}</span>
-                <div className="flex items-center gap-1.5">
-                    <label className="flex items-center gap-1 text-[10px] text-muted">
-                        {t('timeline.zoom')}
-                        <input
-                            type="range"
-                            min={MIN_ZOOM}
-                            max={MAX_ZOOM}
-                            step={1}
-                            value={Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, effectiveZoom))}
-                            onChange={(event) => onZoom(Number(event.target.value))}
-                            aria-label={t('timeline.zoom')}
-                            className="w-24"
-                        />
-                    </label>
-                    <button type="button" aria-pressed={snap} onClick={() => onSnap(!snap)} className={btnToggle(snap)}>
-                        {t('timeline.snap')}
-                    </button>
-                    <button
-                        type="button"
-                        aria-pressed={frameGrid}
-                        onClick={() => onFrameGrid(!frameGrid)}
-                        className={btnToggle(frameGrid)}
-                    >
-                        {t('timeline.frameGrid')}
-                    </button>
-                </div>
-                <span className="ml-auto text-xs tabular-nums text-muted">{formatTimeShort(duration)}</span>
-            </footer>
 
             {/* Live drag readout: frame-timecode under the cursor while moving a cue. */}
             {dragPointer && cuePreview && (

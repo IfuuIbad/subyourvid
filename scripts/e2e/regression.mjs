@@ -45,6 +45,13 @@ const INSTALL_DIR = path.join(os.tmpdir(), `syv-regression-install-${STAMP}`);
 const DATA_DIR = path.join(os.tmpdir(), `syv-regression-data-${STAMP}`);
 const FIXTURE_DIR = path.join(os.tmpdir(), 'syv-regression-fixtures');
 
+// The app's export folder defaults to the real, user-visible
+// <home>/Videos/SubYourVid — this gate must never write there. Point it at
+// the isolated data dir instead; REAL_EXPORT_DIR is only used below to prove
+// (and enforce) that nothing still lands in the real one.
+const EXPORT_DIR = path.join(DATA_DIR, 'exports');
+const REAL_EXPORT_DIR = path.join(process.env.USERPROFILE ?? os.homedir(), 'Videos', 'SubYourVid');
+
 const WAIT = 15_000;
 const WHISPER_WAIT = 180_000;
 const DIARIZE_WAIT = 90_000; // bounded: a run stuck at 99% must fail, not hang forever
@@ -120,6 +127,46 @@ function assertPortFree(port) {
             resolve();
         });
     });
+}
+
+/** Points the running app's export folder at the isolated EXPORT_DIR instead
+ * of the real, user-visible default. */
+async function isolateExportDir() {
+    const response = await fetch(`${BASE}/api/export-settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: EXPORT_DIR }),
+    });
+    if (!response.ok) {
+        throw new Error(`failed to isolate export dir: ${response.status} ${await response.text()}`);
+    }
+}
+
+function listFiles(dir) {
+    try {
+        return new Set(fs.readdirSync(dir));
+    } catch {
+        return new Set();
+    }
+}
+
+/** Belt-and-suspenders on top of isolateExportDir(): deletes anything that
+ * still appeared in the real default export folder during this run, even on
+ * a failing run. Reports (and fails the run on) leftovers it can't delete. */
+function sweepRealExportDir(before) {
+    const leftovers = [];
+    for (const name of listFiles(REAL_EXPORT_DIR)) {
+        if (before.has(name)) continue;
+        try {
+            fs.rmSync(path.join(REAL_EXPORT_DIR, name), { recursive: true, force: true });
+        } catch (error) {
+            leftovers.push(`${name} (${error.message})`);
+        }
+    }
+    if (leftovers.length > 0) {
+        console.error(`REGRESSION GATE CLEANUP FAILED: left artifacts in ${REAL_EXPORT_DIR}: ${leftovers.join(', ')}`);
+        process.exitCode = 1;
+    }
 }
 
 async function waitForUp(timeoutMs) {
@@ -260,14 +307,6 @@ async function pollSubtitle(subtitleUrl, predicate, timeoutMs = WAIT) {
     return sub;
 }
 
-/** Opens a collapsible PropertiesPanel section if it isn't already open; open/closed
- * state persists per browser profile, so a blind click can toggle it shut instead. */
-async function openSection(page, id) {
-    const details = page.locator(`[data-section="${id}"]`);
-    const isOpen = await details.evaluate((el) => el.open);
-    if (!isOpen) await details.locator('summary').click();
-}
-
 async function selectedCueIds(page) {
     return page
         .locator('[data-cue-row]')
@@ -345,6 +384,7 @@ async function main() {
                 stdio: ['ignore', workerLog, workerLog],
             });
             await waitForUp(60_000);
+            await isolateExportDir();
         });
 
         await step(null, 'stale-build-guard', 'GET /dashboard html', async () => {
@@ -395,7 +435,7 @@ async function main() {
             // A short synthetic clip can legitimately transcribe into 0-1 segments;
             // top up so the rest of the journey always has a cue to work with.
             let cueIds = await selectedCueIds(page);
-            const addButton = page.getByRole('button', { name: 'Add cue at playhead' });
+            const addButton = page.getByRole('button', { name: 'Add cue' });
             while (cueIds.length < 1) {
                 const before = cueIds.length;
                 await addButton.click();
@@ -463,7 +503,6 @@ async function main() {
         await step(page, 'cue-position-drag', null, async () => {
             const cueIds = await selectedCueIds(page);
             await page.click(`[data-cue-row="${cueIds[0]}"]`);
-            await openSection(page, 'position');
 
             const canvas = page.locator('canvas');
             const box = await canvas.boundingBox();
@@ -532,7 +571,6 @@ async function main() {
             await page.reload({ waitUntil: 'networkidle' });
             const cueIds = await selectedCueIds(page);
             await page.click(`[data-cue-row="${cueIds[0]}"]`);
-            await openSection(page, 'position');
             const resetButton = page.locator('[data-position-reset]');
             await resetButton.waitFor({ state: 'visible', timeout: WAIT });
             assert(
@@ -635,7 +673,11 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error(`\nREGRESSION GATE FAILED: ${error.message}`);
-    process.exitCode = 1;
-});
+const filesInRealExportDirBeforeRun = listFiles(REAL_EXPORT_DIR);
+
+main()
+    .catch((error) => {
+        console.error(`\nREGRESSION GATE FAILED: ${error.message}`);
+        process.exitCode = 1;
+    })
+    .finally(() => sweepRealExportDir(filesInRealExportDirBeforeRun));

@@ -12,6 +12,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url)) + '/..';
 const OUT = path.join(ROOT, 'docs/qa/fidelity-proof');
 const ARTIFACT_DIR = path.join(ROOT, 'docs/design/artifact');
 const APP_BASE = process.env.FIDELITY_APP_BASE ?? 'http://localhost:8000';
+// Override which project the editor/export pairs point at (default: 27, the
+// shared dev-DB project earlier rounds seeded). A throwaway capture server
+// (scripts/fidelity-round.mjs) has its own fresh DB with a different id.
+const PROJECT_ID = process.env.FIDELITY_PROJECT ?? '27';
 const VIEWPORT = { width: 1440, height: 900 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -105,7 +109,7 @@ async function main() {
         {
             name: 'export_dark',
             artifact: '8468db6c-c053-4d64-9461-b52fd710eb9e.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'dark',
             fullPage: false,
             selectCue: true,
@@ -115,7 +119,7 @@ async function main() {
         {
             name: 'export_light',
             artifact: '5f1e7960-2ec1-4d1a-89a2-466cd4860f0a.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'light',
             fullPage: false,
             selectCue: true,
@@ -125,7 +129,7 @@ async function main() {
         {
             name: 'editor_dark',
             artifact: '62683541-b3bc-4c2e-8074-99d491f3d828.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'dark',
             fullPage: false,
             selectCue: true,
@@ -133,7 +137,7 @@ async function main() {
         {
             name: 'editor_light',
             artifact: '285741f8-c342-4856-8f55-fd4213ab2ae0.html',
-            appUrl: '/editor?project=27',
+            appUrl: `/editor?project=${PROJECT_ID}`,
             theme: 'light',
             fullPage: false,
             selectCue: true,

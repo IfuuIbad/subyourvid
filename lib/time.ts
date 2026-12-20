@@ -51,6 +51,27 @@ export function timecode(fps: Fps, frame: number): string {
     );
 }
 
+/** SRT-style HH:MM:SS,mmm, matching the artifact's transport/cue readouts. */
+export function timecodeMs(fps: Fps, frame: number): string {
+    const totalMs = Math.round(toSeconds(fps, Math.max(0, frame)) * 1000);
+    const pad = (value: number, width = 2) => String(value).padStart(width, '0');
+    const hours = Math.floor(totalMs / 3_600_000);
+    const minutes = Math.floor(totalMs / 60_000) % 60;
+    const seconds = Math.floor(totalMs / 1000) % 60;
+    const ms = totalMs % 1000;
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(ms, 3)}`;
+}
+
+/** SRT-style MM:SS,mmm (no hours), matching the artifact's cue-row readout. */
+export function timecodeMsShort(fps: Fps, frame: number): string {
+    const totalMs = Math.round(toSeconds(fps, Math.max(0, frame)) * 1000);
+    const pad = (value: number, width = 2) => String(value).padStart(width, '0');
+    const minutes = Math.floor(totalMs / 60_000);
+    const seconds = Math.floor(totalMs / 1000) % 60;
+    const ms = totalMs % 1000;
+    return `${pad(minutes)}:${pad(seconds)},${pad(ms, 3)}`;
+}
+
 // Stricter than the Rust parse_timecode: rejects any negative part (the Rust
 // side lets negative seconds/frames slip through its range checks).
 export function parseTimecode(fps: Fps, text: string): number | null {
