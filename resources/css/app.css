@@ -69,6 +69,8 @@
     --color-danger-subtle: var(--danger-subtle);
     --color-scrim: var(--scrim);
     --color-video: var(--video);
+    --color-waveform: var(--waveform);
+    --color-waveform-active: var(--waveform-active);
     --shadow-e1: var(--shadow-1);
     --shadow-e2: var(--shadow-2);
 }
@@ -104,6 +106,8 @@
     --sy-danger-hover: #c22b2b;
     --sy-danger-subtle: rgba(217, 54, 54, 0.08);
     --sy-video: #000000;
+    --sy-waveform: #b4c2d3;
+    --sy-waveform-active: #2f6feb;
 
     --surface: var(--sy-bg);
     --surface-2: var(--sy-surface-2);
@@ -134,6 +138,8 @@
     --danger-hover: var(--sy-danger-hover);
     --danger-subtle: var(--sy-danger-subtle);
     --video: var(--sy-video);
+    --waveform: var(--sy-waveform);
+    --waveform-active: var(--sy-waveform-active);
     --scrim: rgba(17, 19, 22, 0.36);
     --shadow-1: 0 4px 12px rgba(16, 24, 40, 0.08);
     --shadow-2: 0 16px 48px rgba(16, 24, 40, 0.16);
@@ -170,6 +176,8 @@
     --sy-danger-hover: #c22b2b;
     --sy-danger-subtle: rgba(255, 107, 107, 0.14);
     --sy-video: #000000;
+    --sy-waveform: #3b4a5c;
+    --sy-waveform-active: #6ea8ff;
 
     --surface: var(--sy-bg);
     --surface-2: var(--sy-surface-2);
@@ -200,6 +208,8 @@
     --danger-hover: var(--sy-danger-hover);
     --danger-subtle: var(--sy-danger-subtle);
     --video: var(--sy-video);
+    --waveform: var(--sy-waveform);
+    --waveform-active: var(--sy-waveform-active);
     --scrim: rgba(5, 6, 8, 0.64);
     --shadow-1: 0 4px 12px rgba(0, 0, 0, 0.32);
     --shadow-2: 0 16px 48px rgba(0, 0, 0, 0.5);

@@ -29,7 +29,13 @@ async function screenshotArtifact(browser, file, outPath, { fullPage = true } = 
     await page.close();
 }
 
-async function screenshotApp(browser, url, theme, outPath, { fullPage = true, click, selectCue, clickTab } = {}) {
+async function screenshotApp(
+    browser,
+    url,
+    theme,
+    outPath,
+    { fullPage = true, click, waitForDialog = true, selectCue, clickTab } = {},
+) {
     const page = await browser.newPage({ viewport: VIEWPORT });
     await page.addInitScript((t) => {
         window.localStorage.setItem('subyourvid.locale', 'id');
@@ -46,7 +52,7 @@ async function screenshotApp(browser, url, theme, outPath, { fullPage = true, cl
     }
     if (click) {
         await page.click(click);
-        await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
+        if (waitForDialog) await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
         await page.waitForTimeout(300);
     }
     if (clickTab) {
@@ -136,6 +142,30 @@ async function main() {
             fullPage: false,
             selectCue: true,
         },
+        // Mode B (lanes) has no dedicated artifact mockup — the design artifact has no
+        // Editor-lanes section at all (docs/qa/fidelity-proof/parity-table.md). Reusing
+        // the same Editor artifact as editor_dark/editor_light is an honest styling-
+        // consistency check (same --sy- tokens, same chrome), not a literal layout match.
+        {
+            name: 'editor_lanes_dark',
+            artifact: '62683541-b3bc-4c2e-8074-99d491f3d828.html',
+            appUrl: '/editor?project=27',
+            theme: 'dark',
+            fullPage: false,
+            selectCue: true,
+            click: '[data-timeline-mode="lanes"]',
+            waitForDialog: false,
+        },
+        {
+            name: 'editor_lanes_light',
+            artifact: '285741f8-c342-4856-8f55-fd4213ab2ae0.html',
+            appUrl: '/editor?project=27',
+            theme: 'light',
+            fullPage: false,
+            selectCue: true,
+            click: '[data-timeline-mode="lanes"]',
+            waitForDialog: false,
+        },
     ];
 
     const only = process.env.FIDELITY_PAIRS?.split(',').map((s) => s.trim());
@@ -150,6 +180,7 @@ async function main() {
         await screenshotApp(browser, pair.appUrl, pair.theme, appPng, {
             fullPage,
             click: pair.click,
+            waitForDialog: pair.waitForDialog ?? true,
             selectCue: pair.selectCue,
             clickTab: pair.clickTab,
         });
