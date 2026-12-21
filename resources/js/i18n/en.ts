@@ -113,6 +113,23 @@ export const en = {
     'dashboard.modelsPage.downloading': 'Downloading… {percent}%',
     'dashboard.modelsPage.device': 'Detected backend',
     'dashboard.modelsPage.deviceNone': 'Not detected yet — install a model first.',
+    'dashboard.modelsPage.diskUsage': 'Disk usage: {size}',
+    'dashboard.modelsPage.default': 'Default',
+    'dashboard.modelsPage.setDefault': 'Set as default',
+    'dashboard.modelsPage.repair': 'Re-download',
+    'dashboard.modelsPage.uninstall': 'Uninstall',
+    'dashboard.modelsPage.confirmUninstallTitle': 'Uninstall {model}?',
+    'dashboard.modelsPage.confirmUninstallBody': 'This deletes the downloaded file. You can download it again anytime.',
+    'dashboard.modelsPage.confirmUninstallConfirm': 'Uninstall',
+    'dashboard.modelsPage.confirmUninstallCancel': 'Cancel',
+    'dashboard.modelsPage.uninstallBlockedDownloading':
+        "Can't uninstall while it's downloading — cancel the download first.",
+    'dashboard.modelsPage.uninstallBlockedLastDefault':
+        "Can't uninstall the only installed model while it's the default — install another model first.",
+    'dashboard.modelsPage.updateLimitNote':
+        'whisper.cpp model files aren\'t versioned upstream, so "Re-download" repairs a corrupt file rather than checking for a newer release.',
+    'dashboard.modelsPage.actionFailed': 'Action failed — try again.',
+    'dashboard.modelsPage.actionBlocked': "Can't do that right now — check the model's status and try again.",
 
     // Actionable error strings (paired with a raw cause line under "error.detail")
     'error.retry': 'Try again',
