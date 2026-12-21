@@ -74,6 +74,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
     const [model, setModel] = useState<WhisperChoice>('large-v3');
     const [language, setLanguage] = useState<LanguageChoice>('auto');
     const [noise, setNoise] = useState<NoiseSettings>(defaultNoise);
+    const [keywords, setKeywords] = useState('');
     const [device, setDevice] = useState<DeviceChoice>('gpu');
     const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
     const [phase, setPhase] = useState<Phase>('pick');
@@ -102,7 +103,7 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
             const response = await fetch(`/api/projects/${projectId}/transcribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(startBody(overrideModel ?? model, language, noise, device)),
+                body: JSON.stringify(startBody(overrideModel ?? model, language, noise, device, keywords)),
             });
             if (!response.ok) throw new Error(`transcribe start failed: ${response.status}`);
             setPhase('queued');
@@ -494,6 +495,17 @@ export function TranscribeDialog({ projectId, onClose, onAccept, speakerMode, di
                                 ))}
                             </div>
                         </fieldset>
+                        <label className="mt-3 block">
+                            <span className="text-xs font-medium text-muted">{t('transcribe.keywords.label')}</span>
+                            <input
+                                type="text"
+                                value={keywords}
+                                onChange={(event) => setKeywords(event.target.value)}
+                                placeholder={t('transcribe.keywords.placeholder')}
+                                className="mt-1 w-full rounded-sm border border-line bg-surface px-2 py-1 text-xs"
+                            />
+                            <span className="mt-1 block text-[10px] text-muted">{t('transcribe.keywords.hint')}</span>
+                        </label>
                         <details className="mt-3 rounded-sm border border-line px-3 py-2">
                             <summary className="cursor-pointer text-xs font-medium text-muted">
                                 {t('transcribe.advanced')}

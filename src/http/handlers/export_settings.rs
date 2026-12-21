@@ -29,7 +29,10 @@ pub async fn update(Valid(input): Valid<UpdateExportSettings>) -> laravel::Resul
         }
     };
 
-    let settings = AppSettings { export_dir };
+    let settings = AppSettings {
+        export_dir,
+        ..settings::load().await?
+    };
     settings::save(&settings).await?;
     Ok(Json(body(&settings)))
 }

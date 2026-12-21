@@ -35,6 +35,7 @@ fn test_export_dir() -> PathBuf {
 async fn set_export_dir(dir: &Path) {
     settings::save(&AppSettings {
         export_dir: Some(dir.to_string_lossy().into_owned()),
+        ..AppSettings::default()
     })
     .await
     .unwrap();
