@@ -3,9 +3,11 @@
 All notable changes to SubYourVid are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.0-beta.3] - 2026-12-21
 
 ### Added
+- **Model AI dashboard management**: list installed models (size, default, disk usage), download with progress, uninstall with guards (blocked while downloading or when it's the last+default model), repair by re-download (ggml files aren't versioned upstream - honest ceiling), and set-default; model names parse through a fixed enum (no path traversal,404 test).12 backend tests + bilingual copy.
+- **Process lifecycle optimizer**: closing the app now tree-kills child processes (whisper-cli/ffmpeg no longer orphaned - Windows TerminateProcess does not cascade, proven by reproduction test), and a `jobs:reclaim` step on launch closes stale running/queued job states and deletes partial files. Policy: cancel-on-close for every job type (none durable yet), full matrix in `docs/development.md` (EN+ID).
 - Windows uninstall helper: `Uninstall SubYourVid.bat` (added to the package by `make:portable`) stops the install's own server/queue process, removes any Desktop/Start Menu shortcut, and — with explicit bilingual consent plus a typed `YES` — backs up project videos to `Desktop\SubYourVid-backup.zip` before deleting the data dir under `%LOCALAPPDATA%\SubYourVid`. Never elevates, never touches the install folder itself. Covered by `scripts/uninstall-matrix.mjs` (7 scenarios).
 - **Artifact-fidelity UI stack**: Dashboard, Export dialog, and editor chrome literally ported from the `docs/design/artifact` mockup (dark + light), replacing the earlier Tailwind-interpreted look. Brings per-project status badges + filter tabs, bulk select (delete/export), search by transcript text (not just title), a disk-usage meter with a "free up space" action, a starting-style template picker + save-as-template, a cross-project speaker library (save to library / pick from library / inline rename), a cross-project export history/queue panel, and project duplication ("Save as") — plus three new dashboard nav destinations: Templat, Pembicara, and Model AI.
 - **Dual-mode timeline**: a Rows/Lanes toggle in the timeline header. Rows is the existing per-speaker layout; Lanes is a new fixed Subtitle/Pembicara/Video/Audio 4-lane layout with a cached video filmstrip and a decoded audio waveform, both rendered only for the visible scroll window regardless of video length or zoom.
