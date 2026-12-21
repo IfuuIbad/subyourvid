@@ -69,6 +69,13 @@ fn video_target(kind: ExportKind) -> Result<(AssLayout, &'static str), ExportErr
     }
 }
 
+/// The `{stem}` shared by one video export job's output files (`.mp4`, `.log`, and — when
+/// enabled — `.ass`/`.srt`), or `None` for a non-video kind that never reaches `encode`. Used to
+/// find and delete a cancelled job's partial files (see `console::reclaim_jobs`).
+pub fn export_stem(project_id: u64, kind: ExportKind) -> Option<String> {
+    video_target(kind).ok().map(|(_, name)| format!("{project_id}-{name}"))
+}
+
 /// Applies the job's resolution override, keeping the layout's aspect ratio
 /// exact. ffmpeg's yuv420p output needs even dimensions on both axes.
 fn resolved_layout(layout: AssLayout, override_height: Option<i32>) -> AssLayout {
@@ -767,5 +774,22 @@ mod tests {
     #[test]
     fn escape_drawtext_escapes_ffmpeg_special_characters() {
         assert_eq!(escape_drawtext("O'Brien: 100%"), "O\\'Brien\\: 100\\%");
+    }
+
+    #[test]
+    fn export_stem_names_each_video_layout_after_the_project() {
+        assert_eq!(export_stem(42, ExportKind::Mp4Shorts), Some("42-shorts".to_string()));
+        assert_eq!(
+            export_stem(42, ExportKind::Mp4Landscape),
+            Some("42-landscape".to_string())
+        );
+        assert_eq!(export_stem(42, ExportKind::Mp4Square), Some("42-square".to_string()));
+    }
+
+    #[test]
+    fn export_stem_is_none_for_non_video_kinds() {
+        for kind in [ExportKind::Srt, ExportKind::Vtt, ExportKind::Ass] {
+            assert_eq!(export_stem(1, kind), None);
+        }
     }
 }
