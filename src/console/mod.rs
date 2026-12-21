@@ -3,6 +3,7 @@ mod bootstrap;
 mod diarize;
 mod inspire;
 mod model_download;
+mod reclaim_jobs;
 
 use laravel::schedule::{self, Schedule};
 

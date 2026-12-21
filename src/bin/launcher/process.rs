@@ -64,6 +64,7 @@ pub fn run_to_completion(
 pub struct ManagedProcess {
     child: Child,
     log: Arc<Mutex<VecDeque<String>>>,
+    killed: bool,
 }
 
 pub fn spawn_background(
@@ -90,7 +91,11 @@ pub fn spawn_background(
         }
     });
 
-    Ok(ManagedProcess { child, log })
+    Ok(ManagedProcess {
+        child,
+        log,
+        killed: false,
+    })
 }
 
 impl ManagedProcess {
@@ -102,8 +107,23 @@ impl ManagedProcess {
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
 
+    /// Kills the whole process tree rooted at this process, not just the process itself: the
+    /// server and queue worker spawn whisper-cli/ffmpeg as their own children, and
+    /// `Child::kill()` (`TerminateProcess`) only reaches the one PID it's given — Windows does
+    /// not cascade that to descendants, so a transcribe/export job's child would otherwise
+    /// survive as an orphan. `taskkill /T` extends the kill to the whole tree. Idempotent: a
+    /// second call (e.g. a crash detected after the user already pressed Stop) is a no-op, since
+    /// re-running `taskkill` against an already-exited PID that's been recycled by the OS could
+    /// kill an unrelated process instead.
     pub fn kill(&mut self) {
-        let _ = self.child.kill();
+        if self.killed {
+            return;
+        }
+        self.killed = true;
+        let pid = self.child.id().to_string();
+        let _ = hidden_command(Path::new("taskkill"))
+            .args(["/PID", &pid, "/T", "/F"])
+            .output();
         let _ = self.child.wait();
     }
 }
@@ -151,4 +171,68 @@ pub fn copy_to_clipboard(text: &str) {
         let _ = stdin.write_all(text.as_bytes());
     }
     let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// System-wide count of a short-lived helper process (`ping.exe`), used as a stand-in for
+    /// whisper-cli/ffmpeg: zero before and after a test proves nothing from it was orphaned.
+    fn ping_process_count() -> usize {
+        let output = hidden_command(Path::new("tasklist"))
+            .args(["/FI", "IMAGENAME eq ping.exe", "/FO", "CSV", "/NH"])
+            .output()
+            .expect("tasklist must run");
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.to_lowercase().contains("ping.exe"))
+            .count()
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+        for _ in 0..50 {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        done()
+    }
+
+    /// Reproduces the orphan bug this card fixes: the tracked child (`cmd.exe`, standing in for
+    /// the server/queue worker) spawns its own child (`ping.exe`, standing in for
+    /// whisper-cli/ffmpeg) rather than doing the work itself. Killing only the tracked PID would
+    /// leave `ping.exe` running; `kill`'s `/T` tree-kill must take it down too.
+    #[test]
+    fn kill_takes_down_a_grandchild_process_the_tracked_child_spawned() {
+        let baseline = ping_process_count();
+        let mut process = spawn_background(
+            Path::new("cmd"),
+            &["/C", "ping -n 30 127.0.0.1 >nul"],
+            Path::new("."),
+            &[],
+        )
+        .expect("cmd must spawn");
+
+        assert!(
+            wait_until(|| ping_process_count() > baseline),
+            "ping.exe never started under the tracked cmd.exe"
+        );
+
+        process.kill();
+
+        assert!(
+            wait_until(|| ping_process_count() == baseline),
+            "ping.exe survived killing its parent — orphaned grandchild"
+        );
+    }
+
+    #[test]
+    fn kill_is_idempotent() {
+        let mut process =
+            spawn_background(Path::new("cmd"), &["/C", "exit"], Path::new("."), &[]).expect("cmd must spawn");
+        process.kill();
+        process.kill();
+    }
 }
