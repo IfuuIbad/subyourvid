@@ -71,14 +71,17 @@ export function isCustomNoise(noise: NoiseSettings): boolean {
     );
 }
 
-/** The POST body for a transcribe run: chosen model + pinned language + noise knobs + device. */
+/** The POST body for a transcribe run: chosen model + pinned language + noise knobs + device
+ * + project keywords. Blank keywords are omitted so an un-edited re-run keeps
+ * the project's previously saved list instead of overwriting it with an empty string. */
 export function startBody(
     model: string,
     language: LanguageChoice,
     noise: NoiseSettings,
     device: DeviceChoice,
-): { model: string; language: LanguageChoice; device: DeviceChoice } & NoiseSettings {
-    return { model, language, device, ...noise };
+    keywords: string,
+): { model: string; language: LanguageChoice; device: DeviceChoice; keywords?: string } & NoiseSettings {
+    return { model, language, device, ...noise, ...(keywords.trim() ? { keywords: keywords.trim() } : {}) };
 }
 
 /** Review step label for the run's language; unknown values fall back to auto. */
@@ -172,12 +175,32 @@ export interface ModelStatus {
     installed: boolean;
     downloading: boolean;
     progress: DownloadProgress | null;
+    /** File size once installed; `null` while not installed. */
+    sizeBytes: number | null;
+    /** Whether this is the model the transcribe picker preselects. */
+    default: boolean;
 }
 
-/** The full `GET /api/models` payload: every model's state plus the detected backend. */
+/** The full `GET /api/models` payload: every model's state, the detected
+ * backend, and the total disk space every installed model (plus the shared
+ * VAD model) uses. */
 export interface ModelsResponse {
     models: ModelStatus[];
     device: DeviceInfo | null;
+    diskUsageBytes: number;
+}
+
+/** Why the Model AI page should block uninstalling this model, mirroring the
+ * server's guard (`http::handlers::models::destroy`): a model mid-download,
+ * or the last installed model while it's the default, can't be removed. */
+export type UninstallBlockedReason = 'downloading' | 'lastDefault' | null;
+
+export function uninstallBlockedReason(model: ModelStatus, models: ModelStatus[]): UninstallBlockedReason {
+    if (downloadPhase(model.progress) === 'downloading') return 'downloading';
+    if (model.default && !models.some((other) => other.name !== model.name && other.installed)) {
+        return 'lastDefault';
+    }
+    return null;
 }
 
 /** Row state: idle shows the download button, done fires the auto-continue. */

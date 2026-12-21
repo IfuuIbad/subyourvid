@@ -20,7 +20,7 @@ Branch protection rule yang dimaksud (require pull request, require status check
 
 - `docs/DESIGN.md` is the single source of truth for colors, spacing, type, motion — always `var(--sy-*)`, never one-off hex values.
 - Changing how the app looks? Update `docs/DESIGN.md` in the same PR (both themes must stay WCAG AA).
-- Visual reference mockups: `docs/qa/design/artifact/` (+ full artifact outside repo).
+- Visual reference mockups: `docs/design/artifact/` — checked into the repo, this is now the canonical source (`docs/qa/design/artifact/` is an old copy, don't use it). `scripts/fidelity-capture.mjs` / `scripts/fidelity-round.mjs` diff the running app against these files directly.
 
 ---
 

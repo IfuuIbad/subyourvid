@@ -53,6 +53,13 @@ jobs:
                   ffmpeg -version
 
             - name: Test
+              env:
+                  # Every test app boots against the SAME sqlite file
+                  # (src/testing.rs database_url + refresh_database), so parallel
+                  # test threads race on the boot-time RefreshDatabase write and
+                  # CI hits "database is locked" (proven on model_downloads).
+                  # Serial execution = deterministic; the suite is seconds-scale.
+                  RUST_TEST_THREADS: '1'
               run: cargo test
 
     frontend:

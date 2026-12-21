@@ -38,7 +38,9 @@ import {
     stageKey,
     startBody,
     startEnabled,
+    uninstallBlockedReason,
     type DownloadProgress,
+    type ModelStatus,
     type NoiseSettings,
     type TranscribeStatus,
 } from './transcribe';
@@ -172,16 +174,32 @@ describe('language picker choices', () => {
     });
 
     it('builds the start request args from the picked model and language', () => {
-        expect(startBody('small', 'id', defaultNoise(), 'gpu')).toEqual({
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '')).toEqual({
             model: 'small',
             language: 'id',
             device: 'gpu',
             ...defaultNoise(),
         });
-        expect(startBody('base', 'auto', defaultNoise(), 'cpu')).toEqual({
+        expect(startBody('base', 'auto', defaultNoise(), 'cpu', '')).toEqual({
             model: 'base',
             language: 'auto',
             device: 'cpu',
+            ...defaultNoise(),
+        });
+    });
+
+    it('includes trimmed keywords in the start body, omitting them when blank', () => {
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '  SuperVOOC, GadgetGaul  ')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
+            keywords: 'SuperVOOC, GadgetGaul',
+            ...defaultNoise(),
+        });
+        expect(startBody('small', 'id', defaultNoise(), 'gpu', '   ')).toEqual({
+            model: 'small',
+            language: 'id',
+            device: 'gpu',
             ...defaultNoise(),
         });
     });
@@ -423,6 +441,41 @@ describe('model download state machine', () => {
     });
 });
 
+function modelStatus(patch: Partial<ModelStatus> = {}): ModelStatus {
+    return {
+        name: 'large-v3',
+        installed: true,
+        downloading: false,
+        progress: null,
+        sizeBytes: 3_000_000_000,
+        default: false,
+        ...patch,
+    };
+}
+
+describe('uninstallBlockedReason', () => {
+    it('blocks a model mid-download', () => {
+        const model = modelStatus({ progress: download('downloading') });
+        expect(uninstallBlockedReason(model, [model])).toBe('downloading');
+    });
+
+    it('blocks the default model when no other model is installed', () => {
+        const model = modelStatus({ default: true });
+        expect(uninstallBlockedReason(model, [model])).toBe('lastDefault');
+    });
+
+    it('allows uninstalling the default when another model is installed', () => {
+        const model = modelStatus({ name: 'large-v3', default: true });
+        const other = modelStatus({ name: 'small', default: false });
+        expect(uninstallBlockedReason(model, [model, other])).toBeNull();
+    });
+
+    it('allows uninstalling a non-default model', () => {
+        const model = modelStatus({ default: false });
+        expect(uninstallBlockedReason(model, [model])).toBeNull();
+    });
+});
+
 describe('noise settings', () => {
     it('defaults to VAD on with whisper threshold defaults and denoise off', () => {
         expect(defaultNoise()).toEqual({
@@ -440,7 +493,7 @@ describe('noise settings', () => {
             noSpeechThreshold: 0.8,
             denoise: true,
         };
-        expect(startBody('small', 'id', noise, 'gpu')).toEqual({
+        expect(startBody('small', 'id', noise, 'gpu', '')).toEqual({
             model: 'small',
             language: 'id',
             device: 'gpu',

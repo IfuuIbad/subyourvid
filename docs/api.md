@@ -156,6 +156,67 @@ Rejected with `422` (`errors.segments`) when: a segment is empty/inverted
 (`sourceOut` must be `> sourceIn`), the list is empty, or a `sourceOut` exceeds
 the project's `durationFrames`.
 
+## Model management (Model AI dashboard page)
+
+| Method | Path | Handler |
+| --- | --- | --- |
+| GET | `/api/models` | `models::index` |
+| DELETE | `/api/models/{model}` | `models::destroy` |
+| PUT | `/api/models/{model}/default` | `model_defaults::update` |
+| POST | `/api/models/{model}/download` | `model_downloads::store` |
+| PUT | `/api/models/{model}/download` | `model_downloads::update` |
+| DELETE | `/api/models/{model}/download` | `model_downloads::destroy` |
+
+`{model}` is one of `tiny` / `base` / `small` / `medium` / `large-v3`; any other
+value 404s before touching the filesystem.
+
+### GET /api/models
+
+```json
+{
+  "models": [
+    { "name": "small", "installed": true, "downloading": false, "progress": null, "sizeBytes": 487014328, "default": false },
+    { "name": "large-v3", "installed": false, "downloading": false, "progress": null, "sizeBytes": null, "default": true }
+  ],
+  "device": { "backend": "cpu", "name": "..." },
+  "diskUsageBytes": 487014328
+}
+```
+
+`diskUsageBytes` is the total size of every installed model plus the shared
+VAD model. `default` is the model the transcribe picker preselects — `large-v3`
+until the user sets another installed model as default.
+
+### POST /api/models/{model}/download — install
+
+Queues a `ModelDownload` job. `202 Accepted` with `{"jobId": "…", "model": "small"}`,
+or `{"model": "small", "installed": true}` / `{..., "downloading": true}` if it's
+already installed or already in flight (idempotent re-post).
+
+### PUT /api/models/{model}/download — repair / re-download
+
+ggml model files published at huggingface.co/ggerganov/whisper.cpp aren't
+versioned beyond their filename, so there's no "newer version" to detect.
+This drops the current file and re-downloads it — the honest ceiling of
+"update" for a whisper.cpp model. Same response shape as install.
+
+### DELETE /api/models/{model}/download — cancel an in-flight download
+
+Drops the partial file. `{"model": "small", "state": "cancelled"}`.
+
+### DELETE /api/models/{model} — uninstall
+
+Deletes the installed model file. `{"model": "small", "installed": false}`
+(also returned, as a no-op, when it wasn't installed). Rejected with `422`
+when: the model is currently downloading (cancel it first), or it's the
+default model and no other installed model exists to fall back to — otherwise
+the default silently falls back to another installed model first.
+
+### PUT /api/models/{model}/default
+
+Sets the model the transcribe picker preselects. `422` if the model isn't
+installed yet. `{"model": "small", "default": true}`.
+
 ## Transcription (whisper.cpp)
 
 | Method | Path | Handler |

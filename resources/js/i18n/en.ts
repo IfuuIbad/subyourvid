@@ -113,6 +113,23 @@ export const en = {
     'dashboard.modelsPage.downloading': 'Downloading… {percent}%',
     'dashboard.modelsPage.device': 'Detected backend',
     'dashboard.modelsPage.deviceNone': 'Not detected yet — install a model first.',
+    'dashboard.modelsPage.diskUsage': 'Disk usage: {size}',
+    'dashboard.modelsPage.default': 'Default',
+    'dashboard.modelsPage.setDefault': 'Set as default',
+    'dashboard.modelsPage.repair': 'Re-download',
+    'dashboard.modelsPage.uninstall': 'Uninstall',
+    'dashboard.modelsPage.confirmUninstallTitle': 'Uninstall {model}?',
+    'dashboard.modelsPage.confirmUninstallBody': 'This deletes the downloaded file. You can download it again anytime.',
+    'dashboard.modelsPage.confirmUninstallConfirm': 'Uninstall',
+    'dashboard.modelsPage.confirmUninstallCancel': 'Cancel',
+    'dashboard.modelsPage.uninstallBlockedDownloading':
+        "Can't uninstall while it's downloading — cancel the download first.",
+    'dashboard.modelsPage.uninstallBlockedLastDefault':
+        "Can't uninstall the only installed model while it's the default — install another model first.",
+    'dashboard.modelsPage.updateLimitNote':
+        'whisper.cpp model files aren\'t versioned upstream, so "Re-download" repairs a corrupt file rather than checking for a newer release.',
+    'dashboard.modelsPage.actionFailed': 'Action failed — try again.',
+    'dashboard.modelsPage.actionBlocked': "Can't do that right now — check the model's status and try again.",
 
     // Actionable error strings (paired with a raw cause line under "error.detail")
     'error.retry': 'Try again',
@@ -555,6 +572,10 @@ export const en = {
     'transcribe.language.auto': 'Auto',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'English',
+    'transcribe.keywords.label': 'Project keywords',
+    'transcribe.keywords.placeholder': 'e.g. SuperVOOC, GadgetGaul, Interview Ep.12, a person’s name',
+    'transcribe.keywords.hint':
+        "Whisper often mishears rare brand or person names (e.g. SuperVOOC comes out garbled). This list helps it recognize those rare words during automatic transcription. It helps, but doesn't guarantee 100%.",
     'transcribe.model.small.hint': '~470 MB · faster, less accurate',
     'transcribe.model.base.hint': '~140 MB · quick drafts',
     'transcribe.model.large-v3.hint': '~3 GB · recommended default, best accuracy',
@@ -667,7 +688,8 @@ export const en = {
     'tour.step.autosubtitle.title': 'Auto-subtitle',
     'tour.step.autosubtitle.body': 'Pick the language, model and settings, then start transcription.',
     'tour.step.cues.title': 'Review the cues',
-    'tour.step.cues.body': 'Check the generated text, then accept the ones you want to keep.',
+    'tour.step.cues.body':
+        'Check the generated text, filter by speaker or "needs review", and fix or delete what’s wrong.',
     'tour.step.speakers.title': 'Speakers',
     'tour.step.speakers.body': 'Open this menu to label speakers, or let auto-detect suggest them.',
     'tour.step.edit.title': 'Edit a cue',
@@ -675,7 +697,8 @@ export const en = {
     'tour.step.style.title': 'Style',
     'tour.step.style.body': 'Switch between item, speaker and all scope, then add effects.',
     'tour.step.export.title': 'Export',
-    'tour.step.export.body': 'Export your subtitles, or burn them into the video — layout fits your source.',
+    'tour.step.export.body':
+        'Export your subtitles, or burn them into the video — Shorts, landscape, or square, with resolution/fps/quality controls.',
     'tour.step.shortcuts.title': 'Shortcuts',
     'tour.step.shortcuts.body': 'Press ? for all shortcuts, or Ctrl+K for the command palette.',
     'tour.next': 'Next',
@@ -686,7 +709,7 @@ export const en = {
     'tour.progress': 'Step {current} of {total}',
 
     // Welcome splash (first run, before the dashboard)
-    'welcome.tagline': 'Automatic subtitles, edit, and burn-in — local on your computer.',
+    'welcome.tagline': 'AI subtitles, edited, burned into your video — all on your machine, free & private.',
     'welcome.uploadFirst': 'Upload your first video',
     'welcome.startTour': 'Run a quick tour',
     'welcome.openLast': 'Open last project',

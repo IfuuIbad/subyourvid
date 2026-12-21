@@ -117,6 +117,23 @@ export const id: typeof en = {
     'dashboard.modelsPage.downloading': 'Mengunduh… {percent}%',
     'dashboard.modelsPage.device': 'Backend terdeteksi',
     'dashboard.modelsPage.deviceNone': 'Belum terdeteksi — pasang satu model dulu.',
+    'dashboard.modelsPage.diskUsage': 'Penggunaan disk: {size}',
+    'dashboard.modelsPage.default': 'Default',
+    'dashboard.modelsPage.setDefault': 'Jadikan default',
+    'dashboard.modelsPage.repair': 'Unduh ulang',
+    'dashboard.modelsPage.uninstall': 'Hapus model',
+    'dashboard.modelsPage.confirmUninstallTitle': 'Hapus model {model}?',
+    'dashboard.modelsPage.confirmUninstallBody':
+        'Ini menghapus file yang sudah diunduh. Anda bisa mengunduhnya lagi kapan saja.',
+    'dashboard.modelsPage.confirmUninstallConfirm': 'Hapus',
+    'dashboard.modelsPage.confirmUninstallCancel': 'Batal',
+    'dashboard.modelsPage.uninstallBlockedDownloading': 'Tidak bisa dihapus selagi diunduh — batalkan unduhan dulu.',
+    'dashboard.modelsPage.uninstallBlockedLastDefault':
+        'Tidak bisa menghapus satu-satunya model terpasang selagi jadi default — pasang model lain dulu.',
+    'dashboard.modelsPage.updateLimitNote':
+        'File model whisper.cpp tidak bervariasi versi di sumbernya, jadi "Unduh ulang" cuma memperbaiki file rusak, bukan mengecek rilis baru.',
+    'dashboard.modelsPage.actionFailed': 'Aksi gagal — coba lagi.',
+    'dashboard.modelsPage.actionBlocked': 'Tidak bisa dilakukan sekarang — cek status model lalu coba lagi.',
 
     // String error yang bisa ditindaklanjuti (dipasang baris penyebab mentah di "error.detail")
     'error.retry': 'Coba lagi',
@@ -560,6 +577,10 @@ export const id: typeof en = {
     'transcribe.language.auto': 'Otomatis',
     'transcribe.language.id': 'Indonesia',
     'transcribe.language.en': 'Inggris',
+    'transcribe.keywords.label': 'Kata kunci proyek',
+    'transcribe.keywords.placeholder': 'co: SuperVOOC, GadgetGaul, Wawancara Ep.12, nama orang',
+    'transcribe.keywords.hint':
+        'Whisper sering salah dengar nama brand/orang yang jarang (contoh: SuperVOOC jadi sepotong). Daftar ini membantu mesin mengenali kata-kata langka itu saat transkripsi otomatis. Membantu, tidak menjamin 100%.',
     'transcribe.model.small.hint': '~470 MB · lebih cepat, akurasi lebih rendah',
     'transcribe.model.base.hint': '~140 MB · draf cepat',
     'transcribe.model.large-v3.hint': '~3 GB · default yang disarankan, akurasi terbaik',
@@ -672,7 +693,8 @@ export const id: typeof en = {
     'tour.step.autosubtitle.title': 'Subjudul otomatis',
     'tour.step.autosubtitle.body': 'Pilih bahasa, model, dan pengaturan, lalu mulai transkripsi.',
     'tour.step.cues.title': 'Tinjau subjudul',
-    'tour.step.cues.body': 'Periksa teks yang dihasilkan, lalu terima yang ingin disimpan.',
+    'tour.step.cues.body':
+        'Periksa teks yang dihasilkan, saring per pembicara atau "perlu ditinjau", lalu betulkan atau hapus yang salah.',
     'tour.step.speakers.title': 'Pembicara',
     'tour.step.speakers.body':
         'Buka menu ini untuk memberi label pembicara, atau biarkan deteksi otomatis menyarankannya.',
@@ -681,7 +703,8 @@ export const id: typeof en = {
     'tour.step.style.title': 'Gaya',
     'tour.step.style.body': 'Beralih di antara lingkup item, pembicara, dan semua, lalu tambahkan efek.',
     'tour.step.export.title': 'Ekspor',
-    'tour.step.export.body': 'Ekspor subjudul, atau bakar ke dalam video — tata letak mengikuti sumbermu.',
+    'tour.step.export.body':
+        'Ekspor subjudul, atau bakar ke dalam video — Shorts, landscape, atau square, lengkap kontrol resolusi/fps/kualitas.',
     'tour.step.shortcuts.title': 'Pintasan',
     'tour.step.shortcuts.body': 'Tekan ? untuk semua pintasan, atau Ctrl+K untuk palet perintah.',
     'tour.next': 'Lanjut',
@@ -692,7 +715,7 @@ export const id: typeof en = {
     'tour.progress': 'Langkah {current} dari {total}',
 
     // Splash selamat datang (pertama kali, sebelum dashboard)
-    'welcome.tagline': 'Subtitle otomatis, edit, dan burn-in — lokal di komputermu.',
+    'welcome.tagline': 'Subtitle AI otomatis, edit, lalu burn ke video — semua di komputermu, gratis & privat.',
     'welcome.uploadFirst': 'Upload video pertama',
     'welcome.startTour': 'Jalankan tur singkat',
     'welcome.openLast': 'Buka project terakhir',

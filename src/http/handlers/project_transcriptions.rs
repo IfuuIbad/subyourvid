@@ -19,6 +19,9 @@ pub struct TranscribeProject {
     no_speech_threshold: Option<f64>,
     denoise: Option<bool>,
     device: Option<String>,
+    /// Proper nouns/brands/names for this project; blank or
+    /// omitted keeps the project's previously saved list.
+    keywords: Option<String>,
 }
 
 /// Queue a transcription run for the project.
@@ -63,6 +66,12 @@ pub async fn store(
         },
         None => project.device(),
     };
+    // blank or omitted keywords keep the project's saved list, like model/language
+    let keywords = input
+        .keywords
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| project.keywords.clone())
+        .unwrap_or_default();
     let mut project = project;
     update!(project {
         whisper_model: model,
@@ -71,7 +80,8 @@ pub async fn store(
         vad_threshold: noise.vad_threshold,
         no_speech_threshold: noise.no_speech_threshold,
         denoise: noise.denoise,
-        whisper_device: Some(device)
+        whisper_device: Some(device),
+        keywords: Some(keywords.clone())
     })
     .await?;
     transcription::save(
@@ -97,6 +107,7 @@ pub async fn store(
             "language": language.as_str(),
             "noise": noise,
             "device": device.as_str(),
+            "keywords": keywords,
         })),
     ))
 }
