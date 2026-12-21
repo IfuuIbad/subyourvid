@@ -392,6 +392,7 @@
         <div class="titlebar" data-wry-drag-region>
             <div class="brand" data-wry-drag-region><span class="dot-logo"></span>SubYourVid</div>
             <div style="display: flex; align-items: center">
+                <button class="langbtn" id="themeBtn" title="Toggle theme" onclick="toggleTheme()">☾</button>
                 <button
                     class="langbtn"
                     id="langBtn"
@@ -533,6 +534,16 @@
         </div>
 
         <script>
+            function setTheme(light) {
+                document.body.classList.toggle('sy-light', light);
+                document.body.classList.toggle('sy-dark', !light);
+                document.getElementById('themeBtn').textContent = light ? '☀' : '☾';
+            }
+            function toggleTheme() {
+                setTheme(!document.body.classList.contains('sy-light'));
+            }
+            setTheme(!window.matchMedia('(prefers-color-scheme: dark)').matches);
+
             function setPanel(name) {
                 document.body.dataset.panel = name;
             }

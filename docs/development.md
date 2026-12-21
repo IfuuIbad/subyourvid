@@ -171,6 +171,14 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the branch naming, PR, CI, review,
 | `cargo clippy --all-targets` | Lint Rust |
 | `npm run check` / `npm run check:fix` | Lint / format frontend |
 | `npm run types:check` | Typecheck frontend |
+| `npm run e2e` | End-to-end browser flow (`scripts/e2e/run.mjs`) |
+| `npm run test:regression` | 12-check regression gate against the **packaged** build — see [CONTRIBUTING.md](../CONTRIBUTING.md#regression-gate--wajib-sebelum-pushrelease); mandatory before push/release |
+| `npm run make:portable` | Builds the Windows portable zip (`SubYourVid-win64.zip`), bundling `whisper-cli` + DLLs and the uninstall helper; `VULKAN_LOADER_DLL=<path>` also bundles a Vulkan loader next to it |
+| `npm run install:matrix` | Scripted install-flow regression net (`scripts/install-matrix.mjs`) |
+| `node scripts/uninstall-matrix.mjs` | Scripted uninstall-flow regression net (7 scenarios) — no npm alias yet, run directly |
+| `node scripts/fidelity-capture.mjs` | One-off pixel-fidelity screenshots: live app vs. `docs/design/artifact/` mockup, side by side under `docs/qa/fidelity-proof/`. Needs a running app (`FIDELITY_APP_BASE`, default `:8000`) with a seeded project (`FIDELITY_PROJECT`, default `27`) |
+| `node scripts/fidelity-round.mjs` | Same proof, but boots its own throwaway packaged server + data dir on `:8013` and seeds a project first — no manual setup, doesn't touch `:8000` |
+| `node scripts/eval-whisper-id/run.mjs --fixture <name> \| --all-fixtures ...` | Whisper Indonesian-accuracy eval harness (WER/CER against hand-verified fixtures). Flags documented in the script's header comment; results in `scripts/eval-whisper-id/results.jsonl`, findings in [docs/eval/whisper-id-accuracy.md](eval/whisper-id-accuracy.md). New fixture source clips: `scripts/eval-whisper-id/flow-prompts.md` (Google Flow prompts) and `fixtures/PENDING.md` (open slots) |
 | `cargo run -- route:list` | List routes |
 
 ## Restarting the server vs. the queue worker

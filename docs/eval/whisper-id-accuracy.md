@@ -18,11 +18,12 @@ Reproduce any row: `node scripts/eval-whisper-id/run.mjs --fixture <name> --labe
 <x> --model <m> --language id [--no-vad] [--prompt "..."] ...`, or
 `--all-fixtures` to run the same flags against every fixture (flags
 documented in `run.mjs`'s header comment). Raw results:
-`scripts/eval-whisper-id/results.jsonl`. As of Phase 5 there are eight
+`scripts/eval-whisper-id/results.jsonl`. As of Phase 7 there are nine
 fixtures: `alpi-clip` (adversarial), `alpi-loud-bgm` / `alpi-distorted`
 (synthesized-intense), `vtuber-calm-control` (calm control, see Phase 3b),
 `flow-overlap-rage` / `flow-fast-speech` / `flow-codeswitch` /
-`flow-narrator-loud-bgm` (real Google-Flow-delivered clips, see Phase 5).
+`flow-narrator-loud-bgm` (real Google-Flow-delivered clips, see Phase 5),
+`yt-campuran2` (real long-form YouTube review, see Phase 7).
 
 ## Phase 1 — baseline (shipped flags: small model, VAD on, language forced id)
 
@@ -480,15 +481,39 @@ tuning, or the prompt — it would need actual diarization or a
 multi-channel/multi-mic input to fix, out of scope for this harness's
 single-mono-stream pipeline. Flagged as a follow-up, not attempted here.
 
-### Code-switch: `large-v3` drops the clip's final clause entirely
+### Code-switch: `large-v3` drops the clip's final clause entirely — root-caused, not fixable via config
 
 On `flow-codeswitch`, the `large-v3` transcript ends at `"...dan harganya
 juga"` — the reference's closing `"affordable sih menurut gue"` is missing
 outright, not mistranscribed. The `small`-model run instead hallucinates a
 generic `"bagus"` in that slot rather than dropping it. Both are wrong, but
-in different failure modes (truncation vs. hallucinated filler) — worth a
-closer look (likely the VAD segmenter cutting the last ~2.5s as
-non-speech) if this fixture gets revisited, not root-caused here.
+in different failure modes (truncation vs. hallucinated filler).
+
+Root-caused by reproducing the run directly against `whisper-cli` and
+varying every lever that could plausibly explain it, one at a time (full
+15.04s audio confirmed present in the extracted WAV via `ffprobe`, ruling
+out a truncated extraction):
+
+- `--no-vad` (VAD entirely disabled): same cutoff. Rules out the earlier
+  suspicion that the VAD segmenter misjudges the clip's tail as non-speech.
+- `-nth 0.9` / `-nth 1.0` (no-speech threshold raised to the point the gate
+  can't fire): same cutoff, same timing. Rules out the no-speech gate.
+- `-bs 5` (beam search) / `-bo 5` (best-of sampling): same cutoff.
+- `-ml 40` (force short max-segment-length, which only re-chunks the
+  already-generated token stream): same token count (321 sample runs in
+  `whisper_print_timings`, identical across every variant above) and same
+  cutoff point, just re-split into smaller segments.
+
+Every variant reports `fallbacks = 0 p / 0 h` and produces the exact same
+321 sampled tokens — the decoder is not retrying, not low-confidence, and
+not VAD-gated. It is confidently emitting an end-of-transcript token right
+after `"...dan harganya juga"` for this specific audio, regardless of
+segmentation, thresholds, or sampling strategy. This is a `large-v3`
+decoding limitation on this clip, not a bug in this app's VAD/prompt/flag
+wiring — no flag in this harness changes it. Left as a known model
+limitation; the `small`-model hallucination-instead-of-drop behavior above
+is the only observed workaround, and it trades one failure mode for
+another rather than fixing anything.
 
 ### Natural "hard" scenarios score far better than synthesized-intense ones
 
@@ -512,8 +537,9 @@ here.
    pipeline (diarization pass, or multi-channel input) to improve, not a
    flag/config change.
 7. `large-v3` drops the final clause of `flow-codeswitch` outright (see
-   above) — not root-caused; worth checking whether VAD is misjudging the
-   clip's tail as non-speech.
+   above) — root-caused as a decoder-confidence limitation on this clip
+   (confirmed not VAD, not the no-speech gate, not beam/best-of sampling);
+   no available flag fixes it.
 
 ## Phase 6 — default model swap, hotwords, post-map expansion (card feat/accuracy-v2)
 
@@ -638,3 +664,104 @@ machine's CPU-only setup.
   `scripts/eval-whisper-id/postprocess.mjs`: added `majis` -> `najis` (c).
 - Hotwords/expanded-prompt (b) and fine-tune training (d) are explicitly
   **not** shipped — see above for why.
+
+## Phase 7 — YouTube code-switch real clip (GadgetGaul)
+
+New fixture `yt-campuran2`, a full ~10-minute real YouTube tech review
+(GadgetGaul, "Oppo R17 Pro hands-on") instead of a short clip, to see how the
+harness's levers hold up on long-form audio rather than 15-40s samples.
+Reference, confidence tier, and spot-checked CC quirks are documented in
+`scripts/eval-whisper-id/fixtures/yt-campuran2-reference.md`; summary:
+
+- **Reference source: YouTube manual/community closed captions** (`Kind:
+  captions`, not `asr`), fetched successfully for this clip — higher
+  confidence than a hand-read-off-frames or model-only reference, since it's
+  the creator's own published caption track. Three small CC typos spotted
+  (`in-scren`, `Bukanan`, `budjet`) and left as-is since they're the ground
+  truth as actually published, not reference errors to silently fix.
+- A different clip originally picked for this phase (`yt-campuran` /
+  `yt-campuran-video.mp4`, English-narration audio despite an Indonesian
+  title) turned out not to be code-switched Indonesian at all and was
+  replaced before any fixture was built from it; its auto-captions also
+  stayed blocked by a YouTube per-IP HTTP 429 throughout. No fixture or eval
+  run was built from it — **skipped**, not a silent gap: an EN-narration clip
+  doesn't test this harness's Indonesian code-switch levers, and building a
+  second fixture from a 429-blocked, self-referential (whisper-output-only)
+  reference would add a low-confidence data point for no clear question it
+  answers. Left undone rather than padding the fixture count.
+
+| config | WER | CER | runtime |
+|---|---|---|---|
+| shipped (`small` + VAD + prompt + postmap) | 24.0% | 11.4% | 72.6s |
+| best (`large-v3` + VAD + prompt + postmap) | **12.0%** | **6.9%** | 169.1s |
+
+`large-v3` roughly halves both error rates, consistent with every prior
+fixture in this harness (Phase 2, 5, 6) — the model-size win generalizes to
+long-form real review content, not just short adversarial/scripted clips.
+Both runs stay far below the 60-100%+ WER seen on the harness's adversarial
+and synthesized-intense fixtures: calm, single-speaker, well-recorded review
+audio remains the easy end of this harness's range (same pattern as
+`vtuber-calm-control` and the Flow fixtures).
+
+### Qualitative: English tech terms and brand names
+
+- English tech vocabulary (`smartphone`, `high-end`, `fast charging`,
+  `flagship`, `fingerprint scanner`, `hands-on`, `Smart Lens`, `Ultra Night
+  Mode`) comes through correctly and un-Indonesianized in **both** configs —
+  this clip's code-switching is lighter (occasional English nouns/phrases
+  inside Indonesian sentences) than `flow-codeswitch`'s heavier mid-sentence
+  switching, and both models handle it cleanly.
+- The brand name **`SuperVOOC` is the clearest model-size-driven win**:
+  `small` mishears it as "SuperFook" all three times it's said; `large-v3`
+  gets the first two instances exactly right (`SuperVOOC`, `SuperVOOC`) but
+  still mishears the third, later instance as "Overbook" — better, not
+  solved.
+- **`GadgetGaul` (channel name) is mishandled by both configs**, and
+  inconsistently within each run: `small` outputs "Gigit Gaul" then "Gini
+  Gawel" for the same name at two different points; `large-v3` outputs
+  "Gizit Gaul" then "Gini Gaul". Model size doesn't fix this one — a
+  five-syllable invented brand name with no common-word neighbors is a
+  harder miss for both.
+- `fingerprint scanner` is said twice early in the clip; both configs
+  transcribe the first mention as "finger-pin (scanner)" and get it right on
+  the second and later mentions — looks like the model needs one exposure in
+  context before locking onto an uncommon compound term, independent of
+  model size.
+
+## Phase 8 — denoise re-tune under the shipped `large-v3` default (card feat/accuracy-max)
+
+Shipped default is `denoise: false` (Phase 2 tuned this against `small`,
+before the Phase 6 model swap). Re-ran the full fixture set with `large-v3`
++ VAD + prompt + postmap held constant, toggling only `--denoise`, to check
+whether the FFT prefilter is still the wrong default now that the base
+model changed:
+
+| fixture | denoise off (shipped) | denoise on | delta |
+|---|---|---|---|
+| `alpi-clip` | 60.6% | 57.6% | **-3.0pp** |
+| `alpi-distorted` | 100.0% | 100.0% | 0 |
+| `alpi-loud-bgm` | 100.0% | 100.0% | 0 |
+| `flow-codeswitch` | 29.2% | 29.2% | 0 |
+| `flow-fast-speech` | 9.1% | 9.1% | 0 |
+| `flow-narrator-loud-bgm` | 5.3% | 10.5% | +5.2pp |
+| `flow-overlap-rage` | 34.5% | 37.9% | +3.4pp |
+| `vtuber-calm-control` | 1.3% | 2.7% | +1.4pp |
+| `yt-campuran2` | 12.0% | 11.9% | -0.1pp |
+
+**Honest negative — default stays `denoise: false`.** Denoise only helps
+the one fixture it was originally tuned against (`alpi-clip`, synthesized
+noise), and actively hurts three real/natural-audio fixtures (worst case
+nearly doubling WER on `flow-narrator-loud-bgm`). The FFT prefilter trades
+real speech detail for noise removal, and `large-v3` already handles real
+background noise/music better without it (see Phase 5's natural-vs-
+synthesized finding). Not a regression to fix — confirms the existing
+default is still correct, not tuned for the old `small` model by accident.
+
+Post-map dictionary reviewed against this round's transcripts for new
+near-miss candidates (same word-boundary-substitution shape as the existing
+`cok`/`najis` entries): none found. The errors actually observed this
+round (`flow-codeswitch`'s dropped final clause, `single origin` -> `single
+ore`, `GadgetGaul`/`SuperVOOC` name mishears) are structural decoding
+failures or rare-proper-noun misses, not slang near-misses a fixed
+substitution table can safely correct — the keyword field shipped this
+card targets the proper-noun case directly instead.

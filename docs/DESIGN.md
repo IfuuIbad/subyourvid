@@ -11,10 +11,11 @@
 2. **Tema:** gelap = default (`:root` / `.sy-dark`), terang = class `.sy-light`
    pada container. Kedua tema wajib WCAG AA (4.5:1) — komentar di token sudah
    memuat rasio yang terverifikasi, pertahankan.
-3. **Referensi visual (mockup asli dari artifact):**
-   - `docs/qa/design/artifact/tokens.html` — halaman token lengkap (buka di browser)
-   - Section lengkap (Components/Dashboard/Export/Editor × dark+light) ada di
-     file artifact asli: `F:/projects/subyourvid_design_system_artifact/SubYourVid Design System.html`
+3. **Referensi visual — `docs/design/artifact/` sekarang sumber kanonis (checked into repo):**
+   - `docs/design/artifact/tokens.html` — halaman token lengkap (buka di browser)
+   - `docs/design/artifact/SubYourVid Design System.html` — master lengkap (Components/Dashboard/Export/Editor × dark+light)
+   - `scripts/fidelity-capture.mjs` dan `scripts/fidelity-round.mjs` diff screenshot app vs file-file ini langsung dari direktori ini.
+   - `docs/qa/design/artifact/` (lama, di luar `docs/`) masih ada tapi jangan dipakai lagi — pakai `docs/design/artifact/`.
 4. **Font:** Inter (UI) + JetBrains Mono (timecode/`.tc`) — via Google Fonts,
    jangan ganti tanpa alasan design.
 5. **Motion:** durasi token `--sy-dur-*`, easing `--sy-ease`, transform/opacity saja.
@@ -1045,8 +1046,9 @@ const v = (n) => `var(--sy-${n})`;\n\nmodule.exports = {\n  content: ["./index.h
 
 | File | Isi |
 |---|---|
-| `docs/qa/design/artifact/tokens.html` | Halaman token (deklarasi + contoh) |
-| Artifact asli (di luar repo) | Components · Dashboard · Export dialog · Editor (timeline+preview) — masing-masing dark & light |
+| `docs/design/artifact/tokens.html` | Halaman token (deklarasi + contoh) — kanonis |
+| `docs/design/artifact/SubYourVid Design System.html` | Components · Dashboard · Export dialog · Editor (timeline+preview) — masing-masing dark & light — kanonis |
+| `docs/qa/design/artifact/` | Salinan lama, jangan dipakai lagi |
 
 ### Export dialog — video controls (2026-12-18)
 

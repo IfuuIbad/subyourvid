@@ -27,6 +27,9 @@ pub struct Project {
     #[default]
     pub denoise: bool,
     pub whisper_device: Option<WhisperDevice>,
+    /// User-entered proper nouns/names/brands for this project, appended
+    /// to the Indonesian prompt so whisper is biased toward recognizing them.
+    pub keywords: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
