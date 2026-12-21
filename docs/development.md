@@ -125,6 +125,18 @@ curl -L -o storage/app/models/ggml-small.bin \
   https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
 ```
 
+### Model AI dashboard page
+
+The same install/uninstall/switch-default flow is available from the app's
+**Model AI** dashboard page, without touching the CLI or filesystem: install
+a model with a progress bar, uninstall one (blocked while downloading, and
+blocked on the last installed model while it's the default — install another
+model first), set which installed model the transcribe picker preselects, and
+see total disk usage. "Re-download" repairs a corrupt file by re-fetching it;
+ggml model files aren't versioned upstream, so there's no separate "check for
+updates" — re-download is the honest ceiling of "update". See
+[api.md](api.md#model-management-model-ai-dashboard-page) for the endpoints.
+
 ## Configuration
 
 Settings live in `.env` (see `.env.example`). The ones you are most likely to touch:

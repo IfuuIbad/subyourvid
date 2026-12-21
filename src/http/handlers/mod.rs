@@ -2,6 +2,7 @@ pub mod dashboard;
 pub mod editor;
 pub mod export_jobs;
 pub mod export_settings;
+pub mod model_defaults;
 pub mod model_downloads;
 pub mod models;
 pub mod project_avatars;

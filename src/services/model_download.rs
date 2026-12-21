@@ -179,6 +179,26 @@ pub async fn remove_partial(config: &Whisper, model: WhisperModel) {
     let _ = tokio::fs::remove_file(partial_path(config, model)).await;
 }
 
+/// Deletes an installed model's file and its stray download-state file, if any.
+/// Callers must check the model isn't the sole installed default first (see
+/// `http::handlers::models::destroy`).
+pub async fn uninstall(config: &Whisper, model: WhisperModel) -> Result<(), DownloadError> {
+    tokio::fs::remove_file(target_path(config, model)).await?;
+    let _ = tokio::fs::remove_file(status_path(config, model)).await;
+    Ok(())
+}
+
+/// Total bytes every installed ggml model (plus the shared VAD model) uses on
+/// disk, for the Model AI page's disk-usage line.
+pub fn disk_usage(config: &Whisper) -> u64 {
+    let file_size = |path: &Path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    WhisperModel::ALL
+        .into_iter()
+        .map(|model| file_size(&target_path(config, model)))
+        .sum::<u64>()
+        + file_size(&vad_model_path(config))
+}
+
 /// Streams the model into the models directory, reporting
 /// `(bytes_downloaded, bytes_total)` per chunk over `updates` and aborting as
 /// soon as `cancelled` flips. Every failure path drops the partial file.

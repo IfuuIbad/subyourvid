@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use laravel::storage;
 use serde::{Deserialize, Serialize};
 
+use crate::services::whisper::WhisperModel;
+
 const PATH: &str = "settings.json";
 
 /// App-wide, user-editable settings (not per-project). Persisted as JSON on
@@ -10,6 +12,9 @@ const PATH: &str = "settings.json";
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppSettings {
     pub export_dir: Option<String>,
+    /// The model the transcribe picker preselects; `None` keeps the built-in
+    /// recommendation (see `default_model`).
+    pub default_model: Option<WhisperModel>,
 }
 
 pub async fn load() -> laravel::Result<AppSettings> {
@@ -44,6 +49,13 @@ pub fn export_dir(settings: &AppSettings) -> PathBuf {
         .as_ref()
         .map(PathBuf::from)
         .unwrap_or_else(default_export_dir)
+}
+
+/// `large-v3` is the built-in recommendation (see `WHISPER_CHOICES`'s doc
+/// comment in `resources/js/lib/transcribe.ts`) until the user picks another
+/// installed model as default on the Model AI page.
+pub fn default_model(settings: &AppSettings) -> WhisperModel {
+    settings.default_model.unwrap_or(WhisperModel::LargeV3)
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -7,6 +7,7 @@ use app::jobs::ModelDownload;
 use app::services::model_download::{self, DownloadState, DownloadStatus, partial_path};
 use app::services::whisper::WhisperModel;
 use laravel::queue;
+use laravel::storage;
 use laravel::testing::prelude::*;
 
 const MODELS_DIR: &str = "storage/testing/model-downloads";
@@ -97,6 +98,40 @@ fn cleanup(model: WhisperModel) {
     let _ = std::fs::remove_file(model_download::partial_path(&config, model));
     let _ = std::fs::remove_file(model_download::target_path(&config, model));
 }
+
+/// Its own dir and app factory so the default/uninstall/repair guard tests
+/// below never race the download/cancel tests above over the same model file.
+const MODELS_DIR_2: &str = "storage/testing/model-management";
+
+fn model_env_2() -> Application {
+    app::testing::configure()
+        .with_env("WHISPER_CPP_BIN", "whisper-cli")
+        .with_env("WHISPER_MODELS_DIR", MODELS_DIR_2)
+        .with_env("WHISPER_MODEL_BASE_URL", model_server())
+        .create()
+}
+
+fn config2() -> Whisper {
+    Whisper {
+        bin: "whisper-cli".to_string(),
+        models_dir: MODELS_DIR_2.to_string(),
+        model_base_url: model_server().to_string(),
+        vad_model_url: format!("{}/ggml-silero-v5.1.2.bin", model_server()),
+    }
+}
+
+fn cleanup2(model: WhisperModel) {
+    let config = config2();
+    let _ = std::fs::remove_file(format!("{MODELS_DIR_2}/{}.downloading.json", model.as_str()));
+    let _ = std::fs::remove_file(model_download::partial_path(&config, model));
+    let _ = std::fs::remove_file(model_download::target_path(&config, model));
+}
+
+/// `storage::fake("app")` turned out not to isolate `settings.json` between
+/// tests running concurrently in this same binary (every handler below reads
+/// or writes it via `settings::load`/`save`), so every test that touches it
+/// takes this lock for its duration instead.
+static SETTINGS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[laravel::test(app = model_env)]
 async fn downloading_a_model_queues_the_job_and_tracks_the_download(app: Application) -> laravel::Result<()> {
@@ -256,5 +291,154 @@ async fn a_failed_vad_model_download_leaves_no_partial_file(_app: Application) -
     assert!(model_download::ensure_vad_model(&config).await.is_err());
     assert!(!target.exists());
     assert!(!part.exists());
+    Ok(())
+}
+
+// The tests below share `MODELS_DIR_2`/`model_env_2`, so each one below uses
+// a model no other test in this group touches (large-v3+small together, but
+// only sequentially within one test), keeping them race-free under parallel
+// `cargo test` execution.
+
+#[laravel::test(app = model_env_2)]
+async fn listing_reports_size_and_default_and_requires_install_to_become_default(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let _guard = SETTINGS_LOCK.lock().await;
+    let queue = queue::fake();
+    std::fs::create_dir_all(MODELS_DIR_2)?;
+
+    // Nothing installed yet: the built-in recommendation (large-v3) is default.
+    let response = app.get("/api/models").await;
+    let models = response.json()["models"].as_array().unwrap().clone();
+    assert_eq!(
+        models.iter().find(|m| m["name"] == "large-v3").unwrap()["default"],
+        true
+    );
+    assert_eq!(
+        models.iter().find(|m| m["name"] == "medium").unwrap()["sizeBytes"],
+        serde_json::Value::Null
+    );
+
+    // Can't default to a model that isn't installed yet.
+    app.put("/api/models/medium/default").await.assert_status(422);
+
+    std::fs::write(format!("{MODELS_DIR_2}/ggml-medium.bin"), b"twelve bytes")?;
+    app.put("/api/models/medium/default")
+        .await
+        .assert_ok()
+        .assert_json(serde_json::json!({ "model": "medium", "default": true }));
+
+    let response = app.get("/api/models").await;
+    let body = response.json();
+    let models = body["models"].as_array().unwrap();
+    let medium = models.iter().find(|m| m["name"] == "medium").unwrap();
+    assert_eq!(medium["default"], true);
+    assert_eq!(medium["sizeBytes"], 12);
+    assert_eq!(
+        models.iter().find(|m| m["name"] == "large-v3").unwrap()["default"],
+        false
+    );
+    assert!(body["diskUsageBytes"].as_u64().unwrap() >= 12);
+
+    // Re-downloading an installed model (repair) drops the file up front so a
+    // crash mid-job never leaves stale content, then queues a fresh fetch.
+    let response = app.put("/api/models/medium/download").await;
+    response.assert_status(202);
+    assert!(response.json()["jobId"].is_string());
+    queue.assert_pushed_where::<ModelDownload>(|job| job.model == WhisperModel::Medium);
+    assert!(!model_download::target_path(&config2(), WhisperModel::Medium).exists());
+
+    cleanup2(WhisperModel::Medium);
+    Ok(())
+}
+
+#[laravel::test(app = model_env_2)]
+async fn uninstalling_a_non_default_model_deletes_its_file_and_is_idempotent(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let _guard = SETTINGS_LOCK.lock().await;
+    std::fs::create_dir_all(MODELS_DIR_2)?;
+    std::fs::write(format!("{MODELS_DIR_2}/ggml-tiny.bin"), b"model")?;
+
+    app.delete("/api/models/tiny")
+        .await
+        .assert_ok()
+        .assert_json(serde_json::json!({ "model": "tiny", "installed": false }));
+    assert!(!model_download::target_path(&config2(), WhisperModel::Tiny).exists());
+
+    // Already gone: a no-op, not an error.
+    app.delete("/api/models/tiny")
+        .await
+        .assert_ok()
+        .assert_json(serde_json::json!({ "model": "tiny", "installed": false }));
+    Ok(())
+}
+
+/// Covers the uninstall guard end to end on one model, so it never shares a
+/// file with another test running concurrently: blocked alone (last
+/// installed + default), allowed once a fallback is installed (default
+/// follows it), and setting default again then requires reinstalling.
+#[laravel::test(app = model_env_2)]
+async fn uninstalling_the_default_is_blocked_alone_and_falls_back_once_another_model_is_installed(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let _guard = SETTINGS_LOCK.lock().await;
+    std::fs::create_dir_all(MODELS_DIR_2)?;
+    // large-v3 is the built-in default recommendation; nothing else is installed yet.
+    std::fs::write(format!("{MODELS_DIR_2}/ggml-large-v3.bin"), b"model")?;
+
+    app.delete("/api/models/large-v3").await.assert_status(422);
+    assert!(model_download::target_path(&config2(), WhisperModel::LargeV3).exists());
+
+    std::fs::write(format!("{MODELS_DIR_2}/ggml-small.bin"), b"model")?;
+    app.delete("/api/models/large-v3")
+        .await
+        .assert_ok()
+        .assert_json(serde_json::json!({ "model": "large-v3", "installed": false }));
+
+    let response = app.get("/api/models").await;
+    let models = response.json()["models"].as_array().unwrap().clone();
+    assert_eq!(
+        models.iter().find(|m| m["name"] == "small").unwrap()["default"],
+        true,
+        "default falls back to the remaining installed model"
+    );
+
+    app.put("/api/models/large-v3/default").await.assert_status(422);
+
+    cleanup2(WhisperModel::Small);
+    Ok(())
+}
+
+#[laravel::test(app = model_env_2)]
+async fn uninstalling_a_model_mid_download_is_blocked(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let _guard = SETTINGS_LOCK.lock().await;
+    let config = config2();
+    std::fs::create_dir_all(MODELS_DIR_2)?;
+    std::fs::write(format!("{MODELS_DIR_2}/ggml-base.bin"), b"model")?;
+    model_download::save(&config, WhisperModel::Base, &DownloadStatus::downloading()).await?;
+
+    app.delete("/api/models/base").await.assert_status(422);
+    assert!(model_download::target_path(&config, WhisperModel::Base).exists());
+
+    cleanup2(WhisperModel::Base);
+    Ok(())
+}
+
+#[laravel::test(app = model_env_2)]
+async fn unknown_or_path_traversal_shaped_model_names_404_on_the_new_routes(app: Application) -> laravel::Result<()> {
+    // Same guarantee as the download routes: `{model}` only ever parses into a fixed
+    // `WhisperModel` variant, so there is no path to escape `models_dir` with.
+    app.delete("/api/models/huge").await.assert_status(404);
+    app.delete("/api/models/..%2f..%2fetc%2fpasswd")
+        .await
+        .assert_status(404);
+    app.put("/api/models/huge/default").await.assert_status(404);
+    app.put("/api/models/..%2f..%2fetc%2fpasswd/default")
+        .await
+        .assert_status(404);
+    app.put("/api/models/huge/download").await.assert_status(404);
     Ok(())
 }

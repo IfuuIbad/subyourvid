@@ -117,6 +117,23 @@ export const id: typeof en = {
     'dashboard.modelsPage.downloading': 'Mengunduh… {percent}%',
     'dashboard.modelsPage.device': 'Backend terdeteksi',
     'dashboard.modelsPage.deviceNone': 'Belum terdeteksi — pasang satu model dulu.',
+    'dashboard.modelsPage.diskUsage': 'Penggunaan disk: {size}',
+    'dashboard.modelsPage.default': 'Default',
+    'dashboard.modelsPage.setDefault': 'Jadikan default',
+    'dashboard.modelsPage.repair': 'Unduh ulang',
+    'dashboard.modelsPage.uninstall': 'Hapus model',
+    'dashboard.modelsPage.confirmUninstallTitle': 'Hapus model {model}?',
+    'dashboard.modelsPage.confirmUninstallBody':
+        'Ini menghapus file yang sudah diunduh. Anda bisa mengunduhnya lagi kapan saja.',
+    'dashboard.modelsPage.confirmUninstallConfirm': 'Hapus',
+    'dashboard.modelsPage.confirmUninstallCancel': 'Batal',
+    'dashboard.modelsPage.uninstallBlockedDownloading': 'Tidak bisa dihapus selagi diunduh — batalkan unduhan dulu.',
+    'dashboard.modelsPage.uninstallBlockedLastDefault':
+        'Tidak bisa menghapus satu-satunya model terpasang selagi jadi default — pasang model lain dulu.',
+    'dashboard.modelsPage.updateLimitNote':
+        'File model whisper.cpp tidak bervariasi versi di sumbernya, jadi "Unduh ulang" cuma memperbaiki file rusak, bukan mengecek rilis baru.',
+    'dashboard.modelsPage.actionFailed': 'Aksi gagal — coba lagi.',
+    'dashboard.modelsPage.actionBlocked': 'Tidak bisa dilakukan sekarang — cek status model lalu coba lagi.',
 
     // String error yang bisa ditindaklanjuti (dipasang baris penyebab mentah di "error.detail")
     'error.retry': 'Coba lagi',

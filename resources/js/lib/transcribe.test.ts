@@ -38,7 +38,9 @@ import {
     stageKey,
     startBody,
     startEnabled,
+    uninstallBlockedReason,
     type DownloadProgress,
+    type ModelStatus,
     type NoiseSettings,
     type TranscribeStatus,
 } from './transcribe';
@@ -420,6 +422,41 @@ describe('model download state machine', () => {
     it('maps an empty state to idle', () => {
         expect(downloadPhase(null)).toBe('idle');
         expect(downloadPhase(undefined)).toBe('idle');
+    });
+});
+
+function modelStatus(patch: Partial<ModelStatus> = {}): ModelStatus {
+    return {
+        name: 'large-v3',
+        installed: true,
+        downloading: false,
+        progress: null,
+        sizeBytes: 3_000_000_000,
+        default: false,
+        ...patch,
+    };
+}
+
+describe('uninstallBlockedReason', () => {
+    it('blocks a model mid-download', () => {
+        const model = modelStatus({ progress: download('downloading') });
+        expect(uninstallBlockedReason(model, [model])).toBe('downloading');
+    });
+
+    it('blocks the default model when no other model is installed', () => {
+        const model = modelStatus({ default: true });
+        expect(uninstallBlockedReason(model, [model])).toBe('lastDefault');
+    });
+
+    it('allows uninstalling the default when another model is installed', () => {
+        const model = modelStatus({ name: 'large-v3', default: true });
+        const other = modelStatus({ name: 'small', default: false });
+        expect(uninstallBlockedReason(model, [model, other])).toBeNull();
+    });
+
+    it('allows uninstalling a non-default model', () => {
+        const model = modelStatus({ default: false });
+        expect(uninstallBlockedReason(model, [model])).toBeNull();
     });
 });
 
