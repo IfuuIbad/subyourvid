@@ -6,7 +6,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Windows uninstall helper: `Uninstall SubYourVid.bat` (added to the package by `make:portable`) stops the install's own server/queue process, removes any Desktop/Start Menu shortcut, and — with explicit bilingual consent plus a typed `YES` — backs up project videos to `Desktop\SubYourVid-backup.zip` before deleting the data dir under `%LOCALAPPDATA%\SubYourVid`. Never elevates, never touches the install folder itself. Covered by `scripts/uninstall-matrix.mjs` (7 scenarios).
+- **Artifact-fidelity UI stack**: Dashboard, Export dialog, and editor chrome literally ported from the `docs/design/artifact` mockup (dark + light), replacing the earlier Tailwind-interpreted look. Brings per-project status badges + filter tabs, bulk select (delete/export), search by transcript text (not just title), a disk-usage meter with a "free up space" action, a starting-style template picker + save-as-template, a cross-project speaker library (save to library / pick from library / inline rename), a cross-project export history/queue panel, and project duplication ("Save as") — plus three new dashboard nav destinations: Templat, Pembicara, and Model AI.
+- **Dual-mode timeline**: a Rows/Lanes toggle in the timeline header. Rows is the existing per-speaker layout; Lanes is a new fixed Subtitle/Pembicara/Video/Audio 4-lane layout with a cached video filmstrip and a decoded audio waveform, both rendered only for the visible scroll window regardless of video length or zoom.
+- **Export dialog, deep options**: square 1:1 layout (center-crop, same head/feet-safe framing as Shorts/landscape), resolution/fps/encoder (libx264 / NVENC H.264, with automatic fallback to CPU if the hardware encoder is unavailable or fails to init) and CRF quality controls, burn-subtitle/burn-avatar/separate-SRT toggles, and a rough size/time estimate (labeled as an estimate).
+- Indonesian whisper accuracy eval harness (`scripts/eval-whisper-id`): WER/CER scoring against 9 hand-verified fixtures (the original adversarial clip, synthesized loud-BGM/distorted variants, a calm single-speaker control, four real Google-Flow-delivered clips, and a 10-minute real YouTube review), plus a slang/profanity postprocess dictionary (`cok`, `najis`, `majis`→`najis`). Full phase-by-phase findings: `docs/eval/whisper-id-accuracy.md`.
 - `make:portable` can bundle `vulkan-1.dll` (the Vulkan loader) next to `whisper-cli.exe` via `VULKAN_LOADER_DLL`, covering machines with a GPU driver that's missing the loader; `vulkan_loader_available` now checks the bundled copy in addition to `%SystemRoot%\System32`. Sourcing a pinned, hash-verified copy of the official LunarG/Khronos redistributable automatically is not wired up yet — this bundles a locally supplied copy and records its sha256.
+
+### Changed
+- **Default Whisper model: `small` → `large-v3`.** Measured across all 9 eval fixtures, `large-v3` wins outright on real-world audio (e.g. 63.6%→29.2% WER on a code-switched clip) and only ties `small` on the one structural failure case (overlapping multi-talker speech, which whisper.cpp can't diarize regardless of model). Trade-off: a bigger download (~3 GB vs ~470 MB) and a slower CPU-only run; `tiny`/`base`/`small`/`medium` stay available from the model picker for constrained machines. See `docs/eval/whisper-id-accuracy.md` (Phase 6).
+- Theme toggle is now a single sun/moon icon button directly in the dashboard header — no dropdown, no system/light/dark three-state cycle (shortcut id renamed `theme.cycle` → `theme.toggle`). "Tampilkan welcome" moved into the settings-gear menu.
+- Dashboard, export dialog, and editor components now use the real `docs/design/artifact` type scale and `--sy-*` tokens throughout (buttons, menus, dialogs, status badges) instead of ad-hoc Tailwind colors/sizes.
+
+### Fixed
+- Regression-gate export jobs no longer land in the real `Videos\SubYourVid` folder — the gate now points the packaged app at an isolated export dir before running, and sweeps any stray files as a backstop.
 
 ## [0.1.0-beta.2] - 2026-12-14
 

@@ -370,6 +370,7 @@ async fn whisper_progress_percents_stream_in_order_from_stderr(_app: Application
         Path::new(work_dir).join("audio.wav").as_path(),
         &Fps::integer(30).unwrap(),
         &NoiseSettings::default(),
+        None,
         percents,
     )
     .await?;
@@ -634,6 +635,82 @@ async fn the_transcribe_job_passes_no_gpu_when_the_device_is_cpu(app: Applicatio
 
     processes.assert_ran_where(|process| {
         process.program().to_string_lossy() == "whisper-cli" && process.arguments().iter().any(|arg| arg == "-ng")
+    });
+    let _ = std::fs::remove_dir_all(&work_dir);
+    Ok(())
+}
+
+#[laravel::test]
+async fn transcribing_persists_the_keywords(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let project = Project::factory().create().await?;
+
+    let response = app
+        .post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({ "model": "small", "keywords": "SuperVOOC, GadgetGaul" }))
+        .await;
+    response.assert_status(202);
+    response.assert_json(json!({ "keywords": "SuperVOOC, GadgetGaul" }));
+
+    let project = Project::find_or_fail(project.id).await?;
+    assert_eq!(project.keywords.as_deref(), Some("SuperVOOC, GadgetGaul"));
+    queue.assert_pushed_where::<Transcribe>(|job| job.project.keywords.as_deref() == Some("SuperVOOC, GadgetGaul"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn blank_or_omitted_keywords_keep_the_projects_saved_list(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("app")?;
+    let queue = queue::fake();
+    let mut project = Project::factory().create().await?;
+    update!(project {
+        keywords: Some("Wawancara Ep.12".to_string())
+    })
+    .await?;
+
+    app.post(format!("/api/projects/{}/transcribe", project.id))
+        .json(json!({ "keywords": "   " }))
+        .await
+        .assert_status(202);
+
+    queue.assert_pushed_where::<Transcribe>(|job| job.project.keywords.as_deref() == Some("Wawancara Ep.12"));
+    Ok(())
+}
+
+#[laravel::test(app = whisper_env)]
+async fn the_transcribe_job_appends_keywords_to_the_indonesian_prompt(app: Application) -> laravel::Result<()> {
+    let _guard = JOB_GUARD.lock().await;
+    let _disk = storage::fake("app")?;
+    let mut project = Project::factory().create().await?;
+    update!(project {
+        keywords: Some("SuperVOOC".to_string())
+    })
+    .await?;
+    let work_dir = format!("storage/app/projects/{}", project.id);
+    stage_models_and_output("storage/testing/whisper-models", &work_dir)?;
+    let processes = process::fake()
+        .with("ffmpeg *", "")
+        .with("whisper-cli *", process::result().error_output(PROGRESS_STDERR));
+
+    app.job(Transcribe {
+        project: project.clone(),
+        model: WhisperModel::Small,
+        language: WhisperLanguage::Id,
+    })
+    .await
+    .assert_succeeded();
+
+    processes.assert_ran_where(|process| {
+        let args: Vec<String> = process
+            .arguments()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        process.program().to_string_lossy() == "whisper-cli"
+            && args
+                .windows(2)
+                .any(|pair| pair[0] == "--prompt" && pair[1].contains("Kata kunci: SuperVOOC."))
     });
     let _ = std::fs::remove_dir_all(&work_dir);
     Ok(())
